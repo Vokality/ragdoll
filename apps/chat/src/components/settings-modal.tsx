@@ -4,10 +4,9 @@ import {
   type AppearanceSettingsProps,
 } from "./appearance-settings";
 import { Icon } from "./ui/icons";
-import { Button, IconButton } from "./ui/button";
-import { Field } from "./ui/field";
+import { Button } from "./ui/button";
+import { ExtensionLibrary } from "./extension-library";
 import { Switch } from "./ui/switch";
-import { TextInput } from "./ui/input";
 import { ProfileSection } from "./profile-section";
 import type { ExperienceService } from "../application/experience-service";
 import { ConnectionsSection } from "./connections-section";
@@ -61,7 +60,7 @@ const SETTINGS_PAGES: Record<
   },
   connections: {
     title: "Connections",
-    description: "Connected services and accounts",
+    description: "Browse MCP services and manage access",
     parent: "home",
   },
   extensions: {
@@ -81,7 +80,7 @@ const SETTINGS_PAGES: Record<
   },
   library: {
     title: "Extension library",
-    description: "Install, update and remove extensions",
+    description: "Discover, install and update extensions",
     parent: "extensions",
   },
   provider: {
@@ -126,6 +125,7 @@ function SettingsContent({
   service,
   connections,
 }: SettingsModalProps) {
+  const [detail, setDetail] = useState<string>();
   const [page, setPage] = useState<SettingsPage>("home");
   const [visited, setVisited] = useState<SettingsPage[]>(["home"]);
   const [configModalExtension, setConfigModalExtension] =
@@ -140,6 +140,10 @@ function SettingsContent({
     setPage(next);
   };
   const back = () => {
+    if (page === "library" && detail) {
+      setDetail(undefined);
+      return;
+    }
     returnPage.current = page;
     navigate(SETTINGS_PAGES[page].parent);
   };
@@ -208,7 +212,10 @@ function SettingsContent({
         );
       case "library":
         return (
-          <ExtensionLibrarySection
+          <ExtensionLibrary
+            service={service}
+            detail={detail}
+            select={setDetail}
             extensions={extensions}
             onConfigure={setConfigModalExtension}
           />
@@ -310,7 +317,7 @@ function FeatureTogglesSection({
   return (
     <section className="settings-section">
       <div style={styles.extensionList}>
-        {extensions.builtIn.map((extension) => {
+        {extensions.available.map((extension) => {
           const isDisabled = disabled.has(extension.id);
           const canToggle = extension.canDisable;
           const failed = extension.activationFailed && !isDisabled;
@@ -391,178 +398,6 @@ function IntegrationsSection({
         ))}
       </div>
     </section>
-  );
-}
-
-function ExtensionLibrarySection({
-  extensions,
-  onConfigure,
-}: {
-  extensions: ExtensionSettings;
-  onConfigure: (extension: ExtensionInfo) => void;
-}) {
-  return (
-    <section className="settings-section">
-      <div style={styles.sectionHeader}>
-        <h3 style={styles.sectionTitle}>Manage extensions</h3>
-        <Button
-          variant="secondary"
-          onClick={() => void extensions.checkUpdates()}
-          loading={extensions.isCheckingUpdates}
-          loadingLabel="Checking…"
-          style={styles.checkUpdatesButton}
-        >
-          Check Updates
-        </Button>
-      </div>
-
-      <Field
-        label="GitHub repository URL"
-        labelStyle={styles.installLabel}
-        style={{ gap: 0 }}
-      >
-        {(control) => (
-          <div style={styles.installSection}>
-            <TextInput
-              {...control}
-              type="url"
-              spellCheck={false}
-              autoCapitalize="none"
-              value={extensions.installUrl}
-              onChange={(e) => {
-                extensions.setInstallUrl(e.target.value);
-              }}
-              placeholder="https://github.com/owner/repo"
-              aria-label="Extension GitHub URL"
-              style={styles.installInput}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !extensions.isInstalling) {
-                  void extensions.install();
-                }
-              }}
-            />
-            <Button
-              variant="primary"
-              onClick={() => void extensions.install()}
-              disabled={!extensions.installUrl.trim()}
-              loading={extensions.isInstalling}
-              loadingLabel="Installing…"
-              style={styles.installButton}
-            >
-              Install
-            </Button>
-          </div>
-        )}
-      </Field>
-      {extensions.notice && (
-        <div
-          role={extensions.notice.tone === "error" ? "alert" : "status"}
-          style={
-            extensions.notice.tone === "error"
-              ? styles.installError
-              : styles.installNotice
-          }
-        >
-          {extensions.notice.tone === "error" ? (
-            <Icon name="error" size={14} />
-          ) : (
-            <Icon name="info" size={14} />
-          )}
-          <span>{extensions.notice.text}</span>
-        </div>
-      )}
-
-      {extensions.installed.length > 0 ? (
-        <div style={styles.extensionList}>
-          {extensions.installed.map((ext) => (
-            <InstalledExtensionRow
-              key={ext.id}
-              ext={ext}
-              extensions={extensions}
-              onConfigure={onConfigure}
-            />
-          ))}
-        </div>
-      ) : (
-        <div style={styles.emptyState}>
-          Add more features by installing an extension from GitHub.
-        </div>
-      )}
-    </section>
-  );
-}
-
-function InstalledExtensionRow({
-  ext,
-  extensions,
-  onConfigure,
-}: {
-  ext: ExtensionSettings["installed"][number];
-  extensions: ExtensionSettings;
-  onConfigure: (extension: ExtensionInfo) => void;
-}) {
-  const update = extensions.updates.find(
-    (entry) => entry.extensionId === ext.id && entry.hasUpdate,
-  );
-  const operation = extensions.pendingOperations.get(ext.id);
-  const isUpdating = operation === "update";
-  const isUninstalling = operation === "uninstall";
-  // Check if this extension needs configuration
-  const extInfo = extensions.available.find((e) => e.id === ext.id);
-  const needsConfig = extInfo && (extInfo.hasConfigSchema || extInfo.hasOAuth);
-
-  return (
-    <div style={styles.extensionRow}>
-      <div style={styles.extensionInfo}>
-        <div style={styles.extensionNameRow}>
-          <span style={styles.extensionName}>{ext.name}</span>
-          <span style={styles.versionBadge}>v{ext.version}</span>
-        </div>
-        <span style={styles.extensionDescription}>{ext.description}</span>
-        {update && (
-          <span style={styles.updateBadge}>
-            v{update.latestVersion} available
-          </span>
-        )}
-      </div>
-      <div style={styles.extensionActions}>
-        {needsConfig && extInfo && (
-          <IconButton
-            variant="secondary"
-            onClick={() => onConfigure(extInfo)}
-            style={styles.actionButton}
-            aria-label={`Configure ${ext.name}`}
-            title={`Configure ${ext.name}`}
-          >
-            <Icon name="settings" size={16} />
-          </IconButton>
-        )}
-        {update && (
-          <Button
-            variant="secondary"
-            onClick={() => void extensions.update(ext.id)}
-            disabled={operation !== undefined}
-            style={styles.updateButton}
-            loading={isUpdating}
-            loadingLabel=""
-            aria-label={`Update ${ext.name}`}
-          >
-            Update
-          </Button>
-        )}
-        <Button
-          variant="plain"
-          onClick={() => void extensions.uninstall(ext.id)}
-          disabled={operation !== undefined}
-          style={styles.uninstallButton}
-          loading={isUninstalling}
-          loadingLabel=""
-          aria-label={`Uninstall ${ext.name}`}
-        >
-          Uninstall
-        </Button>
-      </div>
-    </div>
   );
 }
 
@@ -701,118 +536,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "12px",
     flexShrink: 0,
   },
-  // Extension installation styles
-  sectionHeader: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: "12px",
-  },
-  checkUpdatesButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-  },
-  installLabel: {
-    display: "block",
-    fontSize: "12px",
-    color: "var(--text-muted)",
-    marginBottom: "6px",
-  },
-  installSection: {
-    display: "flex",
-    gap: "8px",
-    marginBottom: "12px",
-  },
-  installInput: {
-    flex: 1,
-    minWidth: 0,
-    padding: "8px 10px",
-    fontSize: "12px",
-    color: "var(--text-primary)",
-    background: "var(--field-bg)",
-    border: "1px solid var(--border)",
-    borderRadius: "var(--radius-md)",
-    outline: "none",
-  },
-  installButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-    flexShrink: 0,
-  },
-  installError: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "10px 12px",
-    marginBottom: "12px",
-    background: "var(--error-dim)",
-    border: "1px solid var(--error)",
-    borderRadius: "var(--radius-sm)",
-    fontSize: "12px",
-    color: "var(--error)",
-  },
-  installNotice: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "10px 12px",
-    marginBottom: "12px",
-    background: "var(--accent-dim)",
-    border: "1px solid var(--accent)",
-    borderRadius: "var(--radius-sm)",
-    fontSize: "12px",
-    color: "var(--accent)",
-  },
-  extensionNameRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    flexWrap: "wrap",
-  },
-  versionBadge: {
-    fontSize: "12px",
-    padding: "2px 6px",
-    background: "var(--bg-tertiary)",
-    borderRadius: "var(--radius-sm)",
-    color: "var(--text-dim)",
-  },
-  updateBadge: {
-    display: "inline-block",
-    fontSize: "12px",
-    padding: "2px 6px",
-    marginTop: "4px",
-    background: "var(--accent-dim)",
-    borderRadius: "var(--radius-sm)",
-    color: "var(--accent)",
-    fontWeight: "750",
-  },
-  updateButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-    background: "var(--accent)",
-    color: "var(--bg-primary)",
-    border: "none",
-    borderRadius: "var(--radius-sm)",
-    cursor: "pointer",
-  },
-  extensionActions: {
-    display: "flex",
-    gap: "6px",
-    flexShrink: 0,
-  },
-  actionButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-  },
-  uninstallButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-    color: "var(--error)",
-    background: "transparent",
-    border: "1px solid var(--error)",
-    borderRadius: "var(--radius-sm)",
-    cursor: "pointer",
-  },
   emptyState: {
     padding: "16px",
     textAlign: "center",
@@ -820,5 +543,11 @@ const styles: Record<string, CSSProperties> = {
     color: "var(--text-dim)",
     background: "var(--field-bg)",
     borderRadius: "var(--radius-md)",
+  },
+  extensionNameRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    flexWrap: "wrap",
   },
 };

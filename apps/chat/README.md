@@ -20,11 +20,11 @@ On first launch, choose OpenAI or Grok and enter that provider’s API key. No r
 ## Settings
 
 - **AI provider:** switch between OpenAI and Grok, reuse saved keys, or replace/remove a provider’s key.
-- **Connections:** add/edit MCP servers, connect or sign in, grant agent access, disconnect, and remove. Supports Streamable HTTP with OAuth, bearer tokens, or no authentication. See [Connections](../../docs/connections.md).
+- **Connections:** browse featured services, search GitHub’s MCP registry, add a custom server URL, connect or sign in, grant agent access, disconnect, and remove. Supports Streamable HTTP with OAuth, bearer tokens, or no authentication. See [Connections](../../docs/connections.md).
 - In **Appearance**, choose Pixel, Milo, Zia, Dr. Pip or Maple. Try Wink, Talk, Nod or Shake in the preview and pick a color theme.
-- **Features:** enable or disable supported built-in extensions.
+- **Features:** enable or disable installed extensions and retry failed starts.
 - **Integrations:** configure installed extensions that require settings or sign-in.
-- **Extension library:** install Ragdoll extensions from GitHub and manage updates.
+- **Extension library:** browse reviewed [marketplace listings](https://github.com/Vokality/lumen-market-place), manage installed extensions and updates, or test a direct GitHub release. See [submission instructions](../../docs/site/extensions/distribution.md).
 - **Chat data** clears the conversation and its recorded execution history.
 
 Click the character in chat or focus it and press Space to see it wink or nod. This stays on your device and sends no message. Use **Jump to latest** after scrolling up to read older replies.

@@ -30,7 +30,7 @@ describe("ExtensionManagementService", () => {
             description: "Installed",
             canDisable: true,
             hasConfigSchema: false,
-            hasOAuth: false,
+            hasOAuth: true,
           },
         ],
         getUserInstalledExtensions: async () => [
@@ -50,7 +50,10 @@ describe("ExtensionManagementService", () => {
     const overview = await service.loadOverview();
 
     expect(overview.builtIn.map(({ id }) => id)).toEqual(["built-in"]);
-    expect(overview.configurable.map(({ id }) => id)).toEqual(["built-in"]);
+    expect(overview.configurable.map(({ id }) => id)).toEqual([
+      "built-in",
+      "installed",
+    ]);
   });
 
   it("reloads configuration and OAuth state after saving configuration", async () => {
@@ -124,10 +127,16 @@ function createGateway(
     getConfigSchema: async () => null,
     getConfigStatus: async () => null,
     getDisabledExtensions: async () => [],
-    retryBuiltIn: async () => ({ success: true }),
+    retryExtension: async () => ({ success: true }),
     getDiscoveredExtensions: async () => [],
     getOAuthState: async () => null,
     getUserInstalledExtensions: async () => [],
+    openExternal: async () => ({ success: true }),
+    getExtensionMarketplace: async () => [],
+    installMarketplaceExtension: async () => ({
+      success: false,
+      error: "unused",
+    }),
     installExtensionFromGitHub: async () => ({
       success: false,
       error: "not implemented",

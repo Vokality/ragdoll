@@ -1,9 +1,11 @@
+import type { CatalogSearch } from "../../shared/connection-catalog";
 import type { ElectronAPI } from "../../shared/ipc";
 import type { ConnectionSave } from "../../shared/connections";
 import type { OperationResult } from "../../shared/operation";
 
 export type ConnectionGateway = Pick<
   ElectronAPI,
+  | "searchConnectionCatalog"
   | "getConnections"
   | "saveConnection"
   | "connectConnection"
@@ -14,6 +16,9 @@ export type ConnectionGateway = Pick<
 >;
 export class ConnectionManagementService {
   constructor(private readonly api: ConnectionGateway) {}
+  searchCatalog(search: CatalogSearch) {
+    return this.api.searchConnectionCatalog(search);
+  }
   list() {
     return this.api.getConnections();
   }

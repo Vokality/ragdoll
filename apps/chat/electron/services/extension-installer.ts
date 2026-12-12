@@ -1,3 +1,13 @@
+import {
+  firstPartyRepository,
+  isFirstPartyId,
+} from "../../shared/first-party.js";
+import { downloadUrl } from "../../shared/marketplace.js";
+import type {
+  MarketplaceExtension,
+  MarketplaceSelection,
+} from "../../shared/extensions.js";
+import type { ExtensionCatalog } from "./extension-catalog.js";
 import type {
   InstallResult,
   InstalledExtension,
@@ -10,6 +20,8 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
+  lstat,
   rename,
   rm,
 } from "node:fs/promises";
@@ -27,6 +39,7 @@ export interface ExtensionInstallerConfig {
     InstalledExtensionRepository,
     "delete" | "get" | "list" | "set"
   >;
+  catalog: Pick<ExtensionCatalog, "list">;
   releases: Pick<GitHubReleaseService, "resolve">;
   archives: Pick<ExtensionArchiveService, "downloadAndExtract">;
   /** Extension ids owned by the host's built-in extensions. */
@@ -46,6 +59,9 @@ export interface PreparedExtensionUpdate {
   rollback(): Promise<void>;
 }
 
+type InstallSource =
+  | { kind: "direct"; url: string }
+  | { kind: "marketplace"; selection: MarketplaceSelection };
 export class ExtensionInstaller {
   // Installs and uninstalls check, move, and register in several steps; two at
   // once can each pass the checks and then destroy the other's directory.
@@ -54,14 +70,30 @@ export class ExtensionInstaller {
   constructor(private readonly config: ExtensionInstallerConfig) {}
 
   installFromGitHub(sourceUrl: string): Promise<InstallResult> {
-    return this.installPackage(sourceUrl, { kind: "install" });
+    return this.installPackage(
+      { kind: "direct", url: sourceUrl },
+      { kind: "install" },
+    );
+  }
+
+  getMarketplace() {
+    return this.config.catalog.list();
+  }
+
+  installFromMarketplace(
+    selection: MarketplaceSelection,
+  ): Promise<InstallResult> {
+    return this.installPackage(
+      { kind: "marketplace", selection },
+      { kind: "install" },
+    );
   }
 
   private installPackage(
-    sourceUrl: string,
+    source: InstallSource,
     target: { kind: "install" } | { kind: "update"; extensionId: string },
   ): Promise<InstallResult> {
-    return this.enqueue(() => this.installPackageNow(sourceUrl, target));
+    return this.enqueue(() => this.installPackageNow(source, target));
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -73,13 +105,37 @@ export class ExtensionInstaller {
     return result;
   }
 
+  // Resolve again at install time. The renderer can select a reviewed
+  // digest, but cannot supply a download URL or override the manifest.
+  private async resolveSource(source: InstallSource) {
+    if (source.kind === "direct")
+      return { release: await this.config.releases.resolve(source.url) };
+    const { id, sha256 } = source.selection;
+    const listing = (await this.getMarketplace()).find(
+      (item) => item.id === id && item.sha256 === sha256,
+    );
+    if (!listing?.compatible)
+      throw new Error(
+        "This release changed or is incompatible. Refresh the marketplace and review it again.",
+      );
+    return {
+      listing,
+      release: {
+        tag: listing.version,
+        repoUrl: "https://github.com/" + listing.repository,
+        downloadUrl: downloadUrl(listing),
+        sha256,
+      },
+    };
+  }
+
   private async installPackageNow(
-    sourceUrl: string,
+    source: InstallSource,
     target: { kind: "install" } | { kind: "update"; extensionId: string },
   ): Promise<InstallResult> {
     let temporaryPath: string | null = null;
     try {
-      const release = await this.config.releases.resolve(sourceUrl);
+      const { release, listing } = await this.resolveSource(source);
       const releaseVersion = this.parseVersion(release.tag);
       await mkdir(this.config.extensionsPath, { recursive: true });
       temporaryPath = await mkdtemp(
@@ -98,6 +154,32 @@ export class ExtensionInstaller {
       );
       const metadata = manifest.ragdollExtension;
       if (!metadata) throw new Error("Package is not a Ragdoll extension");
+      if (
+        isFirstPartyId(metadata.id) &&
+        (listing?.repository !== firstPartyRepository ||
+          manifest.name !== "@vokality/ragdoll-extension-" + metadata.id ||
+          listing.asset !== "ragdoll-" + metadata.id + ".tar.gz")
+      )
+        throw new Error(
+          "Use the Vokality marketplace listing for " + metadata.id,
+        );
+      if (
+        listing &&
+        (metadata.id !== listing.id ||
+          metadata.name !== listing.name ||
+          !metadata.canDisable ||
+          !sameNames(metadata.capabilities, listing.capabilities) ||
+          !sameNames(
+            metadata.requiredCapabilities,
+            listing.requiredCapabilities,
+          ) ||
+          !sameNames(
+            metadata.optionalCapabilities,
+            listing.optionalCapabilities,
+          ))
+      ) {
+        throw new Error("This package does not match the reviewed listing");
+      }
       if (this.config.reservedExtensionIds.includes(metadata.id)) {
         throw new Error(
           `Extension id '${metadata.id}' is reserved for a built-in extension`,
@@ -117,24 +199,44 @@ export class ExtensionInstaller {
 
       const finalPath = join(this.config.extensionsPath, metadata.id);
       const existing = await this.config.repository.get(metadata.id);
+      if (
+        target.kind === "update" &&
+        (!existing ||
+          existing.repoUrl !== release.repoUrl ||
+          Boolean(existing.marketplaceDigest) !== Boolean(listing) ||
+          compareSemver(packageVersion, existing.version) <= 0)
+      )
+        throw new Error(
+          "Update must come from the same source and have a newer version",
+        );
       if (existing && target.kind === "install") {
         throw new Error(
           `Extension '${metadata.id}' is already installed; use update`,
         );
       }
-      if (!existing && (await this.pathExists(finalPath))) {
-        throw new Error(
-          `Extension directory already exists for '${metadata.id}'`,
-        );
+      // The former built-ins wrote storage.json in this directory. Only
+      // migrate that exact layout, never replace an unregistered package.
+      const previous = !!existing || (await this.pathExists(finalPath));
+      if (previous && !existing) {
+        if (
+          !isFirstPartyId(metadata.id) ||
+          !(await lstat(finalPath)).isDirectory() ||
+          !(await readdir(finalPath, { withFileTypes: true })).every(
+            (file) => file.isFile() && file.name === EXTENSION_STORAGE_FILE,
+          )
+        )
+          throw new Error(
+            "Extension directory already exists for " + metadata.id,
+          );
       }
       const backupPath = `${finalPath}.backup-${this.config.createId()}`;
-      if (existing) await rename(finalPath, backupPath);
+      if (previous) await rename(finalPath, backupPath);
 
       let moved = false;
       try {
         await rename(extractedPath, finalPath);
         moved = true;
-        if (existing) {
+        if (previous) {
           const storedData = join(backupPath, EXTENSION_STORAGE_FILE);
           if (await this.pathExists(storedData)) {
             await cp(storedData, join(finalPath, EXTENSION_STORAGE_FILE));
@@ -147,15 +249,16 @@ export class ExtensionInstaller {
           description: metadata.description ?? manifest.description ?? "",
           path: finalPath,
           repoUrl: release.repoUrl,
+          marketplaceDigest: listing?.sha256,
           installedAt: new Date(this.config.now()).toISOString(),
         });
       } catch (error) {
         // Only remove what this install put there.
         if (moved) await rm(finalPath, { recursive: true, force: true });
-        if (existing) await rename(backupPath, finalPath);
+        if (previous) await rename(backupPath, finalPath);
         throw error;
       }
-      if (existing) await this.removeGarbage(backupPath);
+      if (previous) await this.removeGarbage(backupPath);
 
       return {
         success: true,
@@ -210,23 +313,65 @@ export class ExtensionInstaller {
 
   async checkForUpdates(): Promise<UpdateCheckResult[]> {
     const extensions = await this.config.repository.list();
+    const catalog = extensions.some((item) => item.marketplaceDigest)
+      ? this.getMarketplace()
+      : undefined;
     return Promise.all(
-      extensions.map(async (extension) => {
-        const release = await this.config.releases.resolve(extension.repoUrl);
-        const latestVersion = this.parseVersion(release.tag);
-        return {
+      extensions.map(async (extension): Promise<UpdateCheckResult> => {
+        const base = {
           extensionId: extension.id,
           currentVersion: extension.version,
-          latestVersion,
-          hasUpdate: compareSemver(latestVersion, extension.version) > 0,
           repoUrl: extension.repoUrl,
         };
+        try {
+          let listing: MarketplaceExtension | undefined;
+          let latestVersion: string;
+          if (extension.marketplaceDigest) {
+            listing = (await catalog)?.find(
+              (item) =>
+                item.id === extension.id &&
+                "https://github.com/" + item.repository === extension.repoUrl,
+            );
+            if (!listing)
+              return {
+                ...base,
+                hasUpdate: false,
+                error: "No longer listed in the marketplace.",
+              };
+            if (!listing.compatible)
+              return {
+                ...base,
+                hasUpdate: false,
+                error:
+                  "Requires Lumen " + listing.minLumenVersion + " or later.",
+              };
+            latestVersion = listing.version;
+          } else {
+            const release = await this.config.releases.resolve(
+              extension.repoUrl,
+            );
+            latestVersion = this.parseVersion(release.tag);
+          }
+          return {
+            ...base,
+            listing,
+            latestVersion,
+            hasUpdate: compareSemver(latestVersion, extension.version) > 0,
+          };
+        } catch {
+          return {
+            ...base,
+            hasUpdate: false,
+            error: "Couldn’t check this extension. Try again.",
+          };
+        }
       }),
     );
   }
 
   async prepareUpdate(
     extensionId: string,
+    digest?: string,
   ): Promise<
     PreparedExtensionUpdate | Extract<InstallResult, { success: false }>
   > {
@@ -239,7 +384,16 @@ export class ExtensionInstaller {
     let result: InstallResult;
     try {
       await cp(extension.path, snapshotPath, { recursive: true });
-      result = await this.installPackage(extension.repoUrl, {
+      if (extension.marketplaceDigest && !digest)
+        throw new Error("Check for marketplace updates first");
+      const source: InstallSource =
+        extension.marketplaceDigest && digest
+          ? {
+              kind: "marketplace",
+              selection: { id: extensionId, sha256: digest },
+            }
+          : { kind: "direct", url: extension.repoUrl };
+      result = await this.installPackage(source, {
         kind: "update",
         extensionId,
       });
@@ -312,4 +466,11 @@ export class ExtensionInstaller {
       throw error;
     }
   }
+}
+
+function sameNames(actual: readonly string[], expected: readonly string[]) {
+  return (
+    actual.length === expected.length &&
+    actual.every((value) => expected.includes(value))
+  );
 }

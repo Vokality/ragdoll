@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-helpers.js";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ConnectionsSection } from "../src/components/connections-section.tsx";
@@ -8,7 +9,38 @@ const listeners = new Set();
 let records = [];
 let pending;
 const emit = () => listeners.forEach((listener) => listener());
+const searches = [];
+const listing = {
+  name: "Archive",
+  description: "Search archives",
+  serverUrl: "https://archive.example/mcp",
+  authentication: { type: "oauth" },
+  origin: { registry: "github", serverName: "org.example/archive" },
+};
+const stale = Promise.withResolvers();
 const gateway = {
+  searchConnectionCatalog: async ({ query, cursor }) => {
+    searches.push({ query, cursor });
+    if (
+      query === "offline" &&
+      searches.filter((item) => item.query === query).length === 1
+    )
+      throw Error("network");
+    if (query === "slow") return stale.promise;
+    if (query === "absent") return { listings: [] };
+    if (cursor)
+      return {
+        listings: [
+          listing,
+          {
+            ...listing,
+            name: "Second",
+            serverUrl: "https://second.example/mcp",
+          },
+        ],
+      };
+    return { listings: [listing], nextCursor: "next" };
+  },
   getConnections: async () => structuredClone(records),
   onConnectionsChanged: (listener) => {
     listeners.add(listener);
@@ -20,6 +52,7 @@ const gateway = {
       name: input.name,
       serverUrl: input.serverUrl,
       authentication: input.authentication,
+      origin: input.origin,
       enabled: false,
       status: "disconnected",
       toolCount: 0,
@@ -75,12 +108,108 @@ try {
       }),
     ),
   );
+  const search = document.querySelector('input[type="search"]');
   check(
-    document.body.textContent.includes("No connections yet"),
-    "Empty state missing",
+    search && button("Custom URL"),
+    "Marketplace should be the first screen",
+  );
+  const submitSearch = async (text) => {
+    await change(search, text);
+    await act(async () => button("Search").click());
+  };
+  const findListing = (name) =>
+    [...document.querySelectorAll(".marketplace-item")].find(
+      (el) => el.querySelector("strong").textContent === name,
+    );
+  check(
+    findListing("Notion") && findListing("Archive"),
+    "Featured or live results missing",
+  );
+  const logo = findListing("Notion").querySelector("img");
+  check(
+    logo && logo.src.includes("makenotion"),
+    "Missing bundled service logo",
+  );
+  await act(async () => logo.dispatchEvent(new Event("error")));
+  check(
+    findListing("Notion").querySelector(
+      "svg.connection-logo, .connection-logo svg",
+    ),
+    "Broken logo had no fallback",
+  );
+  await change(search, "notion");
+  check(
+    searches.length === 1 && !findListing("Archive"),
+    "Local filtering sent keystrokes or kept unrelated results",
+  );
+  findListing("Notion").focus();
+  await act(async () => findListing("Notion").click());
+  check(
+    records.length === 0 &&
+      document.querySelector(".connection-review bdi").textContent ===
+        "https://mcp.notion.com/mcp" &&
+      !document.querySelector(
+        'input[placeholder="https://service.example/mcp"]',
+      ),
+    "Listing should prefill the endpoint without saving",
+  );
+  await act(async () => button("Cancel").click());
+  check(
+    search.value === "notion" &&
+      document.activeElement === findListing("Notion"),
+    "Cancel lost search or focus",
+  );
+  await submitSearch("slow");
+  check(
+    document.body.textContent.includes("Loading services"),
+    "Missing loading status",
+  );
+  await submitSearch("absent");
+  await act(async () => stale.resolve({ listings: [listing] }));
+  check(
+    !findListing("Archive") &&
+      document.body.textContent.includes("No compatible"),
+    "Stale result replaced empty search",
+  );
+  await submitSearch("offline");
+  check(
+    button("Try again") && button("Custom URL"),
+    "Failure blocked retry or custom setup",
+  );
+  await act(async () => button("Try again").click());
+  await act(async () => button("Load more").click());
+  check(
+    searches.at(-1).cursor === "next" &&
+      findListing("Second") &&
+      document.querySelectorAll(".marketplace-item").length === 2,
+    "Pagination lost or duplicated listings",
+  );
+  await act(async () => findListing("Archive").click());
+  await act(async () => button("Save connection").click());
+  check(
+    records[0]?.serverUrl === listing.serverUrl &&
+      records[0]?.origin?.serverName === listing.origin.serverName &&
+      !records[0].enabled &&
+      records[0].status === "disconnected",
+    "Unexpected catalog connection or permission",
   );
   await act(async () => button("Add connection").click());
-  const form = document.querySelector("form");
+  check(findListing("Archive").disabled, "Saved service was not marked");
+  await act(async () => button("My connections (1)").click());
+  await act(async () => button("Remove").click());
+  await act(async () => button("Confirm remove").click());
+  await act(async () => button("Custom URL").click());
+  const form = document.querySelector(".connection-editor");
+  const authentication = form.querySelector("[role=combobox]");
+  await chooseOption(authentication, "Access token");
+  await change(form.querySelector('input[type="password"]'), "local-draft");
+  await chooseOption(authentication, "OAuth — sign in with provider");
+  await chooseOption(authentication, "Access token");
+  check(
+    form.querySelector('input[type="password"]').value === "",
+    "Switching auth retained a token",
+  );
+  await chooseOption(authentication, "OAuth — sign in with provider");
   await change(form.querySelector("input"), "Workspace");
   await change(
     form.querySelector('input[type="url"]'),
@@ -142,7 +271,7 @@ try {
   await act(async () => root.unmount());
   check(listeners.size === 0, "Settings leaked a connection subscription");
   document.getElementById("result").textContent =
-    "PASS: connection form, actual status, cancellable login, explicit agent access, compact layout, removal and cleanup";
+    "PASS: featured and live marketplace search, pagination, retry, stale requests, permission boundaries, custom connection form, actual status, cancellable login, explicit agent access, compact layout, removal and cleanup";
 } catch (error) {
   document.getElementById("result").textContent =
     `FAIL: ${error.stack ?? error}`;

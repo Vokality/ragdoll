@@ -10,16 +10,8 @@
 }
 .connections-heading h3 {
   margin: 0;
-  font-weight: 550;
-  font-family: var(--font-display);
-  font-size: 17px;
+  font: var(--type-section);
   color: var(--text-primary);
-}
-.connections-section button:not(.switch) {
-  width: auto;
-  padding: 5px 9px;
-  font-size: 12px;
-  min-height: 34px;
 }
 .connections-hint {
   color: var(--text-dim);
@@ -28,16 +20,136 @@
   margin: 7px 0 10px;
   overflow-wrap: anywhere;
 }
-.connections-empty {
-  display: grid;
-  justify-items: center;
+/* Filtering must not move the search field under the pointer. */
+.modal-card:has(
+  .settings-pages
+    > :not([hidden])
+    .connections-section
+    > :not([hidden])
+    > .marketplace
+) {
+  height: min(720px, calc(100dvh - 64px));
+}
+.marketplace-header {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  background: var(--bg-secondary);
+  margin: -16px 0 0;
+  padding: 16px 0 1px;
+}
+.marketplace-item {
+  scroll-margin-top: 148px;
+}
+.marketplace form {
+  display: flex;
   gap: 8px;
-  text-align: center;
-  padding: 20px;
-  background: var(--success-dim);
-  color: var(--success);
+  margin-top: 10px;
+}
+.marketplace h4 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 550;
+  margin: 14px 0 6px;
+}
+.marketplace section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.marketplace-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
   border-radius: var(--radius-md);
+  font-weight: 500;
+  color: var(--text-muted);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.marketplace-item:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--field-bg);
+  border-color: var(--accent);
+}
+.marketplace-info {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.marketplace-info strong {
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.marketplace-host {
+  font-size: 11.5px;
+  color: var(--accent-strong);
+}
+.marketplace-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.connection-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-dim);
+  color: var(--accent-strong);
+}
+img.connection-logo {
+  object-fit: contain;
+  background: var(--bg-secondary);
+}
+.marketplace-saved {
+  color: var(--success);
+  font-weight: 800;
+}
+.marketplace-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
   line-height: 1.5;
+}
+.connection-review {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  background: var(--field-bg);
+  border-radius: var(--radius-sm);
+  margin-bottom: 12px;
+  padding: 10px;
+}
+.connection-review bdi {
+  color: var(--accent-strong);
+  user-select: text;
+}
+.connection-review p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.connection-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.connection-editor h4:focus {
+  outline: none;
 }
 .connections-list {
   display: grid;
@@ -53,17 +165,6 @@
   display: flex;
   align-items: center;
   gap: 9px;
-}
-.connection-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--mint);
-  color: var(--success);
-  flex-shrink: 0;
-  font-size: 16px;
 }
 .connection-identity {
   display: flex;
@@ -120,6 +221,9 @@
   gap: 6px;
 }
 .connection-remove {
+  min-height: var(--action-height);
+  padding: 5px 9px;
+  font-size: var(--action-font);
   color: var(--text-dim);
   background: transparent;
   border: none;
@@ -143,32 +247,14 @@
   padding: 12px;
 }
 .connection-editor h4 {
-  font-size: 13px;
+  font-family: var(--font-display);
+  font-weight: 550;
+  font-size: 18px;
+  overflow-wrap: anywhere;
   margin: 0 0 10px;
 }
 .connection-editor .ui-field {
-  display: grid;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 9px;
-}
-.connection-editor input,
-.connection-editor select {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 7px 9px;
-  background: var(--field-bg);
-  color: var(--text-primary);
-  font-size: 13px;
-}
-.connection-editor input:focus-visible,
-.connection-editor select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  margin-bottom: var(--space-sm);
 }
 .connection-editor summary {
   color: var(--text-muted);

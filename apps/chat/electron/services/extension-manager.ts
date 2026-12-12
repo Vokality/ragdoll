@@ -1,3 +1,4 @@
+import { isFirstPartyId } from "../../shared/first-party.js";
 import { DailyActivityService } from "./daily-activity-service.js";
 import type { HostSignals } from "@vokality/ragdoll-extensions";
 /**
@@ -77,6 +78,7 @@ export interface ExtensionManagerConfig {
   hostData: ExtensionHostDataStore;
   builtInExtensions: readonly BuiltInExtensionDefinition[];
   retiredExtensionIds: ReadonlySet<string>;
+  verifyFirstParty?: (id: string, version: string) => Promise<boolean>;
   fileSystem: ExtensionLoaderConfig["fileSystem"];
   storage: ExtensionStorage;
   messageBus: ExtensionMessageBus;
@@ -132,14 +134,14 @@ export class ExtensionManager {
   private packageInfoCache = new Map<string, ExtensionPackageDescriptor>();
   private loadedExtensions: ExtensionInfo[] = [];
   private readonly daily = new DailyActivityService();
-  private readonly failedBuiltIns = new Set<string>();
+  private readonly failedActivations = new Set<string>();
 
-  retryBuiltIn(id: string): Promise<void> {
+  retryExtension(id: string): Promise<void> {
     return this.enqueueLifecycle(async () => {
       const info = this.packageInfoCache.get(id);
       if (
         !info ||
-        !this.failedBuiltIns.has(id) ||
+        !this.failedActivations.has(id) ||
         this.isExtensionDisabled(id)
       ) {
         throw new Error("This feature is not awaiting recovery.");
@@ -343,7 +345,8 @@ export class ExtensionManager {
       return this.config.signals[key];
     };
     const dailyActivity =
-      builtIn && requestedCapabilities.has("dailyActivity")
+      (builtIn || isFirstPartyId(extensionId)) &&
+      requestedCapabilities.has("dailyActivity")
         ? this.daily.grant(extensionId)
         : undefined;
     if (dailyActivity) capabilities.add("dailyActivity");
@@ -588,7 +591,7 @@ export class ExtensionManager {
         await this.initializePackageInfo(descriptor);
       } catch (error) {
         if (this.isBuiltIn(descriptor.packageName))
-          this.failedBuiltIns.add(descriptor.extensionId);
+          this.failedActivations.add(descriptor.extensionId);
         else this.evictPackage(descriptor.extensionId);
         this.reportPackageFailure(descriptor.packageName, error);
       }
@@ -597,7 +600,7 @@ export class ExtensionManager {
     for (const definition of this.config.builtInExtensions) {
       const descriptor = definition.descriptor;
       if (
-        this.failedBuiltIns.has(descriptor.extensionId) ||
+        this.failedActivations.has(descriptor.extensionId) ||
         this.isExtensionDisabled(descriptor.extensionId) ||
         !this.isConfigured(descriptor)
       ) {
@@ -606,7 +609,7 @@ export class ExtensionManager {
       // eslint-disable-next-line react-doctor/async-await-in-loop -- Registration order determines slot order.
       const result = await this.loadBuiltInExtension(definition);
       if (!result.success) {
-        this.failedBuiltIns.add(descriptor.extensionId);
+        this.failedActivations.add(descriptor.extensionId);
         this.reportPackageFailure(descriptor.packageName, result.error);
       }
     }
@@ -852,7 +855,8 @@ export class ExtensionManager {
           name: info.name,
           description: info.description ?? "",
           canDisable: info.canDisable,
-          ...(this.failedBuiltIns.has(extensionId)
+          manifest: extensionManifest(info),
+          ...(this.failedActivations.has(extensionId)
             ? { activationFailed: true }
             : {}),
           hasConfigSchema: !!info.configSchema,
@@ -1035,6 +1039,9 @@ export class ExtensionManager {
 
     if (result.success && result.packageInfo) {
       this.recordLoadedExtension(result.packageName, result.packageInfo);
+    } else if (!result.success) {
+      this.failedActivations.add(info.extensionId);
+      this.daily.release(info.extensionId);
     }
 
     return result;
@@ -1055,7 +1062,7 @@ export class ExtensionManager {
       ? await this.registry.unregister(extension.id)
       : await this.loader.unloadPackage(packageName);
     if (success) {
-      if (builtIn) this.daily.release(extension.id);
+      this.daily.release(extension.id);
       this.loadedExtensions = this.loadedExtensions.filter(
         (ext) => ext.packageName !== packageName,
       );
@@ -1169,6 +1176,7 @@ export class ExtensionManager {
   }
 
   private evictPackage(extensionId: string): void {
+    this.failedActivations.delete(extensionId);
     this.packageInfoCache.delete(extensionId);
     this.configManagers.get(extensionId)?.destroy();
     this.configManagers.delete(extensionId);
@@ -1196,13 +1204,14 @@ export class ExtensionManager {
     packageName: string,
     info: ExtensionPackageDescriptor,
   ): void {
-    this.failedBuiltIns.delete(info.extensionId);
+    this.failedActivations.delete(info.extensionId);
     const extension: ExtensionInfo = {
       packageName,
       id: info.extensionId,
       name: info.name,
       description: info.description ?? "",
       canDisable: info.canDisable,
+      manifest: extensionManifest(info),
       hasConfigSchema: Boolean(info.configSchema),
       hasOAuth: Boolean(info.oauth),
     };
@@ -1219,6 +1228,13 @@ export class ExtensionManager {
   private async initializePackageInfo(
     info: ExtensionPackageDescriptor,
   ): Promise<void> {
+    if (
+      !this.isBuiltIn(info.packageName) &&
+      isFirstPartyId(info.extensionId) &&
+      (info.packageName !== "@vokality/ragdoll-extension-" + info.extensionId ||
+        !(await this.config.verifyFirstParty?.(info.extensionId, info.version)))
+    )
+      throw new Error("Unverified Vokality package " + info.extensionId);
     this.cachePackageDescriptor(info);
     // Required packages override disabled preferences saved before a metadata change.
     if (!info.canDisable) this.disabledExtensions.delete(info.extensionId);
@@ -1282,4 +1298,10 @@ export class ExtensionManager {
       );
     }
   }
+}
+
+function extensionManifest(info: ExtensionPackageDescriptor) {
+  const { version, capabilities, requiredCapabilities, optionalCapabilities } =
+    info;
+  return { version, capabilities, requiredCapabilities, optionalCapabilities };
 }

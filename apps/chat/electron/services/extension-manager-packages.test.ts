@@ -1,3 +1,10 @@
+import { createHostContext } from "@vokality/ragdoll-extensions";
+import { firstPartyIds } from "../../shared/first-party.js";
+import { InstalledExtensionRepository } from "../infrastructure/installed-extension-repository.js";
+import { ExtensionArchiveService } from "./extension-archive-service.js";
+import { ExtensionCatalog } from "./extension-catalog.js";
+import { ExtensionInstaller } from "./extension-installer.js";
+import { installMarketplaceDefaults } from "./marketplace-defaults.js";
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,7 +69,11 @@ async function writePackage(
   );
 }
 
-function createManager(root: string, disabledExtensions: string[] = []) {
+function createManager(
+  root: string,
+  disabledExtensions: string[] = [],
+  repository?: InstalledExtensionRepository,
+) {
   const errors: unknown[][] = [];
   const timers = createHostTimersCapability();
   const notes = BUILT_IN_EXTENSIONS.filter(
@@ -71,7 +82,10 @@ function createManager(root: string, disabledExtensions: string[] = []) {
   const manager = new ExtensionManager({
     retiredExtensionIds: RETIRED_BUILT_IN_IDS,
     packageRoots: [{ path: root, layout: "installed" }],
-    builtInExtensions: notes,
+    builtInExtensions: repository ? BUILT_IN_EXTENSIONS : notes,
+    verifyFirstParty: (id, version) =>
+      repository?.isFirstParty(id, version) ?? Promise.resolve(false),
+    signals: createHostContext(console.error).signals,
     fileSystem: createExtensionPackageFileSystem(),
     // Bun's module cache ignores the query string the host relies on under
     // Node, so import a uniquely named copy to stand in for it here.
@@ -196,4 +210,109 @@ describe("ExtensionManager user packages", () => {
       await manager.destroy();
     }
   });
+});
+
+it("migrates former built-ins offline, restores preferences, and respects removal on restart", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lumen-defaults-"));
+  roots.push(dir);
+  const root = join(dir, "extensions");
+  const assets = join(import.meta.dir, "../../assets/marketplace");
+  const repository = new InstalledExtensionRepository(
+    join(dir, "registry.json"),
+    root,
+  );
+  const blocked = async (): Promise<never> => {
+    throw new Error("Unexpected network access");
+  };
+  const config = {
+    extensionsPath: root,
+    repository,
+    releases: { resolve: blocked },
+    catalog: { list: blocked },
+    archives: new ExtensionArchiveService(blocked),
+    reservedExtensionIds: [],
+    now: Date.now,
+    createId: () => crypto.randomUUID(),
+    logger: console,
+  };
+  await mkdir(join(root, "garden"), { recursive: true });
+  await writeFile(join(root, "garden", "storage.json"), '{"saved":"before"}');
+  await installMarketplaceDefaults(config, assets, "0.1.12");
+  const installed = await repository.list();
+  expect(installed.map((i) => i.id).sort()).toEqual([...firstPartyIds].sort());
+  expect(
+    installed.every((entry) => entry.marketplaceDigest?.length === 64),
+  ).toBe(true);
+  expect(
+    await readFile(join(root, "garden", "storage.json"), "utf8"),
+  ).toContain("before");
+  const { manager, errors } = createManager(root, ["canvas"], repository);
+  try {
+    await manager.initialize();
+    expect(errors).toEqual([]);
+    expect(
+      manager
+        .getAllSlots()
+        .map((s) => s.extensionId)
+        .sort(),
+    ).toEqual([
+      "daily-briefing",
+      "flash-cards",
+      "garden",
+      "habits",
+      "notes",
+      "pomodoro",
+      "tasks",
+      "tic-tac-toe",
+      "weather-companion",
+      "working-list",
+    ]);
+    expect(manager.getDisabledExtensions()).toEqual(["canvas"]);
+    await manager.setDisabledExtensions([]);
+    expect(manager.getAllSlots().map((s) => s.extensionId)).toContain("canvas");
+    const habits = manager
+      .getAllSlots()
+      .find((slot) => slot.slotId === "habits.main");
+    if (!habits) throw new Error("Missing habits card");
+    await manager.executeSlotAction(habits, {
+      actionType: "entry-submit",
+      actionId: "new-habit",
+      payload: "Read",
+    });
+    const panel = manager.getSlotState(habits)?.panel;
+    const id = panel?.type === "list" ? panel.items?.[0]?.id : undefined;
+    if (!id) throw new Error("Missing new habit");
+    expect(
+      await manager.executeTool("check_habit", { id, done: true }),
+    ).toMatchObject({ success: true });
+    expect(await manager.executeTool("get_garden", {})).toMatchObject({
+      data: { growth: 1 },
+    });
+  } finally {
+    await manager.destroy();
+  }
+  const installer = new ExtensionInstaller(config);
+  expect(await installer.uninstall("canvas")).toEqual({ success: true });
+  await installMarketplaceDefaults(config, assets, "0.1.12");
+  expect(await repository.get("canvas")).toBeNull();
+  expect(await repository.list()).toHaveLength(7);
+});
+
+it("rejects altered signed catalog metadata before listing or installing an extension", async () => {
+  const data = await readFile(
+    join(import.meta.dir, "../../assets/marketplace/catalog.json"),
+    "utf8",
+  );
+  const catalog = new ExtensionCatalog(
+    "0.1.12",
+    async () => new Response(data.replace("Vokality/ragdoll", "other/repo")),
+  );
+  await expect(catalog.list()).rejects.toThrow("signature");
+  const incompatible = new ExtensionCatalog(
+    "0.0.1",
+    async () => new Response(data),
+  );
+  expect(
+    (await incompatible.list()).every((listing) => !listing.compatible),
+  ).toBe(true);
 });

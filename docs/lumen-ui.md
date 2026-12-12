@@ -1,7 +1,36 @@
-# Lumen UI controls
+# Lumen design system
 
-Shared controls live in `apps/chat/src/components/ui`. Import them directly
-from their modules; they are internal to Lumen and add no package dependency.
+Run `bun run dev:chat` from the workspace root and open the
+[component gallery](http://localhost:5173/design-system). Switch density, try
+the saving and error states, and preview a dialog. The gallery uses the same
+React controls as the app. It runs only on the development server and keeps
+example data in memory. Update [the gallery](../apps/chat/src/design-system/gallery.tsx)
+when you change a shared control.
+
+## Visual foundations
+
+- [tokens.css](../apps/chat/src/styles/tokens.css) defines colors, typography,
+  spacing, radii, shadows, motion and density. Pair colored surfaces with
+  their foreground tokens, such as `--mint` and `--on-mint`. Reserve purple
+  for selection and primary actions. Include words or a symbol with status colors.
+- Use Fredoka for titles and section headings (`--type-title`, `--type-section`)
+  and Nunito for body text and controls. Use `--type-small` for labels and
+  `--type-caption` for secondary hints.
+- Use the spacing scale from `--space-xs` (4px) through `--space-xl` (24px).
+  Default controls suit setup. Set `data-density="compact"` on a group for
+  information-dense settings. Both modes keep paired inputs and selects the same height.
+- [controls.css](../apps/chat/src/components/ui/controls.css) owns shared
+  states and sizing. [select.css](../apps/chat/src/components/ui/select.css)
+  owns the popup and trigger details. Keep screen layout local. Add a shared
+  variant when a second screen needs the same treatment.
+- Keep the global focus ring visible. Use the motion tokens and respect
+  reduced motion. Validate the narrowest supported window before shipping.
+
+## React controls
+
+Import controls directly from `apps/chat/src/components/ui`.
+`bun run verify:architecture` checks the renderer for native dropdowns and
+direct button, input and textarea elements outside the shared controls.
 
 - `button.tsx`: `Button` and `IconButton`. Buttons default to `type="button"`.
   Choose `primary`, `secondary`, `ghost`, `danger`, or `plain` appearance.
@@ -9,9 +38,19 @@ from their modules; they are internal to Lumen and add no package dependency.
   spinner alongside `loadingLabel` (or the normal children). An explicitly
   disabled button stays disabled when loading ends. `IconButton` requires an
   accessible `aria-label`. An icon-only loading state also needs a label.
-- `input.tsx`: `TextInput`, `Textarea`, `Select`, and `Checkbox` preserve
+- `input.tsx`: `TextInput`, `Textarea`, and `Checkbox` preserve
   native values, events, attributes, and React 19 refs. A numeric input still
   exposes `event.currentTarget.valueAsNumber`; callers validate domain values.
+- `select.tsx` wraps [Base UI Select](https://base-ui.com/react/components/select).
+  Pass a controlled string value, labeled options, and `onValueChange`. A ref
+  targets the combobox button. Use `name` for form submission. An empty option
+  list disables the trigger. Include an explicit empty-string option when
+  people can clear a selection. A popup in a dialog stays in its focus scope.
+- `segmented-control.tsx` groups a few short, mutually exclusive choices.
+  Supply a group label, the visible strings, `value` and `onValueChange`.
+  Use Select for longer lists.
+- `notice.tsx` announces `info` as a status and `error` as an alert. Give it
+  a message and an optional action. Use a field error for a single invalid value.
 - `switch.tsx`: `Switch` takes `checked` and `onCheckedChange(next)` and
   renders a native button with `role="switch"` and `aria-checked`. Give it a
   stable accessible name. It retains native keyboard activation and disabled
@@ -25,6 +64,7 @@ from their modules; they are internal to Lumen and add no package dependency.
 import { Button } from "./ui/button";
 import { Field } from "./ui/field";
 import { TextInput } from "./ui/input";
+import { Select } from "./ui/select";
 
 <Field label="Name" description="How Lumen should address you" error={error}>
   {(control) => (
@@ -32,6 +72,20 @@ import { TextInput } from "./ui/input";
       {...control}
       value={name}
       onChange={(event) => setName(event.currentTarget.value)}
+    />
+  )}
+</Field>;
+
+<Field label="Schedule">
+  {(control) => (
+    <Select
+      {...control}
+      value={schedule}
+      options={[
+        { value: "daily", label: "Every day" },
+        { value: "weekdays", label: "Weekdays" },
+      ]}
+      onValueChange={setSchedule}
     />
   )}
 </Field>;
@@ -47,12 +101,10 @@ Descriptions normally follow the control; `descriptionPosition="before"`
 groups a description with the label, as in extension configuration. An error
 sets `aria-invalid` and joins the description through `aria-describedby`.
 
-Continue using native headings, paragraphs, sections, forms, fieldsets, and
-labels for simple checkboxes. Shared CSS tokens and control styles remain in
-`styles/global.css`; `ui/controls.css` owns field layout and invalid-state
-styling. Screen styles may set layout, density, and specialized appearances.
-Use the shared components for interactive controls rather than rebuilding
-their loading, labeling, or toggle contracts in each screen.
+Use semantic sections, headings, forms, and fieldsets. Associate a simple
+checkbox with its label. Within a menu, arrows navigate, typing finds options,
+Enter commits, and Escape cancels and returns focus. A second Escape can
+dismiss the enclosing dialog.
 
 Icons use [Phosphor](https://phosphoricons.com/) with the duotone weight,
 inherited theme colors, and decorative SVGs inside named controls. Lumen
@@ -61,12 +113,12 @@ controls use `ui/icons.tsx`; extension icons resolve from the React-free
 registry. Import individual Phosphor modules so development builds only load
 the glyphs in use.
 
-Each built-in card has a distinct icon: Tasks uses a checklist, Working List
+Each included card has a distinct icon: Tasks uses a checklist, Working List
 uses bullets, Notes uses a notebook, Flash Cards uses stacked cards, Pomodoro
 uses a stopwatch, Tic-Tac-Toe uses a game controller, and Canvas uses a palette.
 The Character extension provides tools without a card and has no dock icon.
 
-The browser suite includes `tests/ui-controls.html` for native ref and event
+The Electron suite opens the gallery at 350px and 800px and checks nested menu keyboard behavior and focus restoration. The browser suite includes `tests/ui-controls.html` for native ref and event
 forwarding, wrapped-control labels, hint/error associations, error recovery,
 switch state, loading and disabled behavior, and default versus explicit form
 submission. Existing browser fixtures exercise setup, settings,
@@ -76,9 +128,11 @@ profile, connections, extension configuration, and composer flows.
 
 Starter suggestions and card draft buttons focus the composer and preserve existing text. Sending always takes a separate action. Use a short verb such as **Draw** or **Edit note** for a draft button.
 
+For tasks, set `checkable` and provide `onToggle`. The checkbox aligns with the first line of the label. Keep supporting text in `sublabel` so it stays below the label. The app layout fixture covers wrapped, blocked and completed tasks.
+
 For list rows, use `emphasis: "metric"` for a key number, `progress` for a measured amount and `actionLabel` to describe what choosing a row does. Use `retainGridOnResult` when the final board explains the result. The shared grid fits both available dimensions. Canvas opens a larger view with **Expand** and returns focus on close. A newly earned result or a transition from active to success can prompt a nod when the card is visible and motion is enabled. Timer ticks leave the character alone.
 
-When a built-in fails to start, use **Retry** under **Settings → Extensions → Features**. Retry activates that extension independently and keeps its saved data.
+When an extension fails to start, use **Retry** under **Settings → Extensions → Features**. Retry activates that extension independently and keeps its saved data.
 
 ## Offline and interrupted replies
 

@@ -94,7 +94,7 @@ The loader resolves package exports, constructs the extension by calling `create
 
 ### Tool activity
 
-The optional `dailyActivity` host capability connects local companions. Lumen grants trusted built-ins individual roles in `DailyActivityService`. Producers publish short summaries or opaque completion IDs. Daily briefing reads summaries, and Garden sees only the sky and completion events. Disabling a producer revokes its grant and removes its current summary. No extension imports a sibling, reads another extension’s files or starts a model turn to synchronize these cards.
+The optional `dailyActivity` host capability connects local companions. Lumen grants required features and verified Vokality marketplace packages individual roles in `DailyActivityService`. Producers publish short summaries or opaque completion IDs. Daily briefing reads summaries, and Garden sees only the sky and completion events. Disabling a producer revokes its grant and removes its current summary. No extension imports a sibling, reads another extension’s files or starts a model turn to synchronize these cards.
 
 The agent tracks foreground work by execution ID. The registry resolves extension labels and icons separately from the model tool definitions. Lumen delivers the current activity through typed IPC. Canvas and grid edits travel with their slot snapshots, independently of invocation timing. See [extension activity](docs/extension-activity.md) for ownership, cancellation and rendering rules.
 
@@ -159,6 +159,10 @@ Extension events and check-ins persist their trigger and pending job together. A
 #### Extensions and connections
 
 `ExtensionManager` composes the registry, package loader, per-extension capabilities and slot subscriptions. The Electron adapter checks the registration before passing a validated action to the framework. GitHub-installed tarballs are checked against the GitHub asset SHA-256 digest when available, then against package identity and semver.
+
+`ExtensionCatalog` verifies the [signed marketplace feed](https://github.com/Vokality/lumen-market-place) in the main process. Discover sends an ID and SHA-256 selection back through typed IPC. The installer resolves the selection again, verifies compatibility, hashes the archive and compares its manifest to the reviewed listing. The installed registry preserves the source through restarts and rollbacks. Direct GitHub installations use their own release channel and cannot claim a reserved Vokality ID.
+
+Character, Task Manager, Working List and Notes are built in. On first launch, `installMarketplaceDefaults` uses the signed snapshot and release archives in `apps/chat/assets/marketplace` for the eight preinstalled extensions. It preserves storage-only directories from earlier versions, honors saved disabled IDs and skips previously removed or installed packages. Current marketplace updates always require the signed feed. See [distribution and maintenance](docs/site/extensions/distribution.md).
 
 MCP connections have their own credentials, session lifecycle and agent access policy. Only the client that owns the current session may change its status after a tool failure. See [Connections](docs/connections.md).
 

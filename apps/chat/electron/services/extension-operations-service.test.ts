@@ -45,6 +45,8 @@ function fixture(
     ...managerOverrides,
   };
   const installer: Installer = {
+    getMarketplace: async () => [],
+    installFromMarketplace: async () => ({ success: false, error: "unused" }),
     installFromGitHub: async () => ({ success: false, error: "unused" }),
     uninstall: async () => ({ success: true }),
     getInstalledExtensions: async () => [],
@@ -169,6 +171,8 @@ test("an install the host cannot activate is removed again", async () => {
   const removed: string[] = [];
   const { service } = fixture(
     {
+      getMarketplace: async () => [],
+      installFromMarketplace: async () => ({ success: false, error: "unused" }),
       installFromGitHub: async () => ({
         success: true,
         extensionId: "example",

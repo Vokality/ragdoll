@@ -1,3 +1,4 @@
+import { cp } from "node:fs/promises";
 import { $ } from "bun";
 import { browserPages } from "../tests/browser-pages";
 
@@ -6,6 +7,9 @@ const workspaceRoot = `${appRoot}/../..`;
 const temporary = `${Bun.env.TMPDIR ?? Bun.env.TEMP ?? "/tmp"}/ragdoll-browser-tests-${crypto.randomUUID()}`;
 await $`mkdir -p ${temporary}`.quiet();
 try {
+  await cp(`${appRoot}/assets/marketplace`, `${temporary}/assets/marketplace`, {
+    recursive: true,
+  });
   const renderer = await Bun.build({
     entrypoints: browserPages.map((page) => `${workspaceRoot}/${page}`),
     root: workspaceRoot,

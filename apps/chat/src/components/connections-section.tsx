@@ -1,4 +1,6 @@
-import { Icon } from "./ui/icons";
+import type { ConnectionListing } from "../../shared/connection-catalog";
+import { ConnectionMarketplace } from "./connection-marketplace";
+import { ConnectionLogo } from "./connection-logo";
 import {
   connectionSaveSchema,
   type ConnectionInfo,
@@ -7,11 +9,17 @@ import {
 import { Field } from "./ui/field";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
-import { TextInput, Select } from "./ui/input";
-import { useEffect, useState } from "react";
+import { TextInput } from "./ui/input";
+import { Select } from "./ui/select";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConnectionManagementService } from "../application/connection-management-service";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import "./connections-section.css";
+
+type EditorTarget =
+  | { kind: "custom" }
+  | { kind: "marketplace"; listing: ConnectionListing }
+  | { kind: "edit"; connection: ConnectionInfo };
 
 export function ConnectionsSection({
   service,
@@ -21,7 +29,53 @@ export function ConnectionsSection({
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editor, setEditor] = useState<ConnectionInfo | "new" | null>(null);
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const [savedId, setSavedId] = useState<string>();
+  const showMarket = browsing || (!loading && !error && !connections.length);
+  const hasSavedRow = connections.some(
+    (connection) => connection.id === savedId,
+  );
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const wasBrowsing = useRef(false);
+  useLayoutEffect(() => {
+    if (browsing)
+      section.current
+        ?.querySelector<HTMLInputElement>('input[type="search"]')
+        ?.focus();
+    else if (wasBrowsing.current && !savedId) browseButton.current?.focus();
+    wasBrowsing.current = browsing;
+  }, [browsing, savedId]);
+  const openEditor = (target: EditorTarget) => {
+    previousFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setEditor(target);
+  };
+  useLayoutEffect(() => {
+    if (editor) {
+      const heading = section.current?.querySelector<HTMLElement>(
+        ".connection-editor h4",
+      );
+      heading?.focus();
+      heading?.scrollIntoView({ block: "nearest" });
+    } else if (savedId && hasSavedRow) {
+      const row = section.current?.querySelector<HTMLElement>(
+        `[data-connection-id="${savedId}"]`,
+      );
+      if (row) {
+        row.focus();
+        row.scrollIntoView({ block: "nearest" });
+        setSavedId(undefined);
+      }
+    } else {
+      previousFocus.current?.focus();
+      previousFocus.current = null;
+    }
+  }, [editor, savedId, hasSavedRow]);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
@@ -53,60 +107,78 @@ export function ConnectionsSection({
   }, [service, attempt]);
   return (
     <section
+      ref={section}
       className="connections-section"
-      aria-labelledby="connections-title"
+      data-density="compact"
+      aria-label="Manage connections"
     >
-      <div className="connections-heading">
-        <h3 id="connections-title">MCP servers</h3>
-        <Button
-          variant="primary"
-          onClick={() => setEditor("new")}
-          disabled={editor !== null}
-        >
-          Add connection
-        </Button>
-      </div>
-      <p className="connections-hint">
-        Connect your services, then allow Lumen to use their tools on your
-        behalf.
-      </p>
-      {loading && <p role="status">Loading connections…</p>}
-      {error && (
-        <p role="alert" className="connections-error">
-          {error}{" "}
-          <Button
-            onClick={() => {
-              setError(null);
-              setLoading(true);
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </p>
-      )}
-      {!error && !loading && !connections.length && !editor && (
-        <p className="connections-empty">
-          <Icon name="connections" size={27} />
-          No connections yet. Add an MCP server to get started.
-        </p>
-      )}
-      <div className="connections-list">
-        {connections.map((connection) => (
-          <ConnectionRow
-            key={connection.id}
-            connection={connection}
+      <div hidden={editor !== null}>
+        {loading && <p role="status">Loading connections…</p>}
+        {error && (
+          <p role="alert" className="connections-error">
+            {error}{" "}
+            <Button
+              onClick={() => {
+                setError(null);
+                setLoading(true);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </p>
+        )}
+        {showMarket ? (
+          <ConnectionMarketplace
             service={service}
-            onEdit={() => setEditor(connection)}
+            connections={connections}
+            onSelect={(listing) => openEditor({ kind: "marketplace", listing })}
+            onCustom={() => openEditor({ kind: "custom" })}
+            onDone={() => setBrowsing(false)}
           />
-        ))}
+        ) : (
+          !loading &&
+          !error && (
+            <>
+              <div className="connections-heading">
+                <h3>My connections</h3>
+                <Button
+                  ref={browseButton}
+                  variant="primary"
+                  onClick={() => setBrowsing(true)}
+                >
+                  Add connection
+                </Button>
+              </div>
+              <p className="connections-hint">
+                Connect a service, then use its switch to let Lumen use its
+                tools.
+              </p>
+              <div className="connections-list">
+                {connections.map((connection) => (
+                  <ConnectionRow
+                    key={connection.id}
+                    connection={connection}
+                    service={service}
+                    onEdit={() => openEditor({ kind: "edit", connection })}
+                  />
+                ))}
+              </div>
+            </>
+          )
+        )}
       </div>
       {editor && (
         <ConnectionEditor
-          key={editor === "new" ? "new" : editor.id}
-          connection={editor === "new" ? undefined : editor}
+          target={editor}
           service={service}
           onClose={() => setEditor(null)}
+          onSaved={(saved) => {
+            previousFocus.current = null;
+            setSavedId(saved.id);
+            setBrowsing(false);
+            setEditor(null);
+          }}
         />
       )}
     </section>
@@ -146,11 +218,17 @@ function ConnectionRow({
   };
   const connecting = connection.status === "connecting";
   return (
-    <article className="connection-row" aria-label={connection.name}>
+    <article
+      tabIndex={-1}
+      data-connection-id={connection.id}
+      className="connection-row"
+      aria-label={connection.name}
+    >
       <div className="connection-summary">
-        <span className="connection-mark" aria-hidden="true">
-          <Icon name="connections" size={19} />
-        </span>
+        <ConnectionLogo
+          serverUrl={connection.serverUrl}
+          githubAvatarId={connection.origin?.avatarId}
+        />
         <div className="connection-identity">
           <strong>{connection.name}</strong>
           <span title={connection.serverUrl}>{connection.serverUrl}</span>
@@ -259,7 +337,7 @@ interface ConnectionDraft {
   token: string;
 }
 
-function createConnectionDraft(connection?: ConnectionInfo): ConnectionDraft {
+function createConnectionDraft(connection?: ConnectionConfig): ConnectionDraft {
   const oauth =
     connection?.authentication.type === "oauth"
       ? connection.authentication
@@ -278,6 +356,7 @@ function createConnectionDraft(connection?: ConnectionInfo): ConnectionDraft {
 function parseConnectionDraft(
   draft: ConnectionDraft,
   connection?: ConnectionInfo,
+  origin?: ConnectionConfig["origin"],
 ) {
   const { name, url, auth, clientId, metadataUrl, port, token } = draft;
   if (
@@ -293,6 +372,7 @@ function parseConnectionDraft(
   }
   const parsed = connectionSaveSchema.safeParse({
     id: connection?.id,
+    origin,
     name,
     serverUrl: url,
     authentication:
@@ -315,15 +395,21 @@ function parseConnectionDraft(
 }
 
 function ConnectionEditor({
-  connection,
+  target,
   service,
   onClose,
+  onSaved,
 }: {
-  connection?: ConnectionInfo;
+  target: EditorTarget;
   service: ConnectionManagementService;
   onClose: () => void;
+  onSaved: (saved: ConnectionInfo) => void;
 }) {
-  const [draft, setDraft] = useState(() => createConnectionDraft(connection));
+  const connection = target.kind === "edit" ? target.connection : undefined;
+  const listing = target.kind === "marketplace" ? target.listing : undefined;
+  const [draft, setDraft] = useState(() =>
+    createConnectionDraft(connection ?? listing),
+  );
   const { name, url, auth, clientId, metadataUrl, port, token } = draft;
   const changeDraft = <K extends keyof ConnectionDraft>(
     key: K,
@@ -339,7 +425,7 @@ function ConnectionEditor({
       aria-label={connection ? "Edit connection" : "Add connection"}
       onSubmit={(event) => {
         event.preventDefault();
-        const parsed = parseConnectionDraft(draft, connection);
+        const parsed = parseConnectionDraft(draft, connection, listing?.origin);
         if (!parsed.success) {
           setError(parsed.error);
           return;
@@ -348,7 +434,7 @@ function ConnectionEditor({
         setError(null);
         void service
           .save(parsed.data)
-          .then(onClose)
+          .then(onSaved)
           .catch(() => {
             setError(
               "Could not save the connection. Check secure credential storage and try again.",
@@ -357,7 +443,32 @@ function ConnectionEditor({
           .finally(() => setSaving(false));
       }}
     >
-      <h4>{connection ? "Edit connection" : "New connection"}</h4>
+      <h4 tabIndex={-1}>
+        {connection
+          ? "Edit connection"
+          : listing
+            ? `Add ${listing.name}`
+            : "Custom connection"}
+      </h4>
+      {listing && (
+        <div className="connection-review">
+          <div className="connection-summary">
+            <ConnectionLogo
+              serverUrl={listing.serverUrl}
+              githubAvatarId={listing.origin?.avatarId}
+            />
+            <strong>
+              {listing.origin ? "GitHub MCP Registry" : "Featured service"}
+            </strong>
+          </div>
+          {listing.origin && <bdi>{listing.origin.serverName}</bdi>}
+          <bdi>{listing.serverUrl}</bdi>
+          <p>
+            Check the server address and sign-in method before sharing
+            credentials. Only connect services you trust.
+          </p>
+        </div>
+      )}
       <Field label="Name">
         {(control) => (
           <TextInput
@@ -371,40 +482,42 @@ function ConnectionEditor({
           />
         )}
       </Field>
-      <Field label="Server URL">
-        {(control) => (
-          <TextInput
-            {...control}
-            type="url"
-            required
-            value={url}
-            onChange={(event) => changeDraft("url", event.target.value)}
-            placeholder="https://service.example/mcp"
-            spellCheck={false}
-            disabled={saving}
-          />
-        )}
-      </Field>
-      <p className="connections-hint">
-        Streamable HTTP MCP endpoint. Local HTTP servers are supported.
-      </p>
+      {!listing && (
+        <>
+          <Field label="Server URL">
+            {(control) => (
+              <TextInput
+                {...control}
+                type="url"
+                required
+                value={url}
+                onChange={(event) => changeDraft("url", event.target.value)}
+                placeholder="https://service.example/mcp"
+                spellCheck={false}
+                disabled={saving}
+              />
+            )}
+          </Field>
+          <p className="connections-hint">
+            Streamable HTTP MCP endpoint. Local HTTP servers are supported.
+          </p>
+        </>
+      )}
       <Field label="Authentication">
         {(control) => (
-          <Select
+          <Select<typeof auth>
             {...control}
             value={auth}
             disabled={saving}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value === "oauth" || value === "bearer" || value === "none") {
-                setDraft((current) => ({ ...current, auth: value, token: "" }));
-              }
-            }}
-          >
-            <option value="oauth">OAuth — sign in with provider</option>
-            <option value="bearer">Access token</option>
-            <option value="none">No authentication</option>
-          </Select>
+            onValueChange={(auth) =>
+              setDraft((current) => ({ ...current, auth, token: "" }))
+            }
+            options={[
+              { value: "oauth", label: "OAuth — sign in with provider" },
+              { value: "bearer", label: "Access token" },
+              { value: "none", label: "No authentication" },
+            ]}
+          />
         )}
       </Field>
       {auth === "bearer" && (
@@ -483,8 +596,9 @@ function ConnectionEditor({
         </details>
       )}
       <p className="connections-hint">
-        Credentials stay in Lumen’s encrypted storage. Connect after saving; use
-        the switch to grant agent access.
+        {connection
+          ? "Credentials stay in Lumen’s encrypted storage."
+          : "Save first, then connect. Agent access stays off until you turn it on."}
       </p>
       {connection && (
         <p className="connections-hint">

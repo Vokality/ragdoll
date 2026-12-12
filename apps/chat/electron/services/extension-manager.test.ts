@@ -1,3 +1,4 @@
+import { contractFixtures } from "../test-support/extension-definitions.js";
 import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,10 +11,7 @@ import {
   type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import type { ExtensionPackageDescriptor } from "@vokality/ragdoll-extensions/loader";
-import {
-  BUILT_IN_EXTENSIONS,
-  RETIRED_BUILT_IN_IDS,
-} from "../built-in-extensions.js";
+import { RETIRED_BUILT_IN_IDS } from "../built-in-extensions.js";
 import {
   ExtensionManager,
   type BuiltInExtensionDefinition,
@@ -136,7 +134,7 @@ describe("ExtensionManager slot integration", () => {
     const storageRoot = await mkdtemp(join(tmpdir(), "lumen-card-icons-"));
     const manager = createManager(
       undefined,
-      BUILT_IN_EXTENSIONS,
+      contractFixtures,
       undefined,
       undefined,
       [],
@@ -620,7 +618,7 @@ describe("ExtensionManager slot integration", () => {
 
 describe("ExtensionManager built-in boundaries", () => {
   it("rejects a stale Notes delete action after the selected note changes", async () => {
-    const notes = BUILT_IN_EXTENSIONS.find(
+    const notes = contractFixtures.find(
       ({ descriptor }) => descriptor.extensionId === "notes",
     );
     if (!notes) throw new Error("Notes is missing from the built-in catalog");
@@ -697,7 +695,7 @@ describe("ExtensionManager built-in boundaries", () => {
   });
 
   it("discovers Notes and exposes its tools and card through the host", async () => {
-    const notes = BUILT_IN_EXTENSIONS.find(
+    const notes = contractFixtures.find(
       ({ descriptor }) => descriptor.extensionId === "notes",
     );
     if (!notes) throw new Error("Notes is missing from the built-in catalog");
@@ -736,7 +734,7 @@ describe("ExtensionManager built-in boundaries", () => {
       const disabledExtensions = previouslyDisabled
         ? ["working-list", "pomodoro"]
         : [];
-      const features = BUILT_IN_EXTENSIONS.filter(({ descriptor }) =>
+      const features = contractFixtures.filter(({ descriptor }) =>
         ["working-list", "pomodoro"].includes(descriptor.extensionId),
       );
       const manager = createManager(
@@ -1231,14 +1229,7 @@ it("recovers legacy focus, isolates invalid data, and retries without restarting
   const notes = storage.forExtension("notes");
   const keep = { id: "keep", text: "Keep me", status: "todo", createdAt: 1 };
   const create = () =>
-    createManager(
-      undefined,
-      BUILT_IN_EXTENSIONS,
-      undefined,
-      undefined,
-      [],
-      root,
-    );
+    createManager(undefined, contractFixtures, undefined, undefined, [], root);
   let manager = create();
   try {
     await tasks.write("tasks", "state", {
@@ -1258,14 +1249,16 @@ it("recovers legacy focus, isolates invalid data, and retries without restarting
       manager.getDiscoveredExtensions().find((e) => e.id === "notes")
         ?.activationFailed,
     ).toBe(true);
-    await expect(manager.retryBuiltIn("notes")).rejects.toThrow(
+    await expect(manager.retryExtension("notes")).rejects.toThrow(
       "Still unavailable",
     );
     expect(await notes.read("notes", "state")).toEqual({ broken: true });
     await notes.write("notes", "state", { notes: [] });
-    await manager.retryBuiltIn("notes");
+    await manager.retryExtension("notes");
     expect(manager.getAllSlots()).toHaveLength(11);
-    await expect(manager.retryBuiltIn("notes")).rejects.toThrow("not awaiting");
+    await expect(manager.retryExtension("notes")).rejects.toThrow(
+      "not awaiting",
+    );
     await manager.executeTool("updateTaskStatus", {
       taskId: "keep",
       status: "done",
@@ -1343,7 +1336,7 @@ it("removes disabled companions, drops their summaries and restores only durable
   const root = await mkdtemp(join(tmpdir(), "lumen-companions-"));
   const manager = createManager(
     undefined,
-    BUILT_IN_EXTENSIONS,
+    contractFixtures,
     undefined,
     undefined,
     [],

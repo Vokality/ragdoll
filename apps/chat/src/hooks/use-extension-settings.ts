@@ -1,6 +1,7 @@
 import type {
   ExtensionInfo,
   InstalledExtension,
+  MarketplaceSelection,
   UpdateCheckResult,
 } from "../../shared/extensions";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -96,31 +97,39 @@ export function useExtensionSettings(
     };
   }, [isOpen, loadOverview]);
 
-  const install = useCallback(async () => {
-    const url = installUrl.trim();
-    if (!url || installPending.current) return;
-    installPending.current = true;
-    const submittedVersion = installUrlVersion.current;
-    setIsInstalling(true);
-    setNotice(null);
-    try {
-      const result = await service.install(url);
-      if (!result.success) {
-        setNotice({ tone: "error", text: result.error });
-        return;
+  const install = useCallback(
+    async (selection?: MarketplaceSelection) => {
+      const url = installUrl.trim();
+      if ((!url && !selection) || installPending.current) return;
+      installPending.current = true;
+      const submittedVersion = installUrlVersion.current;
+      setIsInstalling(true);
+      setNotice(null);
+      try {
+        const result = selection
+          ? await service.installMarketplace(selection)
+          : await service.install(url);
+        if (!result.success) {
+          setNotice({ tone: "error", text: result.error });
+          return;
+        }
+        if (!selection && installUrlVersion.current === submittedVersion)
+          setInstallUrl("");
+        setNotice({
+          tone: "info",
+          text: result.message ?? result.name + " installed.",
+        });
+        await refresh();
+        return result.extensionId;
+      } catch (error) {
+        setNotice({ tone: "error", text: getErrorMessage(error) });
+      } finally {
+        installPending.current = false;
+        setIsInstalling(false);
       }
-      if (installUrlVersion.current === submittedVersion) setInstallUrl("");
-      if (result.requiresConfiguration && result.message) {
-        setNotice({ tone: "info", text: result.message });
-      }
-      await refresh();
-    } catch (error) {
-      setNotice({ tone: "error", text: getErrorMessage(error) });
-    } finally {
-      installPending.current = false;
-      setIsInstalling(false);
-    }
-  }, [installUrl, refresh, service]);
+    },
+    [installUrl, refresh, service],
+  );
 
   const uninstall = useCallback(
     async (extensionId: string) => {
@@ -132,6 +141,10 @@ export function useExtensionSettings(
           setNotice({ tone: "error", text: result.error });
           return;
         }
+        setUpdates((current) =>
+          current.filter((item) => item.extensionId !== extensionId),
+        );
+        setNotice({ tone: "info", text: "Extension removed." });
         await refresh();
       } catch (error) {
         setNotice({ tone: "error", text: getErrorMessage(error) });
@@ -144,9 +157,19 @@ export function useExtensionSettings(
 
   const checkUpdates = useCallback(async () => {
     setIsCheckingUpdates(true);
+    setUpdates([]);
     setNotice(null);
     try {
-      setUpdates(await service.checkUpdates());
+      const results = await service.checkUpdates();
+      setUpdates(results);
+      if (
+        results.length &&
+        results.every((item) => !("error" in item) && !item.hasUpdate)
+      )
+        setNotice({
+          tone: "info",
+          text: "All installed extensions are up to date.",
+        });
     } catch (error) {
       setNotice({ tone: "error", text: getErrorMessage(error) });
     } finally {
@@ -155,11 +178,11 @@ export function useExtensionSettings(
   }, [service]);
 
   const update = useCallback(
-    async (extensionId: string) => {
+    async (extensionId: string, digest?: string) => {
       if (!beginOperation(extensionId, "update")) return;
       setNotice(null);
       try {
-        const result = await service.update(extensionId);
+        const result = await service.update(extensionId, digest);
         if (!result.success) {
           setNotice({ tone: "error", text: result.error });
           return;
@@ -167,9 +190,12 @@ export function useExtensionSettings(
         setUpdates((current) =>
           current.filter((entry) => entry.extensionId !== extensionId),
         );
-        if (result.requiresConfiguration && result.message) {
-          setNotice({ tone: "info", text: result.message });
-        }
+        setNotice({
+          tone: "info",
+          text:
+            result.message ??
+            result.name + " updated to " + result.version + ".",
+        });
         await refresh();
       } catch (error) {
         setNotice({ tone: "error", text: getErrorMessage(error) });
@@ -229,7 +255,7 @@ export function useExtensionSettings(
       if (!beginOperation(id, "retry")) return;
       setNotice(null);
       try {
-        const result = await service.retryBuiltIn(id);
+        const result = await service.retryExtension(id);
         if (!result.success) setNotice({ tone: "error", text: result.error });
         else await loadOverview();
       } catch (error) {

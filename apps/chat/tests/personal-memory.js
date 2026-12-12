@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-helpers.js";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ProfileSection } from "../src/components/profile-section.tsx";
@@ -140,7 +141,7 @@ try {
       .click(),
   );
   const detail = document.querySelector("textarea");
-  const memoryType = document.querySelector("select");
+  const memoryType = document.querySelector("[role=combobox]");
   check(
     detail.labels.length === 1 &&
       memoryType.labels.length === 1 &&
@@ -149,8 +150,7 @@ try {
   );
   check(
     [...document.querySelectorAll("label")].every(
-      (label) =>
-        label.querySelectorAll("input, select, textarea, button").length <= 1,
+      (label) => label.querySelectorAll("input, textarea, button").length <= 1,
     ),
     "A profile label wraps multiple controls",
   );
@@ -207,11 +207,10 @@ try {
       .find((b) => b.textContent === "Edit memory")
       .click(),
   );
-  const tierSelect = document.querySelector("select");
-  await act(async () => {
-    tierSelect.value = "working";
-    tierSelect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await chooseOption(
+    document.querySelector("[role=combobox]"),
+    "Working memory",
+  );
   await act(async () => document.querySelector("form").requestSubmit());
   check(
     snapshot.profile.notes[0].tier === "working",

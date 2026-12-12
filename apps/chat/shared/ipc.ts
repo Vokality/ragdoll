@@ -1,3 +1,7 @@
+import type {
+  MarketplaceExtension,
+  MarketplaceSelection,
+} from "./extensions.js";
 import type { HostPresentation } from "./host-presentation.js";
 import type { SlotActionRequest } from "@vokality/ragdoll-extensions/slots";
 import type { CharacterStateSnapshot } from "@vokality/ragdoll-extension-character";
@@ -30,6 +34,7 @@ import type {
   InstallResult,
   UpdateCheckResult,
 } from "./extensions.js";
+import type { CatalogPage, CatalogSearch } from "./connection-catalog.js";
 import type { ConnectionSave, ConnectionInfo } from "./connections.js";
 import type {
   ProfileEdit,
@@ -60,6 +65,7 @@ export interface ElectronAPI {
     callback: (reaction: CharacterReaction) => void,
   ): () => void;
 
+  searchConnectionCatalog(input: CatalogSearch): Promise<CatalogPage>;
   getConnections(): Promise<ConnectionInfo[]>;
   saveConnection(input: ConnectionSave): Promise<ConnectionInfo>;
   connectConnection(id: string): Promise<OperationResult>;
@@ -107,7 +113,7 @@ export interface ElectronAPI {
 
   getExtensionSlots(): Promise<SlotInfo[]>;
   getSlotState(target: SlotTarget): Promise<SerializedSlotState | null>;
-  retryBuiltIn(id: string): Promise<OperationResult>;
+  retryExtension(id: string): Promise<OperationResult>;
   getDiscoveredExtensions(): Promise<ExtensionInfo[]>;
   getDisabledExtensions(): Promise<string[]>;
   setDisabledExtensions(extensionIds: string[]): Promise<OperationResult>;
@@ -130,11 +136,15 @@ export interface ElectronAPI {
     values: Record<string, string | number | boolean>,
   ): Promise<OperationResult>;
 
+  getExtensionMarketplace(): Promise<MarketplaceExtension[]>;
+  installMarketplaceExtension(
+    selection: MarketplaceSelection,
+  ): Promise<InstallResult>;
   installExtensionFromGitHub(repoUrl: string): Promise<InstallResult>;
   uninstallExtension(extensionId: string): Promise<OperationResult>;
   getUserInstalledExtensions(): Promise<InstalledExtension[]>;
   checkExtensionUpdates(): Promise<UpdateCheckResult[]>;
-  updateExtension(extensionId: string): Promise<InstallResult>;
+  updateExtension(extensionId: string, digest?: string): Promise<InstallResult>;
 }
 
 /** Keys mirror the preload API. The wire names stay stable across refactors. */
@@ -149,6 +159,7 @@ export const IPC_CHANNELS = {
   saveProfile: "experience:save-profile",
   onExperienceChanged: "experience:changed",
   onCharacterReaction: "experience:reaction",
+  searchConnectionCatalog: "connections:search-catalog",
   getConnections: "connections:list",
   saveConnection: "connections:save",
   connectConnection: "connections:connect",
@@ -179,7 +190,7 @@ export const IPC_CHANNELS = {
   onActiveExtensionCardChanged: "cards:changed",
   getExtensionSlots: "extensions:get-slots",
   getSlotState: "extensions:get-slot-state",
-  retryBuiltIn: "extensions:retry-built-in",
+  retryExtension: "extensions:retry",
   getDiscoveredExtensions: "extensions:get-discovered",
   getDisabledExtensions: "extensions:get-disabled",
   setDisabledExtensions: "extensions:set-disabled",
@@ -194,6 +205,8 @@ export const IPC_CHANNELS = {
   getConfigStatus: "extensions:config-get-status",
   getConfigSchema: "extensions:config-get-schema",
   setConfigValues: "extensions:config-set-values",
+  getExtensionMarketplace: "extensions:marketplace",
+  installMarketplaceExtension: "extensions:install-marketplace",
   installExtensionFromGitHub: "extensions:install-from-github",
   uninstallExtension: "extensions:uninstall",
   getUserInstalledExtensions: "extensions:get-user-installed",

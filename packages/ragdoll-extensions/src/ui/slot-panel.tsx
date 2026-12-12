@@ -50,6 +50,7 @@ import type {
 // =============================================================================
 
 const ANIMATION_DURATION = 250;
+const CHECKBOX_SIZE = "22px";
 
 // =============================================================================
 // Main SlotPanel Component
@@ -973,6 +974,7 @@ function PanelItem({ item, index }: PanelItemProps) {
         <span
           style={{
             ...styles.itemLabel,
+            lineHeight: item.checkable ? CHECKBOX_SIZE : "1.4",
             ...(item.emphasis === "metric"
               ? {
                   fontFamily: "var(--font-display, inherit)",
@@ -1695,14 +1697,15 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: "22px",
-    height: "22px",
+    width: CHECKBOX_SIZE,
+    height: CHECKBOX_SIZE,
+    boxSizing: "border-box",
     borderRadius: "6px",
     border: "2px solid var(--border, rgba(148, 163, 184, 0.2))",
     backgroundColor: "transparent",
     cursor: "pointer",
     flexShrink: 0,
-    marginTop: "2px",
+    margin: 0,
     transition:
       "border-color 150ms ease, background 150ms ease, transform 150ms ease",
     padding: 0,
@@ -1726,7 +1729,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "14px",
     fontWeight: "500",
     color: "var(--text-primary, #f1f5f9)",
-    lineHeight: "1.4",
     wordBreak: "break-word",
   },
   itemLabelChecked: {

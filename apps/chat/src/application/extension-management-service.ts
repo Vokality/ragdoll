@@ -2,6 +2,7 @@ import type { ElectronAPI } from "../../shared/ipc";
 import type {
   ExtensionInfo,
   InstalledExtension,
+  MarketplaceSelection,
   InstallResult,
   OAuthConnectedEvent,
   OAuthFailedEvent,
@@ -38,9 +39,12 @@ export type ExtensionManagementGateway = Pick<
   | "getConfigStatus"
   | "getDisabledExtensions"
   | "getDiscoveredExtensions"
-  | "retryBuiltIn"
+  | "retryExtension"
   | "getOAuthState"
   | "getUserInstalledExtensions"
+  | "openExternal"
+  | "getExtensionMarketplace"
+  | "installMarketplaceExtension"
   | "installExtensionFromGitHub"
   | "onOAuthConnected"
   | "onOAuthFailed"
@@ -64,16 +68,27 @@ export class ExtensionManagementService {
     ]);
     const installedIds = new Set(installed.map(({ id }) => id));
     const builtIn = available.filter(({ id }) => !installedIds.has(id));
-    const configurable = builtIn.filter(
+    const configurable = available.filter(
       ({ hasConfigSchema, hasOAuth }) => hasConfigSchema || hasOAuth,
     );
     return { available, builtIn, configurable, disabled, installed };
   }
 
-  retryBuiltIn(id: string) {
-    return this.api.retryBuiltIn(id);
+  retryExtension(id: string) {
+    return this.api.retryExtension(id);
   }
 
+  openSubmissions() {
+    return this.api.openExternal(
+      "https://github.com/Vokality/lumen-market-place#submit-an-extension",
+    );
+  }
+  marketplace() {
+    return this.api.getExtensionMarketplace();
+  }
+  installMarketplace(selection: MarketplaceSelection) {
+    return this.api.installMarketplaceExtension(selection);
+  }
   install(repoUrl: string): Promise<InstallResult> {
     return this.api.installExtensionFromGitHub(repoUrl);
   }
@@ -86,8 +101,8 @@ export class ExtensionManagementService {
     return this.api.checkExtensionUpdates();
   }
 
-  update(extensionId: string): Promise<InstallResult> {
-    return this.api.updateExtension(extensionId);
+  update(extensionId: string, digest?: string): Promise<InstallResult> {
+    return this.api.updateExtension(extensionId, digest);
   }
 
   toggle(extensionId: string): Promise<string[]> {

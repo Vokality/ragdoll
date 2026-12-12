@@ -38,6 +38,34 @@ const config = {
 };
 
 describe("connections", () => {
+  it("keeps catalog attribution across restarts and renames but clears it when changing servers", async () => {
+    const { service, storage, credentials, factory } = setup();
+    const origin = {
+      registry: "github",
+      serverName: "org.example/docs",
+      avatarId: "987",
+    } as const;
+    const { id } = await service.save({ ...config, origin });
+    await service.destroy();
+    const restored = new ConnectionService(
+      storage,
+      credentials,
+      factory,
+      () => {},
+    );
+    await restored.initialize();
+    expect(restored.list()[0]?.origin).toEqual(origin);
+    const renamed = await restored.save({ ...config, id, name: "Docs" });
+    expect(renamed.origin).toEqual(origin);
+    const changed = await restored.save({
+      ...config,
+      id,
+      origin,
+      serverUrl: "https://other.example.org/mcp",
+    });
+    expect(changed.origin).toBeUndefined();
+    await restored.destroy();
+  });
   it("keeps credentials encrypted and out of public settings; connect and agent access are separate", async () => {
     const { storage, service, credentials } = setup();
     const saved = await service.save(config);

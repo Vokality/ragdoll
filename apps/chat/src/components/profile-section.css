@@ -3,9 +3,7 @@
   gap: 12px;
 }
 .profile-section h3 {
-  font-weight: 550;
-  font-family: var(--font-display);
-  font-size: 17px;
+  font: var(--type-section);
   color: var(--text-primary);
   margin: 0;
 }
@@ -30,17 +28,6 @@
   font-size: 13px;
   flex: 1;
   min-width: 0;
-}
-.profile-section input:not([type="checkbox"]),
-.profile-section select,
-.profile-section textarea {
-  width: 100%;
-  padding: 8px;
-  background: var(--field-bg);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font: inherit;
 }
 .profile-note {
   display: flex;
@@ -70,12 +57,6 @@
 .profile-section li + li {
   margin-top: 6px;
 }
-.profile-section button {
-  width: auto;
-  min-height: 34px;
-  padding: 6px 10px;
-  font-size: 13px;
-}
 .profile-section > button {
   justify-self: start;
 }
@@ -87,10 +68,6 @@
 .profile-section [role="alert"] {
   color: var(--error);
 }
-.profile-check-ins input {
-  accent-color: var(--accent);
-}
-
 .profile-section summary {
   cursor: pointer;
   font-size: 13px;
@@ -130,8 +107,8 @@
 .profile-section ul:not(:empty) {
   margin-block: 8px;
 }
-.profile-section .profile-note-fields :is(select, textarea) {
-  background: white;
+.profile-section .profile-note-fields :is(.ui-select, textarea) {
+  background: var(--bg-secondary);
 }
 .profile-section .profile-actions {
   position: sticky;

@@ -80,6 +80,15 @@ export class ConnectionService {
       } = connectionSaveSchema.parse(input);
       const id = requestedId ?? randomUUID();
       const existing = requestedId ? this.require(id) : undefined;
+      if (existing) {
+        // Editing an endpoint breaks the association with its registry listing.
+        if (
+          existing.info.serverUrl === config.serverUrl &&
+          existing.info.origin
+        )
+          config.origin = existing.info.origin;
+        else delete config.origin;
+      }
       const changedAuth =
         !!existing &&
         (existing.info.serverUrl !== config.serverUrl ||

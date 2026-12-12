@@ -61,9 +61,9 @@ The agent uses tools to perform actions; opening a card and changing its underly
 
 A **connection** links Lumen to an MCP server or service account. It is independent of installed extensions.
 
-1. Open **Settings → Connections → Add connection**.
-2. Enter a connection name and a **Streamable HTTP MCP endpoint**.
-3. Choose OAuth, an access token, or no authentication, then save.
+1. Open **Settings → Connections**. Choose **Add connection** if you already have a saved service.
+2. Browse the MCP marketplace or search the [GitHub MCP Registry](https://github.com/mcp). Selecting a service fills in its name and endpoint. Use **Custom URL** for an unlisted server.
+3. Check the server address, choose OAuth, an access token or no authentication, then save.
 4. Select **Connect** or **Sign in / connect**. OAuth sign-in opens your system browser. Some providers require public client settings under the optional provider configuration.
 5. Turn on the connection's switch to allow the agent to use its tools.
 
@@ -73,13 +73,15 @@ Lumen supports HTTPS endpoints and local HTTP servers. Legacy SSE-only endpoints
 
 ## Extensions and cards
 
-Extensions add capabilities and, when applicable, an interactive card. Included extensions cover character controls, tasks, the working list, notes, the focus timer, flash cards, tic-tac-toe, and canvas drawing. Weather, Habit companion, Virtual garden and Daily briefing each have their own switch under **Settings → Extensions → Features**. See [the companion guide](docs/site/using-lumen.md#optional-companions).
+Open **Settings → Extensions → Extension library** to browse, install and update extensions. The [Lumen marketplace](https://github.com/Vokality/lumen-market-place) supplies eight preinstalled extensions. You can turn them off, remove them or reinstall them later. Character, Task Manager, Working List and Notes are always available. See the [library guide](docs/site/using-lumen.md#extension-library).
 
-Install additional Ragdoll extensions from a GitHub repository URL in **Settings → Extensions → Extension library**. If an extension needs configuration, open **Settings → Extensions → Integrations**. An extension must follow the Ragdoll package contract; an arbitrary GitHub project or MCP server is not an installable extension.
+Choose **Install from GitHub** to test a trusted release on your device. To make an extension discoverable, [submit its listing by pull request](https://github.com/Vokality/lumen-market-place#submit-an-extension). New versions also go through review.
 
 To build an extension, start with [`examples/extension-weather`](examples/extension-weather). The host provides storage, configuration, OAuth, notifications and [typed device signals](docs/site/extensions/cards-and-host.md) for sleep and wake, power, focus and connectivity.
 
 ## Development
+
+See the [Lumen design system](docs/lumen-ui.md) for shared controls and tokens. With `bun run dev:chat` running, open the [interactive gallery](http://localhost:5173/design-system).
 
 Run commands from the repository root. The repository uses one `bun.lock` and pins Bun through `packageManager`.
 

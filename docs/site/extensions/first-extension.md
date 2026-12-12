@@ -1,6 +1,6 @@
 # Your first extension
 
-Build a tool and an interactive card using [`examples/extension-weather`](https://github.com/Vokality/ragdoll/tree/main/examples/extension-weather). The example uses fixed readings so you can test without a network connection. Lumen’s built-in Weather companion uses a live forecast.
+Build a tool and an interactive card using [`examples/extension-weather`](https://github.com/Vokality/ragdoll/tree/main/examples/extension-weather). The example uses fixed readings so you can test without a network connection. Lumen’s preinstalled Weather companion uses a live forecast.
 
 ## Build the example
 
@@ -19,15 +19,9 @@ Building the example doesn't install it in Lumen. [Testing and distribution](./d
 
 ## Test a first-party package in Lumen
 
-To load a package from `packages/ragdoll-extension-*` as a Lumen built-in:
+Use [Install from GitHub](./distribution.md#install-in-lumen) for an unlisted package with its own stable ID. You can test a public release before submitting it to the marketplace. Lumen reserves the four core IDs and eight preinstalled IDs for its own packages. To experiment with a fork, give it a distinct package name and extension ID.
 
-1. Add it to `apps/chat/package.json` as a `workspace:*` dependency.
-2. In `apps/chat/electron/built-in-extensions.ts`, import its factory and its `package.json` descriptor, and add an entry to `BUILT_IN_EXTENSIONS` with `defineBuiltInExtension`.
-3. Run `bun install` to link the workspace dependency. Add host integration tests and add the package to `scripts/verify-packages.ts`.
-4. Stop any running `bun run dev:chat` and start it again. Startup rebuilds the shared packages and the Electron bundle.
-5. Check that the extension appears under Settings → Extensions → Features, that the agent can call its tools, and that its card opens. An extension with required configuration stays inactive until it's configured, but it still shows up in Settings.
-
-The [Notes package](https://github.com/Vokality/ragdoll/tree/main/packages/ragdoll-extension-notes) is a good stateful example: a list card, a document card, and a README that lists its tools and limits. A package only becomes a built-in through the steps above. Extensions you distribute separately go through the [release install path](./distribution.md#install-in-lumen).
+The [Notes package](https://github.com/Vokality/ragdoll/tree/main/packages/ragdoll-extension-notes) demonstrates a list card and document card. The [Garden package](https://github.com/Vokality/ragdoll/tree/main/packages/ragdoll-extension-garden) demonstrates a marketplace extension with saved state.
 
 ## Create your package
 

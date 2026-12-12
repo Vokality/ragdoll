@@ -61,7 +61,7 @@ export const home = {
       title: "Everyday tools",
       details:
         "Sketch on Canvas, review flash cards, save notes or start a focus timer. Follow web search results back to their sources.",
-      path: "using-lumen.html#built-in-features",
+      path: "using-lumen.html#features-included-with-lumen",
       label: "Explore the tools",
     },
     {

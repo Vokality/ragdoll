@@ -1,4 +1,7 @@
-import type { InstalledExtension } from "../../shared/extensions.js";
+import type {
+  InstalledExtension,
+  MarketplaceExtension,
+} from "../../shared/extensions.js";
 import { expect, test } from "bun:test";
 import {
   mkdtemp,
@@ -34,6 +37,7 @@ async function fixture(
   };
   const entries = new Map([[original.id, original]]);
   let rejectRestore = false;
+  const catalog: MarketplaceExtension[] = [];
   const installer = new ExtensionInstaller({
     extensionsPath: root,
     repository: {
@@ -50,6 +54,7 @@ async function fixture(
         entries.set(entry.id, entry);
       },
     },
+    catalog: { list: async () => catalog },
     releases: {
       resolve:
         resolveRelease ??
@@ -82,7 +87,7 @@ async function fixture(
         );
       },
     },
-    reservedExtensionIds: ["tic-tac-toe"],
+    reservedExtensionIds: ["notes"],
     createId: () => crypto.randomUUID(),
     now: () => 1,
     logger: console,
@@ -92,6 +97,7 @@ async function fixture(
     path,
     entries,
     original,
+    catalog,
     installer,
     failRestore: () => {
       rejectRestore = true;
@@ -229,7 +235,7 @@ test("an update keeps the extension's stored data", async () => {
 });
 
 test("a package cannot claim a built-in extension id", async () => {
-  const f = await fixture("tic-tac-toe");
+  const f = await fixture("notes");
   try {
     const result = await f.installer.installFromGitHub(f.original.repoUrl);
     expect(result).toMatchObject({ success: false });
@@ -264,6 +270,78 @@ test("uninstall clears the registry entry when the directory is already gone", a
     await rm(f.path, { recursive: true });
     expect(await f.installer.uninstall("example")).toEqual({ success: true });
     expect([...f.entries.keys()]).toEqual([]);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("marketplace updates stay pinned and never fall back to an unreviewed GitHub release", async () => {
+  const calls: string[] = [];
+  const f = await fixture("example", async (url) => {
+    calls.push(url);
+    throw new Error("Offline");
+  });
+  try {
+    const original = { ...f.original, marketplaceDigest: "0".repeat(64) };
+    f.entries.set(original.id, original);
+    f.entries.set("other", {
+      ...f.original,
+      id: "other",
+      repoUrl: "https://github.com/example/other",
+    });
+    const checks = await f.installer.checkForUpdates();
+    expect(checks[0]).toMatchObject({
+      hasUpdate: false,
+      error: "No longer listed in the marketplace.",
+    });
+    expect(calls).toEqual(["https://github.com/example/other"]);
+    const listing: MarketplaceExtension = {
+      id: "example",
+      name: "Example",
+      description: "Sample",
+      repository: "example/example",
+      asset: "ragdoll-example.tar.gz",
+      version: "2.0.0",
+      sha256: "a".repeat(64),
+      minLumenVersion: "0.1.12",
+      compatible: true,
+      releaseNotes: "Update",
+      category: "Productivity",
+      featured: false,
+      icon: false,
+      preview: false,
+      capabilities: ["tools"],
+      requiredCapabilities: [],
+      optionalCapabilities: [],
+    };
+    f.catalog.push(listing);
+    expect(await f.installer.checkForUpdates()).toMatchObject([
+      { hasUpdate: true, latestVersion: "2.0.0" },
+      { hasUpdate: false, error: expect.any(String) },
+    ]);
+    const stale = await f.installer.prepareUpdate(original.id, "b".repeat(64));
+    expect(stale).toMatchObject({ success: false });
+    expect(f.entries.get(original.id)).toEqual(original);
+    const update = await f.installer.prepareUpdate(original.id, listing.sha256);
+    if ("success" in update) throw new Error(update.error);
+    await update.commit();
+    expect(f.entries.get(original.id)?.marketplaceDigest).toBe(listing.sha256);
+    expect(calls.every((url) => url.endsWith("/other"))).toBe(true);
+  } finally {
+    await f.dispose();
+  }
+});
+test("a direct install cannot inherit a former built-in's data or permissions", async () => {
+  const f = await fixture("garden");
+  try {
+    const result = await f.installer.installFromGitHub(
+      "https://github.com/example/unlisted",
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringContaining("Vokality"),
+    });
+    expect(f.entries.has("garden")).toBe(false);
   } finally {
     await f.dispose();
   }

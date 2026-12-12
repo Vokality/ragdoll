@@ -1,13 +1,10 @@
+import { chooseOption } from "./select-helpers.js";
 import React, { act, StrictMode, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, IconButton } from "../src/components/ui/button.tsx";
 import { Field } from "../src/components/ui/field.tsx";
-import {
-  TextInput,
-  Textarea,
-  Select,
-  Checkbox,
-} from "../src/components/ui/input.tsx";
+import { TextInput, Textarea, Checkbox } from "../src/components/ui/input.tsx";
+import { Select } from "../src/components/ui/select.tsx";
 import { Switch } from "../src/components/ui/switch.tsx";
 import "../src/styles/global.css";
 
@@ -103,20 +100,22 @@ const render = () =>
             descriptionPosition: "before",
           },
           (control) =>
-            React.createElement(
-              Select,
-              {
-                ...control,
-                ref: selectRef,
-                value: option,
-                onChange: (event) => {
-                  option = event.currentTarget.value;
-                  render();
-                },
+            React.createElement(Select, {
+              ...control,
+              ref: selectRef,
+              value: option,
+              name: "choice",
+              options: [
+                { value: "one", label: "One" },
+                { value: "skip", label: "Unavailable", disabled: true },
+                { value: "two", label: "Two" },
+              ],
+              disabled,
+              onValueChange: (value) => {
+                option = value;
+                render();
               },
-              React.createElement("option", { value: "one" }, "One"),
-              React.createElement("option", { value: "two" }, "Two"),
-            ),
+            }),
         ),
         React.createElement(
           "label",
@@ -171,7 +170,7 @@ const changeValue = async (element, value) => {
   await act(async () => {
     setter.call(element, value);
     element.dispatchEvent(
-      new Event(element instanceof HTMLSelectElement ? "change" : "input", {
+      new Event("input", {
         bubbles: true,
       }),
     );
@@ -182,7 +181,7 @@ try {
   check(
     inputRef.current instanceof HTMLInputElement &&
       textareaRef.current instanceof HTMLTextAreaElement &&
-      selectRef.current instanceof HTMLSelectElement &&
+      selectRef.current instanceof HTMLButtonElement &&
       buttonRef.current instanceof HTMLButtonElement,
     "Refs must expose native elements",
   );
@@ -218,7 +217,23 @@ try {
   );
   await changeValue(input, "Alex");
   await changeValue(textareaRef.current, "Updated note");
-  await changeValue(selectRef.current, "two");
+  const choice = selectRef.current;
+  check(
+    choice.role === "combobox" &&
+      choice.labels[0]?.textContent === "Choice" &&
+      document.getElementById(choice.getAttribute("aria-describedby"))
+        ?.textContent === "Choose one" &&
+      !document.querySelector("select"),
+    "Choice lost its custom trigger, label or hint",
+  );
+  await chooseOption(choice, "Two");
+  check(
+    choice.textContent === "Two" &&
+      choice.getAttribute("aria-expanded") === "false" &&
+      new FormData(choice.form).get("choice") === "two" &&
+      submissions === 0,
+    "Choosing an option must update the form without submitting it",
+  );
   await act(async () => checkboxRef.current.click());
   textareaRef.current.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
@@ -244,6 +259,9 @@ try {
       !document.getElementById(`${stableId}-error`),
     "Cleared error left an orphaned description",
   );
+  await chooseOption(choice, "Unavailable");
+  check(option === "two", "Disabled choice changed the form");
+  if (choice.ariaExpanded === "true") await act(async () => choice.click());
   const toggle = document.querySelector('[role="switch"]');
   check(
     toggle.getAttribute("aria-checked") === "false" &&
@@ -284,6 +302,11 @@ try {
   await act(async () => render());
   buttonRef.current.click();
   toggle.click();
+  choice.click();
+  check(
+    choice.disabled && choice.ariaExpanded === "false",
+    "Disabled select opened",
+  );
   check(
     actions === 1 && changes === 1 && buttonRef.current.disabled,
     "Explicit disabled state was lost after loading finished",
@@ -302,7 +325,7 @@ try {
     "Native refs were not cleared on unmount",
   );
   document.getElementById("result").textContent =
-    "PASS: native refs/events, wrapped field labels and descriptions, error recovery, switch state, loading/disabled actions and form semantics";
+    "PASS: shared select, native refs/events, wrapped field labels and descriptions, error recovery, switch state, loading/disabled actions and form semantics";
 } catch (error) {
   document.getElementById("result").textContent =
     `FAIL: ${error.stack || error}`;

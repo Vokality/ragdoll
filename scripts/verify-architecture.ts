@@ -22,9 +22,7 @@ function report(file: string, specifier: string, rule: string): void {
   );
 }
 
-async function readPackageJson(
-  directory: string,
-): Promise<{
+async function readPackageJson(directory: string): Promise<{
   name?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -173,6 +171,24 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
     /^(packages\/ragdoll-extension-[^/]+)/,
   )?.[1];
   const contents = await Bun.file(file).text();
+  if (
+    normalizedFile.startsWith("apps/chat/src/") &&
+    normalizedFile.endsWith(".tsx")
+  ) {
+    const sharedControl = normalizedFile.startsWith(
+      "apps/chat/src/components/ui/",
+    );
+    for (const match of contents.matchAll(
+      /<(button|input|textarea|select|datalist)(?=[\s/>])/g,
+    )) {
+      const element = match[1];
+      if (element === "select" || element === "datalist") {
+        report(file, element, "Use the shared Select for cross-platform menus");
+      } else if (!sharedControl) {
+        report(file, element, "Use a shared control from components/ui");
+      }
+    }
+  }
   for (const match of contents.matchAll(importPattern)) {
     const specifier = match[1] ?? match[2];
     if (!specifier) continue;

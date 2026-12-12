@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { installMarketplaceDefaults } from "./services/marketplace-defaults.js";
+import { ExtensionCatalog } from "./services/extension-catalog.js";
 import { HostContextService } from "./services/host-context-service.js";
 import {
   observeDevice,
@@ -18,7 +21,7 @@ import { WebToolService } from "./services/web-tool-service.js";
 import { ToolHistoryService } from "./services/tool-history-service.js";
 import { ExtensionCardService } from "./services/extension-card-service.js";
 import { AppToolService } from "./services/app-tool-service.js";
-import { Notification, ipcMain, safeStorage, shell } from "electron";
+import { app, Notification, ipcMain, safeStorage, shell } from "electron";
 import { mkdir } from "node:fs/promises";
 import {
   BUILT_IN_EXTENSIONS,
@@ -57,6 +60,7 @@ export class LumenApplication {
     shell.openExternal(url),
   );
   private readonly storage: StorageRepository;
+  private readonly installed: InstalledExtensionRepository;
   private readonly extensions;
   private readonly profile;
   private readonly experience;
@@ -141,7 +145,13 @@ export class LumenApplication {
       this.rendererEvents.functionCall(name, args),
     );
     const messageBus = this.messageBus;
+    this.installed = new InstalledExtensionRepository(
+      config.extensionsRegistryPath,
+      config.userExtensionsPath,
+    );
     this.extensions = new ExtensionManager({
+      verifyFirstParty: (id, version) =>
+        this.installed.isFirstParty(id, version),
       retiredExtensionIds: RETIRED_BUILT_IN_IDS,
       packageRoots: [{ path: config.userExtensionsPath, layout: "installed" }],
       builtInExtensions: BUILT_IN_EXTENSIONS,
@@ -288,16 +298,10 @@ export class LumenApplication {
 
   private async initialize(): Promise<void> {
     await mkdir(this.config.userExtensionsPath, { recursive: true });
-    await this.extensions.initialize();
-    await this.connections.initialize();
-    void this.chat.schedulePendingEventTurns();
-
-    const installer = new ExtensionInstaller({
+    const installerConfig = {
       extensionsPath: this.config.userExtensionsPath,
-      repository: new InstalledExtensionRepository(
-        this.config.extensionsRegistryPath,
-        this.config.userExtensionsPath,
-      ),
+      repository: this.installed,
+      catalog: new ExtensionCatalog(app.getVersion(), fetch),
       releases: new GitHubReleaseService(fetch),
       archives: new ExtensionArchiveService(fetch),
       reservedExtensionIds: [
@@ -307,7 +311,24 @@ export class LumenApplication {
       createId: () => globalThis.crypto.randomUUID(),
       now: Date.now,
       logger: console,
-    });
+    };
+    const installer = new ExtensionInstaller(installerConfig);
+    try {
+      await installMarketplaceDefaults(
+        installerConfig,
+        join(app.getAppPath(), "assets", "marketplace"),
+        app.getVersion(),
+      );
+    } catch (error) {
+      console.error(
+        "Could not prepare marketplace extensions. Existing installations are unchanged.",
+        error,
+      );
+    }
+    await this.extensions.initialize();
+    await this.connections.initialize();
+    void this.chat.schedulePendingEventTurns();
+
     const extensionOperations = new ExtensionOperationsService(
       this.extensions,
       installer,

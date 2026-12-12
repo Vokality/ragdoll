@@ -1,3 +1,9 @@
+import {
+  firstPartyIds,
+  isFirstPartyId,
+  firstPartyRepository,
+} from "../../shared/first-party.js";
+import { listingSchema } from "../../shared/marketplace.js";
 import type { InstalledExtension } from "../../shared/extensions.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,11 +16,13 @@ const installedExtensionSchema = z.strictObject({
   version: z.string().min(1),
   description: z.string(),
   repoUrl: z.url(),
+  marketplaceDigest: listingSchema.shape.sha256.optional(),
   installedAt: z.iso.datetime(),
 });
 
 const registrySchema = z
   .object({
+    removedDefaults: z.array(z.enum(firstPartyIds)).default([]),
     extensions: z.record(z.string(), installedExtensionSchema),
   })
   .refine(
@@ -41,6 +49,23 @@ export class InstalledExtensionRepository {
     private readonly extensionsPath: string,
   ) {}
 
+  async pendingDefaults() {
+    await this.updateQueue;
+    const { extensions, removedDefaults } = await this.read();
+    return firstPartyIds.filter(
+      (id) => !Object.hasOwn(extensions, id) && !removedDefaults.includes(id),
+    );
+  }
+
+  async isFirstParty(id: string, version: string) {
+    const item = await this.get(id);
+    return (
+      !!item?.marketplaceDigest &&
+      item.repoUrl === "https://github.com/" + firstPartyRepository &&
+      item.version === version
+    );
+  }
+
   async list(): Promise<InstalledExtension[]> {
     await this.updateQueue;
     return Object.values((await this.read()).extensions).map((extension) =>
@@ -63,6 +88,7 @@ export class InstalledExtensionRepository {
         version: extension.version,
         description: extension.description,
         repoUrl: extension.repoUrl,
+        marketplaceDigest: extension.marketplaceDigest,
         installedAt: extension.installedAt,
       };
     });
@@ -70,6 +96,11 @@ export class InstalledExtensionRepository {
 
   async delete(extensionId: string): Promise<void> {
     await this.update((registry) => {
+      if (
+        isFirstPartyId(extensionId) &&
+        !registry.removedDefaults.includes(extensionId)
+      )
+        registry.removedDefaults.push(extensionId);
       delete registry.extensions[extensionId];
     });
   }
@@ -80,7 +111,7 @@ export class InstalledExtensionRepository {
         JSON.parse(await readFile(this.filePath, "utf8")),
       );
     } catch (error) {
-      if (isMissingFile(error)) return { extensions: {} };
+      if (isMissingFile(error)) return { extensions: {}, removedDefaults: [] };
       throw error;
     }
   }
