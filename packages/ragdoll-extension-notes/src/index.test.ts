@@ -170,9 +170,7 @@ describe("Notes", () => {
           false,
         );
       }
-      expect(
-        (await registry.executeTool("notes_get", {})).success,
-      ).toBe(false);
+      expect((await registry.executeTool("notes_get", {})).success).toBe(false);
       expect(saved()).toBeUndefined();
     } finally {
       await registry.destroy();
@@ -223,9 +221,7 @@ describe("Notes", () => {
       expect(list.type).toBe("list");
       if (list.type !== "list") throw new Error("expected list");
       expect(list.items?.[0]?.label).toBe("Weekend plan");
-      expect(list.items?.[0]?.sublabel).toBe(
-        "Saturday: market Sunday: rest",
-      );
+      expect(list.items?.[0]?.sublabel).toBe("Saturday: market Sunday: rest");
       expect(saved()).toEqual(storedAfterWrite);
       await list.items?.[0]?.onClick?.();
       expect(slot.state.getState().panel.type).toBe("document");
@@ -246,6 +242,12 @@ describe("Notes", () => {
       if (cleared.type !== "list") throw new Error("expected list");
       expect(cleared.items).toEqual([]);
       expect(saved()).toEqual({ notes: [] });
+      await cleared.actions?.find((a) => a.id === "restore:weekend")?.onClick();
+      expect(saved()).toEqual(storedAfterWrite);
+      expect(slot.state.getState().panel).toMatchObject({
+        type: "document",
+        title: "Weekend plan",
+      });
     } finally {
       await registry.destroy();
     }

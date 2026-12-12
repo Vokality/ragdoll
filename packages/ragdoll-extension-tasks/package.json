@@ -45,7 +45,9 @@
       "storage",
       "logger"
     ],
-    "optionalCapabilities": [],
+    "optionalCapabilities": [
+      "dailyActivity"
+    ],
     "entry": "./dist/index.js",
     "canDisable": false
   }

@@ -53,7 +53,6 @@ export class ExtensionArchiveService {
     await extract({
       cwd: destinationPath,
       file: archivePath,
-      gzip: true,
       preservePaths: false,
       strict: true,
       strip: 1,

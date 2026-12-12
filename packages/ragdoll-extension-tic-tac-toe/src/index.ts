@@ -26,6 +26,7 @@ import {
 } from "@vokality/ragdoll-extensions/slots";
 import {
   GameManager,
+  winningLine,
   type GameSnapshot,
   type Mark,
   type Player,
@@ -55,6 +56,8 @@ export interface StartGameArgs {
 }
 
 export interface PlaceMarkArgs {
+  gameId: string;
+  moveIndex: number;
   row: number;
   col: number;
 }
@@ -145,7 +148,25 @@ function parsePlaceArgs(
       retryable: true,
     };
   }
-  return { valid: true, args: { row: args.row, col: args.col } };
+  const { gameId, moveIndex } = args;
+  if (
+    typeof gameId !== "string" ||
+    !gameId.trim() ||
+    typeof moveIndex !== "number" ||
+    !Number.isInteger(moveIndex) ||
+    moveIndex < 0 ||
+    moveIndex > 8
+  ) {
+    return {
+      valid: false,
+      error: "Use the gameId and moveIndex from the triggering board.",
+      retryable: true,
+    };
+  }
+  return {
+    valid: true,
+    args: { row: args.row, col: args.col, gameId, moveIndex },
+  };
 }
 
 export function createTicTacToeTools(
@@ -191,10 +212,20 @@ export function createTicTacToeTools(
         function: {
           name: "tic_tac_toe_place",
           description:
-            "Place the agent's mark at row/col (0-2). Only coordinates listed in legalMoves are accepted. If rejected, use the returned GameSnapshot to choose a legal move and retry.",
+            "Place the agent's mark at row/col (0-2). Copy gameId and moveIndex from the triggering event or board. Use legalMoves. Never transfer a move to another turn.",
           parameters: {
             type: "object",
             properties: {
+              gameId: {
+                type: "string",
+                description: "Game identifier from the board",
+              },
+              moveIndex: {
+                type: "number",
+                minimum: 0,
+                maximum: 8,
+                description: "Current moveIndex before placing this mark",
+              },
               row: {
                 type: "number",
                 description: "Row index 0..2",
@@ -208,7 +239,7 @@ export function createTicTacToeTools(
                 maximum: 2,
               },
             },
-            required: ["row", "col"],
+            required: ["row", "col", "gameId", "moveIndex"],
             additionalProperties: false,
           },
         },
@@ -293,6 +324,8 @@ function deriveSlotState(
 ): SlotState {
   const gameKey = snapshot.gameId || "idle";
   const cells: GridPanelCell[] = [];
+  const line = winningLine(snapshot.board);
+  const resultBanner = panelResult(snapshot);
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
       const mark = snapshot.board[row]![col];
@@ -307,12 +340,21 @@ function deriveSlotState(
         id,
         label: mark ?? "",
         ariaLabel: `Row ${row + 1}, column ${col + 1}: ${mark ?? "empty"}`,
-        // Only the latest move is emphasized so a new game remounts clean
-        status: isLastMove ? "active" : "default",
+        // Preserve the winning line when the game finishes.
+        status: line?.some(([r, c]) => r === row && c === col)
+          ? "success"
+          : isLastMove
+            ? "active"
+            : "default",
         disabled: !canUserClick,
         onClick: canUserClick
           ? async () => {
               const checkpoint = manager.getState();
+              if (
+                checkpoint.gameId !== snapshot.gameId ||
+                checkpoint.moveIndex !== snapshot.moveIndex
+              )
+                return;
               const result = manager.placeUserMark(row, col);
               if (result.ok) {
                 await publishOrRollback(manager, checkpoint, result.state, () =>
@@ -369,11 +411,22 @@ function deriveSlotState(
     panel: {
       type: "grid",
       title: "Tic-Tac-Toe",
-      status: { label: panelStatus(snapshot) },
+      status: { label: resultBanner?.title ?? panelStatus(snapshot) },
+      retainGridOnResult: true,
+      ...(snapshot.lastMove && snapshot.status === "in_progress"
+        ? {
+            change: {
+              revision: snapshot.moveIndex,
+              ids: [
+                `${gameKey}:${snapshot.lastMove.row}-${snapshot.lastMove.col}`,
+              ],
+            },
+          }
+        : {}),
       columns: 3,
       emptyMessage: "Start a game to play",
       cells,
-      result: panelResult(snapshot),
+      result: resultBanner,
       actions,
     },
   };
@@ -491,8 +544,16 @@ function createRuntime(
         firstPlayer: firstPlayer ?? "user",
       }),
     }),
-    place: async ({ row, col }) => {
+    place: async ({ row, col, gameId, moveIndex }) => {
       const checkpoint = manager.getState();
+      if (checkpoint.gameId !== gameId || checkpoint.moveIndex !== moveIndex) {
+        return {
+          success: false,
+          error: "That turn has ended. Do not replay the move.",
+          retryable: false,
+          data: checkpoint,
+        };
+      }
       const result = manager.placeAgentMark(row, col);
       if (!result.ok) {
         return {

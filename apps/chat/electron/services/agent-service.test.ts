@@ -1,7 +1,10 @@
+import type { AgentResponse } from "../../shared/conversation.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import type { AgentModelConfig } from "./agent-service.js";
 import type { AgentToolResult } from "../domain/source-citation.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
+import { ToolActivityService } from "./tool-activity-service.js";
+import { WebToolService } from "./web-tool-service.js";
 import { ToolHistoryService } from "./tool-history-service.js";
 import { ChatApplicationService } from "./chat-application-service.js";
 import {
@@ -15,7 +18,6 @@ import type {
   ModelToolChoice,
   AgentResponseOutput,
 } from "./agent-service.js";
-import type { AgentResponse } from "../electron-api.js";
 import type { ExtensionConversationEvent } from "../domain/conversation.js";
 import {
   ToolCallingAgentRunner,
@@ -323,13 +325,13 @@ describe("ToolCallingAgentRunner event tool rounds", () => {
     const { runner } = createRunner([], []);
     const invalidTrigger: ExtensionConversationEvent = {
       ...trigger,
-      requiredToolName: "spotify_pause",
+      requiredToolName: "pausePomodoro",
     };
 
     await expect(
       runner.runEventTurn("key", [invalidTrigger], invalidTrigger),
     ).rejects.toThrow(
-      "Extension 'tic-tac-toe' cannot require unowned tool 'spotify_pause'",
+      "Extension 'tic-tac-toe' cannot require unowned tool 'pausePomodoro'",
     );
   });
 });
@@ -560,6 +562,70 @@ it("stops the remaining tool batch when cancelled during an action", async () =>
   expect(session.messages).toHaveLength(1);
 });
 
+it("clears foreground search on failure without transmitting the query or replaying a fast retry", async () => {
+  const visible = Promise.withResolvers<void>();
+  const updates: Array<ReturnType<ToolActivityService["snapshot"]>> = [];
+  const activity = new ToolActivityService((next) => {
+    updates.push(next);
+    if (next) visible.resolve();
+  });
+  let attempts = 0;
+  const tools = new WebToolService(
+    {
+      getTools: () => [],
+      getToolsForExtension: () => [],
+      executeTool: async () => {
+        throw new Error("Unexpected delegate");
+      },
+    },
+    {
+      search: async () => {
+        if (++attempts === 1) {
+          await visible.promise;
+          throw new Error("Unavailable");
+        }
+        return { text: "Done", sources: [] };
+      },
+    },
+  );
+  const session = new ScriptedResponseSession([
+    round(toolCall("first", "lumen_search_web", { query: "private" })),
+    round(toolCall("second", "lumen_search_web", { query: "private" })),
+    responseRound("Done"),
+  ]);
+  const runner = new ToolCallingAgentRunner(
+    tools,
+    config,
+    { create: () => session },
+    new ToolHistoryService(createInMemoryStorageRepository()),
+    activity,
+  );
+  await runner.runUserTurn("key", [], observe());
+  expect(attempts).toBe(2);
+  expect(updates).toEqual([
+    { label: "Searching the web", icon: "globe" },
+    null,
+  ]);
+  expect(activity.snapshot()).toBeNull();
+});
+
+it("a late tool completion cannot clear a newer activity and abort hides it immediately", async () => {
+  const shown = Promise.withResolvers<void>();
+  const activity = new ToolActivityService((next) => {
+    if (next) shown.resolve();
+  });
+  const abort = new AbortController();
+  const finishOld = activity.begin("old", { label: "Old", icon: "star" });
+  const drawing = { label: "Drawing", icon: "canvas" } as const;
+  const finishNew = activity.begin("new", drawing, abort.signal);
+  await shown.promise;
+  finishOld();
+  expect(activity.snapshot()).toEqual(drawing);
+  abort.abort();
+  expect(activity.snapshot()).toBeNull();
+  finishNew();
+});
+
 describe("durable tool history", () => {
   it("retains tool results after a failed reply and feeds them to a later turn after restart", async () => {
     const { runner, storage } = createRunner(
@@ -600,6 +666,7 @@ describe("durable tool history", () => {
         role: "assistant",
         content: "Working.",
         phase: "commentary",
+        recovery: { kind: "review" },
       },
     ]);
     const restored = createInMemoryStorageRepository(persisted);
@@ -899,5 +966,23 @@ it("does not invent a phase for legacy history or drop an explicit null phase", 
   expect(session.messages[0]).toEqual([
     { role: "assistant", content: "Legacy" },
     { role: "assistant", content: "Unclassified", phase: null },
+  ]);
+});
+
+it("blocks a second optional action after losing an event reply", async () => {
+  const event = { ...trigger, requiredToolName: undefined };
+  const storage = createInMemoryStorageRepository();
+  const history = new ToolHistoryService(storage);
+  const call = toolCall("first", "tic_tac_toe_place", { row: 0 });
+  const id = await history.start(call, { type: "event", eventId: event.id });
+  await history.complete(id, { success: true });
+  const next = createRunner([round(call)], [], storage);
+  await expect(
+    next.runner.runEventTurn("key", storage.snapshot().conversation, event),
+  ).rejects.toThrow("already completed");
+  expect(next.executed).toHaveLength(0);
+  expect(next.session.toolNames[0]).toEqual([
+    "lumen_event_respond",
+    "lumen_event_silent",
   ]);
 });

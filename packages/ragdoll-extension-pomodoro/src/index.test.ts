@@ -1,3 +1,4 @@
+import { createHostContext } from "@vokality/ragdoll-extensions";
 import { afterEach, describe, expect, it, jest } from "bun:test";
 import type {
   ConversationEventInput,
@@ -30,9 +31,15 @@ describe("Pomodoro conversation events", () => {
       "logger",
       "timers",
     ]);
-    expect(descriptor?.optionalCapabilities).toEqual(["notifications"]);
+    expect(descriptor?.optionalCapabilities).toEqual([
+      "notifications",
+      "lifecycle",
+      "dailyActivity",
+    ]);
     expect(createExtension().manifest.optionalCapabilities).toEqual([
       "notifications",
+      "lifecycle",
+      "dailyActivity",
     ]);
   });
 
@@ -99,4 +106,116 @@ describe("Pomodoro conversation events", () => {
 
     await runtime.dispose?.();
   });
+});
+
+it("preserves pauses and reconciles delayed ticks and wake without duplicate events", async () => {
+  jest.useFakeTimers({ now: 1000 });
+  let tick = () => {};
+  const { signals, update } = createHostContext(console.error);
+  const resume = () =>
+    update({
+      lifecycle: {
+        phase: "running",
+        wakeSequence: signals.lifecycle.getSnapshot().wakeSequence + 1,
+      },
+    });
+  let detached = false;
+  const events: ConversationEventInput[] = [];
+  const runtime = await createExtension().activate(
+    {
+      capabilities: new Set([
+        "logger",
+        "timers",
+        "conversationEvents",
+        "lifecycle",
+      ]),
+      logger: console,
+      conversationEvents: {
+        publish: async (e) => {
+          events.push(e);
+          return { eventId: String(events.length) };
+        },
+      },
+      timers: {
+        setInterval: (cb) => {
+          tick = cb;
+          return 1;
+        },
+        clearInterval() {},
+        setTimeout: () => {
+          throw new Error("unexpected timeout");
+        },
+        clearTimeout() {},
+        onResume: () => {
+          throw new Error("Wake subscribed twice");
+        },
+      },
+      lifecycle: {
+        getSnapshot: signals.lifecycle.getSnapshot,
+        subscribe: (listener) => {
+          const stop = signals.lifecycle.subscribe(listener);
+          return () => {
+            detached = true;
+            stop();
+          };
+        },
+      },
+    },
+    { instanceId: "timing", createdAt: Date.now() },
+  );
+  const run = async (name: string, args: { sessionDuration?: number } = {}) => {
+    const tool = runtime.tools?.find(
+      (t) => t.definition.function.name === name,
+    );
+    if (!tool) throw new Error(name);
+    return tool.handler(args, { extensionId: "pomodoro" });
+  };
+  try {
+    await run("startPomodoro", { sessionDuration: 5 });
+    jest.advanceTimersByTime(10000);
+    await run("pausePomodoro");
+    jest.advanceTimersByTime(60000);
+    resume();
+    expect((await run("getPomodoroState")).data).toMatchObject({
+      state: "paused",
+      remainingTime: 290,
+    });
+    await run("startPomodoro");
+    expect((await run("startPomodoro", { sessionDuration: 60 })).success).toBe(
+      false,
+    );
+    jest.advanceTimersByTime(291000);
+    tick();
+    expect((await run("getPomodoroState")).data).toMatchObject({
+      state: "running",
+      isBreak: true,
+      remainingTime: 299,
+    });
+    jest.advanceTimersByTime(300000);
+    resume();
+    tick();
+    expect((await run("getPomodoroState")).data).toMatchObject({
+      state: "idle",
+      sessionsCompleted: 1,
+    });
+    expect(events.map((e) => e.payload.completedPhase)).toEqual([
+      "focus",
+      "break",
+    ]);
+    await run("startPomodoro");
+    jest.advanceTimersByTime(601000);
+    resume();
+    expect(events).toHaveLength(4);
+    expect(events.slice(-2).map((e) => e.turnPolicy)).toEqual([
+      "record-only",
+      "start-turn",
+    ]);
+    expect((await run("getPomodoroState")).data).toMatchObject({
+      state: "idle",
+      sessionsCompleted: 2,
+    });
+  } finally {
+    await runtime.dispose?.();
+  }
+  expect(detached).toBe(true);
 });

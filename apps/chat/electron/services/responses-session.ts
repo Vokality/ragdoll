@@ -1,5 +1,6 @@
+import { toResponseInputItems } from "openai/lib/responses/ResponseInputItems";
+import type { AgentResponse } from "../../shared/conversation.js";
 import { z } from "zod";
-import type { AgentResponse } from "../electron-api.js";
 import type {
   ResponseCreateParamsStreaming,
   ResponseInputItem,
@@ -49,12 +50,17 @@ export interface ResponseTransport {
   ): Promise<AsyncIterable<ResponseStreamEvent>>;
 }
 
+export interface ReplayPolicy {
+  preserveMessagePhases: boolean;
+  requestEncryptedReasoning: boolean;
+}
+
 export class ResponsesSession implements AgentResponseSession {
   private readonly input: ResponseInputItem[] = [];
   constructor(
     private readonly config: AgentModelConfig,
     private readonly transport: ResponseTransport,
-    private readonly messagePhases = true,
+    private readonly replay: ReplayPolicy,
   ) {}
 
   async respond(request: AgentResponseRequest): Promise<ResponseRound> {
@@ -62,7 +68,7 @@ export class ResponsesSession implements AgentResponseSession {
     this.input.push(
       ...request.input.map((item) => {
         if (
-          this.messagePhases ||
+          this.replay.preserveMessagePhases ||
           item.type === "function_call" ||
           item.type === "function_call_output"
         )
@@ -81,7 +87,10 @@ export class ResponsesSession implements AgentResponseSession {
         tool_choice: request.toolChoice,
         stream: true,
         store: false,
-        include: ["reasoning.encrypted_content"],
+        // OpenAI returns encrypted reasoning automatically when store is false.
+        ...(this.replay.requestEncryptedReasoning
+          ? { include: ["reasoning.encrypted_content"] }
+          : {}),
         max_output_tokens: this.config.maxOutputTokens,
       },
       request.signal,
@@ -89,9 +98,10 @@ export class ResponsesSession implements AgentResponseSession {
     let completed: ResponseOutputItem[] | undefined;
     for await (const event of stream) {
       request.signal?.throwIfAborted();
-      if (event.type === "response.output_text.delta")
-        request.events?.onText(z.string().parse(event.delta));
-      if (event.type === "response.refusal.delta")
+      if (
+        event.type === "response.output_text.delta" ||
+        event.type === "response.refusal.delta"
+      )
         request.events?.onText(z.string().parse(event.delta));
       if (
         event.type === "response.output_item.done" &&
@@ -115,23 +125,15 @@ export class ResponsesSession implements AgentResponseSession {
     }
     if (!completed)
       throw new Error("The model response stream ended before completion");
-    for (const item of completed) {
-      if (
-        item.type !== "message" &&
-        item.type !== "function_call" &&
-        item.type !== "reasoning"
-      )
-        throw new Error(`Unsupported response output item: ${item.type}`);
-      this.input.push(item);
-    }
-    return {
-      output: completed.flatMap((item): AgentResponseOutput[] => {
-        if (item.type === "reasoning") return [];
-        if (item.type === "function_call") return [toolCallSchema.parse(item)];
-        if (item.type === "message")
-          return [{ type: "message", role: "assistant", ...readMessage(item) }];
-        throw new Error(`Unsupported response output item: ${item.type}`);
-      }),
-    };
+    const output = completed.flatMap((item): AgentResponseOutput[] => {
+      if (item.type === "reasoning") return [];
+      if (item.type === "function_call") return [toolCallSchema.parse(item)];
+      if (item.type === "message")
+        return [{ type: "message", role: "assistant", ...readMessage(item) }];
+      throw new Error(`Unsupported response output item: ${item.type}`);
+    });
+    // Replay provider state only after the entire round has been validated.
+    this.input.push(...toResponseInputItems(completed));
+    return { output };
   }
 }

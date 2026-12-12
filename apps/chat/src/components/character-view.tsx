@@ -1,92 +1,159 @@
-import { useCallback, type CSSProperties } from "react";
+import type { HostPresentation } from "../../shared/host-presentation";
+import type {
+  CharacterThemeId,
+  CharacterVariantId,
+} from "../../shared/character";
+import type { ExperienceService } from "../application/experience-service";
+import { ActivityIndicator } from "./tool-activity";
+import { Sky } from "./sky";
+import { memo, useCallback, useRef, useEffect } from "react";
 import {
   RagdollCharacter,
   CharacterController,
   getTheme,
 } from "@vokality/ragdoll";
 import {
+  PanelMotion,
   InlineSlotPanel,
   type ExtensionUISlot,
 } from "@vokality/ragdoll-extensions/ui";
 import { ConversationBubbles } from "./conversation-bubbles";
 import type { ChatMessage } from "../domain/chat";
-import type {
-  CharacterThemeId,
-  CharacterVariantId,
-} from "../../electron/electron-api";
 
-interface CharacterViewProps {
+interface CharacterStageProps {
+  motion?: HostPresentation["motion"];
+  watchActivity: ExperienceService["watchActivity"];
   activeSlot: ExtensionUISlot | null;
   onClosePanel: () => void;
-  messages: ChatMessage[];
-  isStreaming: boolean;
   themeId: CharacterThemeId;
   variantId: CharacterVariantId;
   onControllerReady: (controller: CharacterController) => void;
   onEventSubscriberError: (error: unknown) => void;
 }
 
+interface CharacterViewProps extends CharacterStageProps {
+  recovery?: ChatMessage["recovery"];
+  onRetry?: () => void;
+  messages: ChatMessage[];
+  isStreaming: boolean;
+}
+
 export function CharacterView({
-  activeSlot,
-  onClosePanel,
   messages,
   isStreaming,
+  recovery,
+  onRetry,
+  ...stage
+}: CharacterViewProps) {
+  return (
+    <div className="chat-content">
+      <CharacterStage {...stage} />
+      <ConversationBubbles
+        messages={messages}
+        isStreaming={isStreaming}
+        recovery={recovery}
+        onRetry={onRetry}
+      />
+    </div>
+  );
+}
+
+const CharacterStage = memo(function CharacterStage({
+  watchActivity,
+  motion = "full",
+  activeSlot,
+  onClosePanel,
   themeId,
   variantId,
   onControllerReady,
   onEventSubscriberError,
-}: CharacterViewProps) {
+}: CharacterStageProps) {
   const theme = getTheme(themeId);
+  const portrait = useRef<CharacterController | null>(null);
+  const nextGesture = useRef<"wink" | "nod">("wink");
+
+  // Only react to a newly earned result while the card is on screen.
+  useEffect(() => {
+    if (!activeSlot) return;
+    const { state } = activeSlot;
+    const outcome = () => {
+      const { panel, visible } = state.getState();
+      if (!visible) return undefined;
+      if (panel.type === "grid" || panel.type === "cards")
+        return panel.result?.status === "success" ? "earned" : undefined;
+      return panel.status?.tone;
+    };
+    let previous = outcome();
+    return state.subscribe(() => {
+      const current = outcome();
+      const earned =
+        (current === "earned" && previous !== "earned") ||
+        (current === "success" && previous === "active");
+      previous = current;
+      const controller = portrait.current;
+      if (
+        !earned ||
+        motion !== "full" ||
+        !controller ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      const { mood, action } = controller.getState();
+      if (!action && (mood === "neutral" || mood === "smile"))
+        controller.triggerAction("nod", 0.65);
+    });
+  }, [activeSlot, motion]);
 
   const handleControllerReady = useCallback(
     (ctrl: CharacterController) => {
+      portrait.current = ctrl;
       onControllerReady(ctrl);
     },
     [onControllerReady],
   );
 
   return (
-    <div className="chat-content" style={styles.container}>
-      <div className="character-stage" data-panel-open={activeSlot !== null}>
-        <div className="character-extension-card" aria-hidden={!activeSlot}>
-          {activeSlot && (
+    <div className="character-stage" data-panel-open={activeSlot !== null}>
+      <Sky />
+      <ActivityIndicator
+        subscribe={watchActivity}
+        reportError={onEventSubscriberError}
+      />
+      <div className="character-extension-card" aria-hidden={!activeSlot}>
+        {activeSlot && (
+          <PanelMotion value={motion === "full" || motion === "quiet"}>
             <InlineSlotPanel
+              resizable
               key={activeSlot.id}
               slot={activeSlot}
               onClose={onClosePanel}
             />
-          )}
-        </div>
-        <div className="character-portrait">
-          <RagdollCharacter
-            onControllerReady={handleControllerReady}
-            onEventSubscriberError={onEventSubscriberError}
-            theme={theme}
-            variant={variantId}
-          />
-        </div>
+          </PanelMotion>
+        )}
       </div>
-
-      {/* Conversation bubbles - below the character */}
-      <ConversationBubbles messages={messages} isStreaming={isStreaming} />
+      <div className="character-portrait">
+        <RagdollCharacter
+          still={motion === "paused"}
+          idle={motion === "full"}
+          onControllerReady={handleControllerReady}
+          onEventSubscriberError={onEventSubscriberError}
+          theme={theme}
+          variant={variantId}
+        />
+        {!activeSlot && (
+          <button
+            className="character-greeting"
+            type="button"
+            aria-label="Say hi to Lumen"
+            title="Say hi to Lumen"
+            onClick={() => {
+              portrait.current?.triggerAction(nextGesture.current, 0.8);
+              nextGesture.current =
+                nextGesture.current === "wink" ? "nod" : "wink";
+            }}
+          />
+        )}
+      </div>
     </div>
   );
-}
-
-const styles: Record<string, CSSProperties> = {
-  // The character stays pinned; ConversationBubbles scrolls in the
-  // remaining space.
-  container: {
-    width: "100%",
-    maxWidth: "var(--chat-shell-width)",
-    alignSelf: "center",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    flex: 1,
-    minHeight: 0,
-    position: "relative",
-
-    overflow: "hidden",
-  },
-};
+});

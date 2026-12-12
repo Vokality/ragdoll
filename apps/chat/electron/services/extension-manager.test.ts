@@ -4,12 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createExtension,
+  createHostContext,
   createSlotState,
   type ConfigSchema,
   type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import type { ExtensionPackageDescriptor } from "@vokality/ragdoll-extensions/loader";
-import { BUILT_IN_EXTENSIONS } from "../built-in-extensions.js";
+import {
+  BUILT_IN_EXTENSIONS,
+  RETIRED_BUILT_IN_IDS,
+} from "../built-in-extensions.js";
 import {
   ExtensionManager,
   type BuiltInExtensionDefinition,
@@ -84,6 +88,7 @@ function createManager(
   storageRoot = "/tmp/ragdoll-extension-manager-test",
 ): ExtensionManager {
   return new ExtensionManager({
+    retiredExtensionIds: RETIRED_BUILT_IN_IDS,
     packageRoots: [],
     builtInExtensions,
     fileSystem: {
@@ -100,6 +105,7 @@ function createManager(
       warn: () => undefined,
       error: () => undefined,
     },
+    signals: createHostContext(console.error).signals,
     timers: createHostTimersCapability(),
     scheduler: createHostSchedulerCapability(createHostTimersCapability()),
     request: fetch,
@@ -115,6 +121,14 @@ function createManager(
         : noOpEvents.slotStateChanged,
     },
   });
+}
+
+function target(manager: ExtensionManager, slotId: string) {
+  const slot = manager
+    .getAllSlots()
+    .find((candidate) => candidate.slotId === slotId);
+  if (!slot) throw new Error(`Missing slot: ${slotId}`);
+  return { slotId, instanceId: slot.instanceId };
 }
 
 describe("ExtensionManager slot integration", () => {
@@ -133,11 +147,15 @@ describe("ExtensionManager slot integration", () => {
       const slots = manager.getAllSlots();
       expect(slots.map((slot) => slot.extensionId).sort()).toEqual([
         "canvas",
+        "daily-briefing",
         "flash-cards",
+        "garden",
+        "habits",
         "notes",
         "pomodoro",
         "tasks",
         "tic-tac-toe",
+        "weather-companion",
         "working-list",
       ]);
       expect(new Set(slots.map((slot) => slot.icon)).size).toBe(slots.length);
@@ -188,6 +206,69 @@ describe("ExtensionManager slot integration", () => {
     await manager.destroy();
   });
 
+  it("rejects a delayed click after an extension reclaims the same slot and action IDs", async () => {
+    const manager = createManager();
+    const calls: string[] = [];
+    const register = (name: string) =>
+      manager.getRegistry().register(
+        createExtension({
+          id: "demo",
+          name,
+          version: "1.0.0",
+          slots: [
+            {
+              id: "demo.main",
+              label: "Demo",
+              icon: "star",
+              priority: 0,
+              state: createSlotState(
+                {
+                  visible: true,
+                  badge: null,
+                  panel: {
+                    type: "list",
+                    title: name,
+                    actions: [
+                      {
+                        id: "run",
+                        label: "Run",
+                        onClick: () => {
+                          calls.push(name);
+                        },
+                      },
+                    ],
+                  },
+                },
+                (error) => {
+                  throw error;
+                },
+              ),
+            },
+          ],
+        }),
+        { host },
+      );
+    try {
+      await manager.initialize();
+      await register("first");
+      const previous = target(manager, "demo.main");
+      await manager.getRegistry().unregister("demo");
+      await register("second");
+      const request = { actionType: "panel-action", actionId: "run" } as const;
+      expect(manager.getSlotState(previous)).toBeNull();
+      expect((await manager.executeSlotAction(previous, request)).success).toBe(
+        false,
+      );
+      expect(
+        (await manager.executeSlotAction(target(manager, "demo.main"), request))
+          .success,
+      ).toBe(true);
+      expect(calls).toEqual(["second"]);
+    } finally {
+      await manager.destroy();
+    }
+  });
+
   it("routes every supported list-panel action", async () => {
     const calls: string[] = [];
     const manager = createManager();
@@ -228,6 +309,14 @@ describe("ExtensionManager slot integration", () => {
                     calls.push("section");
                   },
                 },
+                {
+                  id: "locked",
+                  label: "Locked",
+                  disabled: true,
+                  onClick: () => {
+                    calls.push("locked");
+                  },
+                },
               ],
               items: [
                 {
@@ -262,35 +351,48 @@ describe("ExtensionManager slot integration", () => {
     );
 
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "panel-action",
         actionId: "panel",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "section-action",
+        sectionId: "section",
         actionId: "section",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "item-click",
         actionId: "root-item",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "item-click",
         actionId: "section-item",
+        sectionId: "section",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "item-toggle",
         actionId: "section-item",
+        sectionId: "section",
       }),
     ).toEqual({ success: true });
+    expect(
+      await manager.executeSlotAction(target(manager, "actions.main"), {
+        actionType: "section-action",
+        sectionId: "section",
+        actionId: "locked",
+      }),
+    ).toEqual({
+      success: false,
+      error: "Action not found: section-action:locked",
+    });
     expect(calls).toEqual([
       "panel",
       "section",
@@ -298,7 +400,9 @@ describe("ExtensionManager slot integration", () => {
       "section-click",
       "section-toggle",
     ]);
-    expect(manager.getSlotState("actions.main")?.panel).toMatchObject({
+    expect(
+      manager.getSlotState(target(manager, "actions.main"))?.panel,
+    ).toMatchObject({
       actions: [{ id: "panel" }],
       items: [{ id: "root-item", canClick: true, canToggle: false }],
       sections: [
@@ -381,19 +485,19 @@ describe("ExtensionManager slot integration", () => {
     await manager.getRegistry().register(extension, { host });
 
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "cell-click",
         actionId: "0-1",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "panel-action",
         actionId: "new",
       }),
     ).toEqual({ success: true });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "cell-click",
         actionId: "0-0",
       }),
@@ -402,7 +506,7 @@ describe("ExtensionManager slot integration", () => {
       error: "Action not found: cell-click:0-0",
     });
     expect(
-      await manager.executeSlotAction("actions.main", {
+      await manager.executeSlotAction(target(manager, "actions.main"), {
         actionType: "panel-action",
         actionId: "disabled",
       }),
@@ -411,7 +515,9 @@ describe("ExtensionManager slot integration", () => {
       error: "Action not found: panel-action:disabled",
     });
     expect(calls).toEqual(["cell", "panel"]);
-    expect(manager.getSlotState("actions.main")?.panel).toMatchObject({
+    expect(
+      manager.getSlotState(target(manager, "actions.main"))?.panel,
+    ).toMatchObject({
       type: "grid",
       columns: 3,
       cells: [
@@ -477,7 +583,7 @@ describe("ExtensionManager slot integration", () => {
     );
 
     expect(
-      await manager.executeSlotAction("cards.main", {
+      await manager.executeSlotAction(target(manager, "cards.main"), {
         actionType: "answer-submit",
         actionId: "attempt-1",
         payload: "hello",
@@ -486,7 +592,7 @@ describe("ExtensionManager slot integration", () => {
     expect(answers).toEqual(["hello"]);
 
     expect(
-      await manager.executeSlotAction("cards.main", {
+      await manager.executeSlotAction(target(manager, "cards.main"), {
         actionType: "answer-submit",
         actionId: "stale",
         payload: "hello",
@@ -497,7 +603,7 @@ describe("ExtensionManager slot integration", () => {
     });
 
     expect(
-      await manager.executeSlotAction("cards.main", {
+      await manager.executeSlotAction(target(manager, "cards.main"), {
         actionType: "answer-submit",
         actionId: "attempt-1",
         payload: "toolonganswer",
@@ -540,7 +646,7 @@ describe("ExtensionManager built-in boundaries", () => {
         ).success,
       ).toBe(true);
       const firstDelete = manager
-        .getSlotState("notes.main")
+        .getSlotState(target(manager, "notes.main"))
         ?.panel.actions?.find((action) => action.label === "Delete");
       if (!firstDelete) throw new Error("Missing first note delete action");
 
@@ -554,10 +660,13 @@ describe("ExtensionManager built-in boundaries", () => {
           })
         ).success,
       ).toBe(true);
-      const staleResult = await manager.executeSlotAction("notes.main", {
-        actionType: "panel-action",
-        actionId: firstDelete.id,
-      });
+      const staleResult = await manager.executeSlotAction(
+        target(manager, "notes.main"),
+        {
+          actionType: "panel-action",
+          actionId: firstDelete.id,
+        },
+      );
       expect(staleResult.success).toBe(false);
       for (const noteId of ["first", secondId]) {
         expect(
@@ -566,11 +675,11 @@ describe("ExtensionManager built-in boundaries", () => {
       }
 
       const secondDelete = manager
-        .getSlotState("notes.main")
+        .getSlotState(target(manager, "notes.main"))
         ?.panel.actions?.find((action) => action.label === "Delete");
       if (!secondDelete) throw new Error("Missing second note delete action");
       expect(
-        await manager.executeSlotAction("notes.main", {
+        await manager.executeSlotAction(target(manager, "notes.main"), {
           actionType: "panel-action",
           actionId: secondDelete.id,
         }),
@@ -607,7 +716,9 @@ describe("ExtensionManager built-in boundaries", () => {
       expect(manager.getAllSlots()).toEqual([
         expect.objectContaining({ extensionId: "notes", slotId: "notes.main" }),
       ]);
-      expect(manager.getSlotState("notes.main")?.panel).toMatchObject({
+      expect(
+        manager.getSlotState(target(manager, "notes.main"))?.panel,
+      ).toMatchObject({
         type: "list",
         title: "Notes",
       });
@@ -1112,3 +1223,226 @@ it.each(["disable", "destroy"])(
     await manager.destroy();
   },
 );
+
+it("recovers legacy focus, isolates invalid data, and retries without restarting chat", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lumen-recovery-"));
+  const storage = new ExtensionStorage(root);
+  const tasks = storage.forExtension("tasks");
+  const notes = storage.forExtension("notes");
+  const keep = { id: "keep", text: "Keep me", status: "todo", createdAt: 1 };
+  const create = () =>
+    createManager(
+      undefined,
+      BUILT_IN_EXTENSIONS,
+      undefined,
+      undefined,
+      [],
+      root,
+    );
+  let manager = create();
+  try {
+    await tasks.write("tasks", "state", {
+      tasks: [keep],
+      activeTaskId: "gone",
+      isExpanded: true,
+    });
+    await notes.write("notes", "state", { broken: true });
+    await manager.initialize();
+    expect(await tasks.read("tasks", "state")).toEqual({
+      tasks: [keep],
+      activeTaskId: null,
+      isExpanded: true,
+    });
+    expect(manager.getAllSlots()).toHaveLength(10);
+    expect(
+      manager.getDiscoveredExtensions().find((e) => e.id === "notes")
+        ?.activationFailed,
+    ).toBe(true);
+    await expect(manager.retryBuiltIn("notes")).rejects.toThrow(
+      "Still unavailable",
+    );
+    expect(await notes.read("notes", "state")).toEqual({ broken: true });
+    await notes.write("notes", "state", { notes: [] });
+    await manager.retryBuiltIn("notes");
+    expect(manager.getAllSlots()).toHaveLength(11);
+    await expect(manager.retryBuiltIn("notes")).rejects.toThrow("not awaiting");
+    await manager.executeTool("updateTaskStatus", {
+      taskId: "keep",
+      status: "done",
+    });
+    expect(
+      (await manager.executeTool("setActiveTask", { taskId: "keep" })).success,
+    ).toBe(false);
+    await manager.executeTool("clearCompletedTasks", {});
+    await manager.destroy();
+    manager = create();
+    await manager.initialize();
+    expect(await manager.executeTool("listTasks", {})).toMatchObject({
+      success: true,
+      data: { tasks: [], activeTaskId: null },
+    });
+  } finally {
+    await manager.destroy();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("offers only the requested device facts through the host boundary", async () => {
+  const hosts: ExtensionHostEnvironment[] = [];
+  const manager = createManager(undefined, [
+    {
+      descriptor: descriptor("reader", ["tools"], {
+        name: "Reader",
+        requiredCapabilities: ["lifecycle"],
+        optionalCapabilities: ["connectivity"],
+      }),
+      createExtension: () =>
+        createExtension({
+          id: "reader",
+          name: "Reader",
+          version: "1.0.0",
+          requiredCapabilities: ["lifecycle"],
+          optionalCapabilities: ["connectivity"],
+          tools: [
+            {
+              definition: {
+                type: "function",
+                function: {
+                  name: "read_link",
+                  description: "Read link",
+                  parameters: { type: "object", properties: {} },
+                },
+              },
+              handler: () => ({ success: true }),
+            },
+          ],
+          onInitialize: async (_context, host) => {
+            hosts.push(host);
+          },
+        }),
+    },
+  ]);
+  try {
+    await manager.initialize();
+    expect(hosts[0]?.capabilities).toEqual(
+      new Set(["lifecycle", "connectivity"]),
+    );
+    expect(hosts[0]?.connectivity?.getSnapshot()).toEqual({
+      link: "unknown",
+      cost: "unknown",
+    });
+    expect(hosts[0]?.lifecycle?.getSnapshot().phase).toBe("running");
+    expect(hosts[0]?.power).toBeUndefined();
+    expect(hosts[0]?.appWindow).toBeUndefined();
+  } finally {
+    await manager.destroy();
+  }
+});
+
+it("removes disabled companions, drops their summaries and restores only durable progress", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lumen-companions-"));
+  const manager = createManager(
+    undefined,
+    BUILT_IN_EXTENSIONS,
+    undefined,
+    undefined,
+    [],
+    root,
+  );
+  try {
+    await manager.initialize();
+    const habits = target(manager, "habits.main");
+    expect(
+      await manager.executeSlotAction(habits, {
+        actionType: "entry-submit",
+        actionId: "new-habit",
+        payload: "Read a page",
+      }),
+    ).toMatchObject({ success: true });
+    const panel = manager.getSlotState(habits)?.panel;
+    const checkId = panel?.type === "list" ? panel.items?.[0]?.id : undefined;
+    if (!checkId) throw new Error("Missing check-in");
+    for (const done of [true, false, true])
+      expect(
+        (await manager.executeTool("check_habit", { id: checkId, done }))
+          .success,
+      ).toBe(true);
+    expect(await manager.executeTool("get_garden", {})).toMatchObject({
+      data: { growth: 1 },
+    });
+    expect(manager.getSlotState(habits)?.panel.status?.tone).toBe("success");
+    const briefing = () =>
+      manager.getSlotState(target(manager, "daily-briefing.main"))?.panel;
+    expect(briefing()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ label: "Habits" }),
+      ]),
+    });
+    await manager.setDisabledExtensions([
+      "habits",
+      "garden",
+      "weather-companion",
+    ]);
+    expect(manager.getSlotState(habits)).toBeNull();
+    expect(briefing()).toMatchObject({ items: [] });
+    const finishTask = async () => {
+      expect(
+        (await manager.executeTool("addTask", { text: "Read a page" })).success,
+      ).toBe(true);
+      const card = target(manager, "tasks.main");
+      const tasks = manager.getSlotState(card)?.panel;
+      const task =
+        tasks?.type === "list"
+          ? tasks.sections?.find((section) => section.id === "active")?.items[0]
+          : undefined;
+      if (!task) throw new Error("No open task");
+      expect(
+        (
+          await manager.executeTool("updateTaskStatus", {
+            taskId: task.id,
+            status: "done",
+          })
+        ).success,
+      ).toBe(true);
+    };
+    await finishTask();
+    await manager.setDisabledExtensions([
+      "habits",
+      "garden",
+      "weather-companion",
+      "daily-briefing",
+    ]);
+    for (const name of [
+      "get_daily_briefing",
+      "get_weather",
+      "get_garden",
+      "list_habits",
+    ])
+      expect(manager.getTools().some((t) => t.function.name === name)).toBe(
+        false,
+      );
+    await manager.setDisabledExtensions([]);
+    expect(await manager.executeTool("get_garden", {})).toMatchObject({
+      data: { growth: 1 },
+    });
+    await finishTask();
+    expect(await manager.executeTool("get_garden", {})).toMatchObject({
+      data: { growth: 2 },
+    });
+    expect(await manager.executeTool("list_habits", {})).toMatchObject({
+      data: { habits: [{ name: "Read a page", checked: true }] },
+    });
+    expect(
+      (
+        await manager.executeSlotAction(habits, {
+          actionType: "entry-submit",
+          actionId: "new-habit",
+          payload: "Too late",
+        })
+      ).success,
+    ).toBe(false);
+  } finally {
+    await manager.destroy();
+    await rm(root, { recursive: true, force: true });
+  }
+});

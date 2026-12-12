@@ -12,6 +12,11 @@
  * - listTasks: Get all tasks with their IDs, status, and text
  */
 
+import {
+  createExtension as defineExtension,
+  createOperationQueue,
+  type RagdollExtension,
+} from "@vokality/ragdoll-extensions";
 import type {
   ExtensionHostEnvironment,
   ExtensionRuntimeContribution,
@@ -28,24 +33,24 @@ import {
 } from "@vokality/ragdoll-extensions/slots";
 import {
   TaskManager,
+  TASK_STATUSES,
   type Task,
   type TaskState,
   type TaskStatus,
   type TaskEvent,
   type TaskEventCallback,
 } from "./task-manager.js";
-import { taskStateSchema } from "./task-state-schema.js";
+import {
+  storedTaskSchema,
+  taskStateSchema,
+  validFocus,
+} from "./task-state-schema.js";
 
 // =============================================================================
 // Constants
 // =============================================================================
 
-export const VALID_TASK_STATUSES = [
-  "todo",
-  "in_progress",
-  "blocked",
-  "done",
-] as const;
+export const VALID_TASK_STATUSES = TASK_STATUSES;
 
 // Re-export types from task-manager
 export type { Task, TaskState, TaskStatus, TaskEvent, TaskEventCallback };
@@ -371,9 +376,14 @@ async function loadTaskState(
   storage: HostStorageCapability,
 ): Promise<TaskState> {
   const stored = await storage.read(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY);
-  return stored === undefined
-    ? DEFAULT_TASK_STATE
-    : taskStateSchema.parse(stored);
+  if (stored === undefined) return DEFAULT_TASK_STATE;
+  const state = storedTaskSchema.parse(stored);
+  if (!validFocus(state)) {
+    const repaired = taskStateSchema.parse({ ...state, activeTaskId: null });
+    await storage.write(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY, repaired);
+    return repaired;
+  }
+  return taskStateSchema.parse(state);
 }
 
 async function createRuntime(
@@ -382,35 +392,55 @@ async function createRuntime(
   const { storage, logger } = requireHostCapabilities(host);
   const startingState = await loadTaskState(storage);
 
-  const manager = new TaskManager(startingState, {
+  const dependencies = {
     createId: () => globalThis.crypto.randomUUID(),
     now: Date.now,
-    onListenerError: (error) => {
+    onListenerError: (error: unknown) => {
       logger.error("Task event listener failed", {
         error: error instanceof Error ? error.message : String(error),
       });
     },
-  });
+  };
+  const manager = new TaskManager(startingState, dependencies);
+  function publish({ tasks, activeTaskId }: TaskState) {
+    const open = tasks.filter((task) => task.status !== "done");
+    const first = open.find((task) => task.id === activeTaskId) ?? open[0];
+    host.dailyActivity?.publish?.(
+      first
+        ? {
+            title: "Tasks",
+            detail: (open.length + " open · " + first.text).slice(0, 300),
+          }
+        : null,
+    );
+  }
+  publish(startingState);
   const stateListeners = new Set<(state: TaskState) => void>();
 
-  const mutate = async <T>(operation: () => T): Promise<T> => {
-    const checkpoint = manager.getState();
-    const result = operation();
-    try {
-      await storage.write(
-        DEFAULT_EXTENSION_ID,
-        DEFAULT_STORAGE_KEY,
-        manager.getState(),
+  const { enqueue, close } = createOperationQueue();
+  // The live manager publishes only committed snapshots to observers.
+  const mutate = <T>(operation: (draft: TaskManager) => T) =>
+    enqueue(async () => {
+      const previous = manager.getState();
+      const draft = new TaskManager(previous, dependencies);
+      const result = operation(draft);
+      if (result === null || result === false) return result;
+      const next = taskStateSchema.parse(draft.getState());
+      await storage.write(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY, next);
+      const openIds = new Set(
+        previous.tasks
+          .filter((task) => task.status !== "done")
+          .map((task) => task.id),
       );
+      const completed = next.tasks.filter(
+        (task) => task.status === "done" && openIds.has(task.id),
+      );
+      manager.loadState(next);
+      publish(next);
+      for (const task of completed)
+        await host.dailyActivity?.celebrate?.({ kind: "task", id: task.id });
       return result;
-    } catch (error) {
-      logger.error(`[${DEFAULT_EXTENSION_ID}] Failed to persist task state`, {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      manager.loadState(checkpoint);
-      throw error;
-    }
-  };
+    });
 
   const unsubscribeManager = manager.onStateChange((event) => {
     for (const listener of stateListeners) {
@@ -426,13 +456,13 @@ async function createRuntime(
 
   const handler: TaskToolHandler = {
     addTask: async ({ text, status }) => {
-      const task = await mutate(() => manager.addTask(text, status));
+      const task = await mutate((draft) => draft.addTask(text, status));
       return { success: true, data: task };
     },
 
     updateTaskStatus: async ({ taskId, status, blockedReason }) => {
-      const task = await mutate(() =>
-        manager.updateTaskStatus(taskId, status, blockedReason),
+      const task = await mutate((draft) =>
+        draft.updateTaskStatus(taskId, status, blockedReason),
       );
       if (!task) {
         return { success: false, error: `Task not found: ${taskId}` };
@@ -441,15 +471,15 @@ async function createRuntime(
     },
 
     setActiveTask: async ({ taskId }) => {
-      const task = await mutate(() => manager.setActiveTask(taskId));
+      const task = await mutate((draft) => draft.setActiveTask(taskId));
       if (!task) {
-        return { success: false, error: `Task not found: ${taskId}` };
+        return { success: false, error: "Choose an existing unfinished task." };
       }
       return { success: true, data: task };
     },
 
     removeTask: async ({ taskId }) => {
-      const removed = await mutate(() => manager.removeTask(taskId));
+      const removed = await mutate((draft) => draft.removeTask(taskId));
       if (!removed) {
         return { success: false, error: `Task not found: ${taskId}` };
       }
@@ -457,7 +487,7 @@ async function createRuntime(
     },
 
     completeActiveTask: async () => {
-      const task = await mutate(() => manager.completeActiveTask());
+      const task = await mutate((draft) => draft.completeActiveTask());
       if (!task) {
         return { success: false, error: "No active task to complete" };
       }
@@ -465,12 +495,12 @@ async function createRuntime(
     },
 
     clearCompletedTasks: async () => {
-      const count = await mutate(() => manager.clearCompletedTasks());
+      const count = await mutate((draft) => draft.clearCompletedTasks());
       return { success: true, data: { cleared: count } };
     },
 
     clearAllTasks: async () => {
-      const count = await mutate(() => manager.clearAllTasks());
+      const count = await mutate((draft) => draft.clearAllTasks());
       return { success: true, data: { cleared: count } };
     },
 
@@ -516,10 +546,10 @@ async function createRuntime(
           checkable: true,
           checked: false,
           onToggle: async () => {
-            await mutate(() => manager.updateTaskStatus(task.id, "done"));
+            await mutate((draft) => draft.updateTaskStatus(task.id, "done"));
           },
           onClick: async () => {
-            await mutate(() => manager.setActiveTask(task.id));
+            await mutate((draft) => draft.setActiveTask(task.id));
           },
         })),
       });
@@ -536,7 +566,7 @@ async function createRuntime(
           checkable: true,
           checked: true,
           onToggle: async () => {
-            await mutate(() => manager.updateTaskStatus(task.id, "todo"));
+            await mutate((draft) => draft.updateTaskStatus(task.id, "todo"));
           },
         })),
         collapsible: true,
@@ -546,7 +576,7 @@ async function createRuntime(
             id: "clear-completed",
             label: "Clear all",
             onClick: async () => {
-              await mutate(() => manager.clearCompletedTasks());
+              await mutate((draft) => draft.clearCompletedTasks());
             },
           },
         ],
@@ -559,6 +589,7 @@ async function createRuntime(
       panel: {
         type: "list" as const,
         title: "Tasks",
+        draft: { label: "Add task", prompt: "Add this task: " },
         emptyMessage: "No tasks yet. Ask Lumen to add one.",
         sections,
       },
@@ -586,6 +617,11 @@ async function createRuntime(
         label: "Tasks",
         icon: "checklist",
         priority: 100,
+        suggestion: {
+          label: "Plan my day",
+          prompt:
+            "Help me plan my day. Show my tasks and help me pick a priority.",
+        },
         state: slotState,
       },
     ],
@@ -594,14 +630,10 @@ async function createRuntime(
       unsubscribeSlot();
       stateListeners.clear();
       manager.removeAllListeners();
+      return close();
     },
   };
 }
-
-import {
-  createExtension as defineExtension,
-  type RagdollExtension,
-} from "@vokality/ragdoll-extensions";
 
 /**
  * Create the tasks extension.
@@ -613,7 +645,7 @@ export function createExtension(): RagdollExtension {
     version: "0.1.0",
     description: "Keep track of tasks and mark them complete",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
-    optionalCapabilities: [],
+    optionalCapabilities: ["dailyActivity"],
     createRuntime: (host) => createRuntime(host),
   });
 }

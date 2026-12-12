@@ -60,23 +60,31 @@ export function computeRenderData(controller: CharacterController): RenderData {
   );
 
   const moodHead = controller.getMoodHeadOffset();
+  const gesture = controller.getActionHeadOffset();
   const yaw =
-    state.headPose.yaw + moodHead.yaw + (idleState.headMicroX * Math.PI) / 180;
+    state.headPose.yaw +
+    moodHead.yaw +
+    gesture.yaw +
+    (idleState.headMicroX * Math.PI) / 180;
   const pitch =
     state.headPose.pitch +
+    gesture.pitch +
     moodHead.pitch +
     (idleState.headMicroY * Math.PI) / 180;
   const breathingOffsetY = -idleState.breathAmount * dims.headHeight * 0.25;
   const breathingScale = 1 + idleState.breathAmount * 0.4;
   const headRoll =
-    moodHead.roll + (idleState.headMicroX * 0.35 * Math.PI) / 180;
+    moodHead.roll +
+    gesture.roll +
+    (idleState.headMicroX * 0.35 * Math.PI) / 180;
 
   return {
     dims,
     appearance: {
       hairStyle: geometry.variant.hairStyle ?? "default",
       mustacheStyle: geometry.variant.mustacheStyle ?? "none",
-      age: geometry.variant.ageModifier ?? 0.5,
+      kind: geometry.variant.kind ?? "human",
+      outfit: geometry.variant.outfit ?? "hoodie",
     },
     expression,
     yaw,

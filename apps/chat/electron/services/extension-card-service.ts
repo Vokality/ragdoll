@@ -1,9 +1,9 @@
+import type { SlotInfo, SlotTarget } from "../../shared/extensions.js";
 import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
-import type { SlotInfo } from "../electron-api.js";
 
 export interface ExtensionCardSource {
   getAllSlots(): SlotInfo[];
-  getSlotState(slotId: string): SerializedSlotState | null;
+  getSlotState(target: SlotTarget): SerializedSlotState | null;
 }
 
 /** App-owned presentation state, independent of extension tool execution. */
@@ -15,12 +15,11 @@ export class ExtensionCardService {
     private readonly onChange: (slotId: string | null) => void,
   ) {}
 
-  list(): SlotInfo[] {
+  list(): Omit<SlotInfo, "instanceId">[] {
     return this.source
       .getAllSlots()
-      .filter(
-        (slot) => this.source.getSlotState(slot.slotId)?.visible === true,
-      );
+      .filter((slot) => this.source.getSlotState(slot)?.visible === true)
+      .map(({ instanceId: _instanceId, ...slot }) => slot);
   }
 
   getActive(): string | null {

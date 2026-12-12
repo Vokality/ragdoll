@@ -8,8 +8,7 @@ export type {
 } from "./types";
 
 // Default variants
-export { humanVariant } from "./human";
-export { einsteinVariant } from "./einstein";
+export { humanVariant, einsteinVariant, builtInVariants } from "./built-ins";
 
 // Registry functions
 export {

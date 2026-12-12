@@ -1,4 +1,4 @@
-import type { OperationResult } from "../electron-api.js";
+import type { OperationResult } from "../../shared/operation.js";
 
 export class ExternalNavigationService {
   constructor(private readonly openUrl: (url: string) => Promise<void>) {}

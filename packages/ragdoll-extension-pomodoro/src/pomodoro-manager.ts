@@ -46,6 +46,7 @@ export interface PomodoroEvent {
   type: PomodoroEventType;
   state: PomodoroState;
   timestamp: number;
+  superseded?: boolean;
 }
 
 export type PomodoroEventCallback = (event: PomodoroEvent) => void;
@@ -78,6 +79,7 @@ export class PomodoroManager {
   private breakDurationMs: number;
   private isBreak: boolean = false;
   private sessionsCompleted: number = 0;
+  private deadline = 0;
   private intervalId: unknown | null = null;
   private listeners: Set<PomodoroEventCallback> = new Set();
 
@@ -154,6 +156,15 @@ export class PomodoroManager {
     sessionDurationMinutes?: SessionDuration,
     breakDurationMinutes?: BreakDuration,
   ): void {
+    if (
+      this.phase !== "idle" &&
+      ((sessionDurationMinutes !== undefined &&
+        sessionDurationMinutes !== this.getSessionDurationMinutes()) ||
+        (breakDurationMinutes !== undefined &&
+          breakDurationMinutes !== this.getBreakDurationMinutes()))
+    ) {
+      throw new Error("Reset the current timer before changing its duration.");
+    }
     // Update durations if provided
     if (sessionDurationMinutes !== undefined) {
       this.sessionDurationMs = sessionDurationMinutes * 60 * 1000;
@@ -183,6 +194,8 @@ export class PomodoroManager {
    */
   pause(): void {
     if (this.phase === "running") {
+      this.sync();
+      if (!this.isRunning()) return;
       this.stopInterval();
       this.phase = "paused";
       this.emit("pomodoro:paused");
@@ -235,8 +248,9 @@ export class PomodoroManager {
       return;
     }
 
+    this.deadline = this.config.now() + this.remainingMs;
     this.intervalId = this.config.timers.setInterval(() => {
-      this.tick();
+      this.sync();
     }, TICK_INTERVAL_MS);
   }
 
@@ -253,24 +267,22 @@ export class PomodoroManager {
   /**
    * Handle a timer tick (called every second).
    */
-  private tick(): void {
+  sync(): void {
     if (this.phase !== "running") {
       return;
     }
 
-    this.remainingMs -= TICK_INTERVAL_MS;
-
-    if (this.remainingMs <= 0) {
-      this.handleTimerComplete();
-    } else {
-      this.emit("pomodoro:tick");
-    }
+    const remaining = this.deadline - this.config.now();
+    if (remaining === this.remainingMs) return;
+    this.remainingMs = Math.max(0, remaining);
+    if (remaining <= 0) this.handleTimerComplete(-remaining);
+    else this.emit("pomodoro:tick");
   }
 
   /**
    * Handle timer completion (session or break finished).
    */
-  private handleTimerComplete(): void {
+  private handleTimerComplete(overdueMs = 0): void {
     this.stopInterval();
 
     if (this.isBreak) {
@@ -282,12 +294,16 @@ export class PomodoroManager {
     } else {
       // Session complete, start break
       this.sessionsCompleted++;
-      this.emit("pomodoro:session-complete");
+      this.emit("pomodoro:session-complete", overdueMs >= this.breakDurationMs);
 
       // Auto-start break
       this.isBreak = true;
-      this.remainingMs = this.breakDurationMs;
+      this.remainingMs = Math.max(0, this.breakDurationMs - overdueMs);
       this.phase = "running";
+      if (!this.remainingMs) {
+        this.handleTimerComplete();
+        return;
+      }
       this.startInterval();
       this.emit("pomodoro:break-start");
     }
@@ -354,11 +370,12 @@ export class PomodoroManager {
   /**
    * Emit an event to all listeners.
    */
-  private emit(type: PomodoroEventType): void {
+  private emit(type: PomodoroEventType, superseded = false): void {
     const event: PomodoroEvent = {
       type,
       state: this.getState(),
       timestamp: this.config.now(),
+      superseded,
     };
 
     for (const callback of this.listeners) {

@@ -1,4 +1,4 @@
-import type { SourceCitation } from "../electron-api.js";
+import type { SourceCitation } from "../../shared/conversation.js";
 
 export interface WebSearchResult {
   text: string;

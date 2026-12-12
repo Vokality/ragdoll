@@ -451,6 +451,27 @@ describe("expression mixer", () => {
     };
     const gazeX = () => controller.getMixedExpression().leftEye.pupilOffset.x;
 
+    it("holds a puzzled tilt through a sideways glance and releases it on neutral", () => {
+      controller.setMood("confusion", 0);
+      step(0.1);
+      const tilt = controller.getHeadOffset().roll;
+      expect(Math.abs(tilt)).toBeGreaterThan(Math.PI / 18);
+      expect(gazeX()).toBe(0);
+      step(3.2);
+      expect(gazeX()).not.toBe(0);
+      expect(controller.getMixedExpression().rightEye.pupilOffset.x).toBe(
+        gazeX(),
+      );
+      expect(Math.abs(controller.getHeadOffset().roll)).toBeLessThan(
+        Math.abs(tilt),
+      );
+      expect(controller.getHeadOffset().roll * tilt).toBeGreaterThan(0);
+      controller.setMood("neutral", 0.3);
+      step(0.4);
+      expect(controller.getHeadOffset().roll).toBe(0);
+      expect(gazeX()).toBe(0);
+    });
+
     it("walks thinking through its poses and loops back to the first", () => {
       const poses = geometry.getMoodSequence("thinking");
       if (!poses) throw new Error("thinking should define poses");

@@ -1,3 +1,4 @@
+import type { HostAppWindow } from "@vokality/ragdoll-extensions";
 import { pathToFileURL } from "node:url";
 import { isAuthorizedRenderer } from "../ipc/renderer-authority.js";
 import { BrowserWindow, type IpcMainInvokeEvent } from "electron";
@@ -13,10 +14,7 @@ export class WindowService {
     private readonly config: MainProcessConfig,
     private readonly navigation: ExternalNavigationService,
     private readonly rendererEvents: RendererEventService,
-    private readonly lifecycle: { focused(): void; blurred(): void } = {
-      focused() {},
-      blurred() {},
-    },
+    private readonly windowChanged: (value: HostAppWindow) => void = () => {},
   ) {}
 
   create(): Promise<BrowserWindow> {
@@ -61,12 +59,28 @@ export class WindowService {
       event.preventDefault();
       void this.navigation.open(url);
     });
-    window.on("focus", () => this.lifecycle.focused());
-    window.on("blur", () => this.lifecycle.blurred());
+    const updateWindow = () => {
+      if (this.window !== window || window.isDestroyed()) return;
+      this.windowChanged(
+        window.isVisible() && !window.isMinimized()
+          ? { visibility: "visible", focused: window.isFocused() }
+          : { visibility: "hidden", focused: false },
+      );
+    };
+    window.on("focus", updateWindow);
+    window.on("blur", updateWindow);
+    window.on("show", updateWindow);
+    window.on("hide", updateWindow);
+    window.on("minimize", updateWindow);
+    window.on("restore", updateWindow);
     window.on("closed", () => {
       this.rendererEvents.detach(window);
-      if (this.window === window) this.window = null;
+      if (this.window === window) {
+        this.window = null;
+        this.windowChanged({ visibility: "closed", focused: false });
+      }
     });
+    updateWindow();
 
     try {
       if (this.config.isDevelopment) {

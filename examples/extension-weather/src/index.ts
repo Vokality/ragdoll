@@ -1,37 +1,26 @@
-/**
- * Example Weather Extension for Ragdoll
- *
- * Demonstrates how to create an extension package that can be:
- * 1. Distributed via npm
- * 2. Auto-discovered by the ExtensionLoader
- * 3. Dynamically loaded at runtime
- *
- * Host-owned configuration is the source of truth. Factory arguments are an
- * optional override for in-process registration when no host config is present.
- *
- * To use this pattern for your own extension:
- * 1. Add a `ragdollExtension` manifest to package.json
- * 2. Export a `createExtension(config?)` function
- */
-
+/** A tool and an interactive card share one activation's sample city readings. */
 import {
   createExtension as defineExtension,
   type ExtensionHostEnvironment,
   type RagdollExtension,
   type ToolResult,
-  type ValidationResult,
+  createSlotState,
+  type ListPanelConfig,
+  z,
 } from "@vokality/ragdoll-extensions";
 
-export type TemperatureUnits = "celsius" | "fahrenheit";
+const unitsSchema = z.enum(["celsius", "fahrenheit"]);
+export type TemperatureUnits = z.infer<typeof unitsSchema>;
 
 export interface WeatherExtensionConfig {
   defaultUnits?: TemperatureUnits;
 }
 
-export interface GetWeatherArgs {
-  location: string;
-  units?: TemperatureUnits;
-}
+const weatherArgs = z.strictObject({
+  location: z.string().trim().min(1),
+  units: unitsSchema.optional(),
+});
+export type GetWeatherArgs = z.infer<typeof weatherArgs>;
 
 export interface WeatherData {
   location: string;
@@ -40,8 +29,6 @@ export interface WeatherData {
   condition: string;
   humidity: number;
 }
-
-const VALID_UNITS: readonly TemperatureUnits[] = ["celsius", "fahrenheit"];
 
 const MOCK_WEATHER: Record<string, Omit<WeatherData, "location" | "units">> = {
   "new york": { temperature: 22, condition: "sunny", humidity: 45 },
@@ -56,6 +43,7 @@ function getWeatherData(
   units: TemperatureUnits,
 ): WeatherData | null {
   const normalizedLocation = location.toLowerCase().trim();
+  if (!Object.hasOwn(MOCK_WEATHER, normalizedLocation)) return null;
   const data = MOCK_WEATHER[normalizedLocation];
 
   if (!data) {
@@ -76,25 +64,45 @@ function getWeatherData(
   };
 }
 
-function validateGetWeather(args: Record<string, unknown>): ValidationResult {
-  if (!args.location || typeof args.location !== "string") {
-    return { valid: false, error: "location is required and must be a string" };
-  }
+function formatUnits(units: TemperatureUnits): string {
+  return units === "celsius" ? "°C" : "°F";
+}
 
-  if (args.location.trim().length === 0) {
-    return { valid: false, error: "location cannot be empty" };
-  }
-
-  if (args.units !== undefined) {
-    if (!VALID_UNITS.includes(args.units as TemperatureUnits)) {
+function weatherPanel(
+  readings: Iterable<WeatherData>,
+  show: (location: string, units: TemperatureUnits) => void,
+): ListPanelConfig {
+  return {
+    type: "list",
+    title: "Weather",
+    draft: { label: "Try Paris", prompt: "Show me sample weather for Paris." },
+    status: { label: "Sample data" },
+    emptyMessage:
+      "Ask for the weather in Paris, Tokyo, London, Sydney or New York.",
+    sections: Array.from(readings, (reading) => {
+      const next = reading.units === "celsius" ? "fahrenheit" : "celsius";
       return {
-        valid: false,
-        error: `Invalid units '${args.units}'. Valid: ${VALID_UNITS.join(", ")}`,
+        id: reading.location,
+        title: reading.location.replace(/\b\w/g, (letter) =>
+          letter.toUpperCase(),
+        ),
+        items: [
+          {
+            id: "conditions",
+            label: `${reading.temperature}${formatUnits(reading.units)} · ${reading.condition}`,
+            sublabel: `Humidity ${reading.humidity}%`,
+          },
+        ],
+        actions: [
+          {
+            id: "switch-units",
+            label: "Switch units",
+            onClick: () => show(reading.location, next),
+          },
+        ],
       };
-    }
-  }
-
-  return { valid: true };
+    }),
+  };
 }
 
 function resolveDefaultUnits(
@@ -124,53 +132,93 @@ export function createExtension(
     version: "1.0.0",
     description: "Example weather lookup tools",
     optionalCapabilities: ["config"],
-    tools: (host) => [
-      {
-        definition: {
-          type: "function",
-          function: {
-            name: "getWeather",
-            description:
-              "Get the current weather for a location. Returns temperature, condition, and humidity.",
-            parameters: {
-              type: "object",
-              properties: {
-                location: {
-                  type: "string",
-                  description:
-                    "City name (e.g., 'New York', 'London', 'Tokyo')",
-                },
-                units: {
-                  type: "string",
-                  enum: VALID_UNITS,
-                  description:
-                    "Temperature units (default comes from host config)",
+    createRuntime(host) {
+      const readings = new Map<string, WeatherData>();
+      const state = createSlotState(
+        {
+          visible: true,
+          badge: null,
+          panel: weatherPanel(readings.values(), show),
+        },
+        (error) => console.error("Weather card update failed", error),
+      );
+      function show(location: string, units: TemperatureUnits) {
+        const reading = getWeatherData(location, units);
+        if (reading) {
+          readings.set(reading.location, reading);
+          state.setPanel(weatherPanel(readings.values(), show));
+        }
+        return reading;
+      }
+      return {
+        slots: [
+          {
+            id: "weather.main",
+            label: "Weather",
+            priority: 0,
+            icon: "star",
+            state,
+          },
+        ],
+        tools: [
+          {
+            activity: { label: "Checking the weather", slotId: "weather.main" },
+            definition: {
+              type: "function",
+              function: {
+                name: "getWeather",
+                description:
+                  "Show sample weather for New York, London, Tokyo, Sydney or Paris. These are fixed examples. Use web search for live conditions.",
+                parameters: {
+                  type: "object",
+                  properties: {
+                    location: {
+                      type: "string",
+                      description:
+                        "City name (e.g., 'New York', 'London', 'Tokyo')",
+                    },
+                    units: {
+                      type: "string",
+                      enum: unitsSchema.options,
+                      description:
+                        "Temperature units (default comes from host config)",
+                    },
+                  },
+                  required: ["location"],
                 },
               },
-              required: ["location"],
+            },
+            handler: async (args): Promise<ToolResult> => {
+              const { location, units } = weatherArgs.parse(args);
+              const resolvedUnits = units ?? resolveDefaultUnits(host, config);
+
+              const weather = show(location, resolvedUnits);
+
+              if (!weather) {
+                return {
+                  success: false,
+                  error: `Weather data not available for '${location}'. Try: New York, London, Tokyo, Sydney, or Paris.`,
+                };
+              }
+
+              return {
+                success: true,
+                data: { ...weather },
+              };
+            },
+            validate: (args) => {
+              const result = weatherArgs.safeParse(args);
+              return result.success
+                ? { valid: true }
+                : {
+                    valid: false,
+                    error: result.error.message,
+                    retryable: true,
+                  };
             },
           },
-        },
-        handler: async (args): Promise<ToolResult> => {
-          const { location, units } = args as unknown as GetWeatherArgs;
-          const resolvedUnits = units ?? resolveDefaultUnits(host, config);
-
-          const weather = getWeatherData(location, resolvedUnits);
-
-          if (!weather) {
-            return {
-              success: false,
-              error: `Weather data not available for '${location}'. Try: New York, London, Tokyo, Sydney, or Paris.`,
-            };
-          }
-
-          return {
-            success: true,
-            data: weather,
-          };
-        },
-        validate: validateGetWeather,
-      },
-    ],
+        ],
+      };
+    },
   });
 }

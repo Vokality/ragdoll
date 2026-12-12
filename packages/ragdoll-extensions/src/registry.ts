@@ -1,3 +1,4 @@
+import { scopeHostSignals } from "./scope-host-signals.js";
 /**
  * Event-driven extension registry that manages runtime contributions and capability maps.
  */
@@ -24,11 +25,14 @@ import {
   type ExtensionHostCapability,
   type ExtensionHostEnvironment,
 } from "./types/host-environment.js";
-import type { ExtensionSlot } from "./slots.js";
+import { z } from "zod";
+import { draftSchema, type ExtensionSlot } from "./slots.js";
+import { presetIconSchema, type PresetIconName } from "./preset-icon.js";
 
 interface ToolEntry {
   extensionId: string;
   tool: ExtensionTool;
+  activity?: { label: string; icon: PresetIconName };
 }
 
 class RegistrationCleanupError extends AggregateError {
@@ -55,11 +59,13 @@ interface StateChannelEntry {
 }
 
 interface SlotEntry {
+  instanceId: string;
   extensionId: string;
   slot: ExtensionSlot;
 }
 
 interface RegisteredExtension {
+  releaseSignals(): void;
   extension: RagdollExtension;
   host: ExtensionHostEnvironment;
   context: ExtensionContext;
@@ -186,6 +192,16 @@ function assertUniqueCapabilityIds(
   }
 }
 
+const activitySchema = z.strictObject({
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(48)
+    .regex(/^[^\r\n]+$/),
+  slotId: z.string().min(1).optional(),
+});
+
 function assertValidContribution(
   extensionId: string,
   contribution: ExtensionRuntimeContribution | null | undefined,
@@ -206,6 +222,19 @@ function assertValidContribution(
   );
   assertUniqueCapabilityIds(extensionId, "slot", capabilities.slots);
   assertHasCapabilities(extensionId, contribution);
+  for (const slot of contribution.slots ?? []) {
+    presetIconSchema.parse(slot.icon);
+    if (slot.suggestion !== undefined) draftSchema.parse(slot.suggestion);
+  }
+  for (const { activity } of contribution.tools ?? []) {
+    if (activity === undefined || activity === false) continue;
+    const { slotId } = activitySchema.parse(activity);
+    if (slotId && !capabilities.slots.includes(slotId)) {
+      throw new Error(
+        `Extension '${extensionId}' does not own activity slot '${slotId}'.`,
+      );
+    }
+  }
 }
 
 function getErrorMessage(error: unknown): string {
@@ -311,8 +340,8 @@ export class ExtensionRegistry {
     extension: RagdollExtension,
     options: RegisterOptions,
   ): Promise<void> {
-    const host = options.host;
-    if (!host) {
+    const environment = options.host;
+    if (!environment) {
       throw new Error(
         "Extension host environment is required when registering an extension.",
       );
@@ -333,7 +362,12 @@ export class ExtensionRegistry {
       );
     }
 
-    ensureHostCapabilities(extensionId, manifest.requiredCapabilities, host);
+    ensureHostCapabilities(
+      extensionId,
+      manifest.requiredCapabilities,
+      environment,
+    );
+    const { host, releaseSignals } = scopeHostSignals(environment, manifest);
 
     const context: ExtensionContext = {
       instanceId: `${extensionId}-${++this.instanceCounter}`,
@@ -359,8 +393,9 @@ export class ExtensionRegistry {
       // capability ownership before committing after that asynchronous boundary.
       this.ensureNoConflicts(extensionId, contribution);
       const capabilities = summarizeCapabilities(contribution);
-      this.addContributionIndices(extensionId, contribution);
+      this.addContributionIndices(manifest, context, contribution);
       this.extensions.set(extensionId, {
+        releaseSignals,
         extension,
         host,
         context,
@@ -389,6 +424,7 @@ export class ExtensionRegistry {
       });
     } catch (error) {
       if (this.extensions.get(extensionId)?.context !== context) {
+        releaseSignals();
         try {
           await deactivateExtension(extension, context, contribution);
         } catch (cleanupError) {
@@ -406,6 +442,7 @@ export class ExtensionRegistry {
     }
 
     this.extensions.delete(extensionId);
+    registered.releaseSignals();
     this.removeContributionIndices(extensionId, registered.contribution);
     await this.emitCapabilityEvents(
       "capability:removed",
@@ -508,6 +545,12 @@ export class ExtensionRegistry {
     return entry
       ? { extensionId: entry.extensionId, channel: entry.channel }
       : undefined;
+  }
+
+  /** Resolve presentation from the registered owner, independent of the model schema. */
+  getToolActivity(toolName: string): ToolEntry["activity"] {
+    const activity = this.toolIndex.get(toolName)?.activity;
+    return activity && { ...activity };
   }
 
   hasTool(toolName: string): boolean {
@@ -717,13 +760,27 @@ export class ExtensionRegistry {
   }
 
   private addContributionIndices(
-    extensionId: string,
+    { id: extensionId, name }: RagdollExtension["manifest"],
+    { instanceId }: ExtensionContext,
     contribution: ExtensionRuntimeContribution,
   ): void {
     if (contribution.tools) {
       for (const tool of contribution.tools) {
-        const name = tool.definition.function.name;
-        this.toolIndex.set(name, { extensionId, tool });
+        const entry: ToolEntry = { extensionId, tool };
+        const activity = tool.activity;
+        if (activity !== false) {
+          const slots = contribution.slots ?? [];
+          const slot = activity?.slotId
+            ? slots.find(({ id }) => id === activity.slotId)
+            : slots.length === 1
+              ? slots[0]
+              : undefined;
+          entry.activity = {
+            label: activity?.label.trim() ?? `Using ${name}`,
+            icon: slot?.icon ?? "star",
+          };
+        }
+        this.toolIndex.set(tool.definition.function.name, entry);
       }
     }
 
@@ -743,7 +800,7 @@ export class ExtensionRegistry {
 
     if (contribution.slots) {
       for (const slot of contribution.slots) {
-        this.slotIndex.set(slot.id, { extensionId, slot });
+        this.slotIndex.set(slot.id, { extensionId, instanceId, slot });
       }
     }
   }

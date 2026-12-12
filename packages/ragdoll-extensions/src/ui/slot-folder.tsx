@@ -47,6 +47,8 @@ export function SlotDock({
 }: SlotDockProps) {
   const trayId = useId();
   const anchorRef = useRef<HTMLDivElement>(null);
+  const folderRef = useRef<HTMLButtonElement>(null);
+  const trayRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<CSSProperties>(styles.floatingDock);
   const useFolder = slots.length > 1;
@@ -92,6 +94,20 @@ export function SlotDock({
     };
   }, [useFolder, updateAnchor]);
 
+  const closeFolder = useCallback(() => {
+    folderRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const tray = trayRef.current;
+    const target =
+      tray?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ??
+      tray?.querySelector("button");
+    target?.focus();
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -99,18 +115,18 @@ export function SlotDock({
         return;
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
+      closeFolder();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open]);
+  }, [open, closeFolder]);
 
   const handleSlotClick = useCallback(
     (slotId: string) => {
-      setOpen(false);
+      closeFolder();
       onSlotClick(slotId);
     },
-    [onSlotClick],
+    [onSlotClick, closeFolder],
   );
 
   const previewSlots = slots.slice(0, FOLDER_PREVIEW_COUNT);
@@ -125,6 +141,14 @@ export function SlotDock({
       style={{ ...(useFolder ? anchor : styles.dock), ...style }}
       className={dockClassName}
       data-folder={useFolder ? "true" : "false"}
+      onBlur={(event) => {
+        if (
+          folderOpen &&
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setOpen(false);
+      }}
       data-open={folderOpen ? "true" : "false"}
     >
       <style>{folderStyles}</style>
@@ -135,7 +159,7 @@ export function SlotDock({
           aria-label={
             hasBadge ? `${FOLDER_LABEL}, ${formatBadge(badge)}` : FOLDER_LABEL
           }
-          aria-haspopup="true"
+          ref={folderRef}
           aria-expanded={folderOpen}
           aria-controls={trayId}
           title={FOLDER_LABEL}
@@ -169,9 +193,11 @@ export function SlotDock({
         </button>
       )}
       <div
+        ref={trayRef}
         id={trayId}
         className="extension-slot-tray"
-        role="toolbar"
+        role="group"
+        inert={useFolder && !folderOpen}
         aria-label={FOLDER_LABEL}
         aria-hidden={useFolder && !folderOpen ? true : undefined}
       >
@@ -205,7 +231,7 @@ export function SlotDock({
           <div
             className="extension-slot-folder-backdrop"
             hidden={!folderOpen}
-            onClick={() => setOpen(false)}
+            onClick={closeFolder}
           />
           {dock}
         </>,
@@ -215,9 +241,7 @@ export function SlotDock({
   );
 }
 
-function useCombinedBadge(
-  slots: ExtensionUISlot[],
-): number | string | null {
+function useCombinedBadge(slots: ExtensionUISlot[]): number | string | null {
   const cacheRef = useRef<number | string | null>(null);
   const subscribe = useCallback(
     (callback: () => void) => {

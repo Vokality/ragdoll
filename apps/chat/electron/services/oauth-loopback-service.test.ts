@@ -9,7 +9,7 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await service.createSession("spotify");
+    const session = await service.createSession("example");
     try {
       const status = await new Promise<number | undefined>(
         (resolve, reject) => {
@@ -38,7 +38,7 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await service.createSession("spotify");
+    const session = await service.createSession("example");
     try {
       expect((await fetch(session.redirectUri)).status).toBe(400);
       await fetch(`${session.redirectUri}?code=real&state=expected`);
@@ -56,10 +56,10 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const starting = service.createSession("spotify");
+    const starting = service.createSession("example");
     service.destroy();
     await expect(starting).rejects.toThrow("stopped");
-    await expect(service.createSession("spotify")).rejects.toThrow("stopped");
+    await expect(service.createSession("example")).rejects.toThrow("stopped");
   });
 
   it("a port conflict rejects only the contender and preserves the existing session", async () => {
@@ -68,11 +68,11 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await owner.createSession("spotify");
+    const session = await owner.createSession("example");
     try {
       await expect(
         contender.createSession(
-          "spotify",
+          "example",
           Number(new URL(session.redirectUri).port),
         ),
       ).rejects.toThrow();
@@ -96,7 +96,7 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    await expect(service.createSession("spotify", -1)).rejects.toThrow();
+    await expect(service.createSession("example", -1)).rejects.toThrow();
     service.destroy();
     await Bun.sleep(0);
   });
@@ -106,7 +106,7 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await service.createSession("spotify");
+    const session = await service.createSession("example");
     service.destroy();
     await expect(session.result).rejects.toThrow("stopped");
     await expect(fetch(session.redirectUri)).rejects.toThrow();
@@ -114,7 +114,7 @@ describe("OAuthLoopbackService", () => {
 
   it("timeout rejects the result and closes the listener", async () => {
     const service = new OAuthLoopbackService(10, createHostTimersCapability());
-    const session = await service.createSession("spotify");
+    const session = await service.createSession("example");
     await expect(session.result).rejects.toThrow("timed out");
     await expect(fetch(session.redirectUri)).rejects.toThrow();
     service.destroy();
@@ -125,7 +125,7 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await service.createSession("spotify", 43821);
+    const session = await service.createSession("example", 43821);
     const redirect = new URL(session.redirectUri);
 
     expect(redirect.port).toBe("43821");
@@ -143,11 +143,11 @@ describe("OAuthLoopbackService", () => {
       1_000,
       createHostTimersCapability(),
     );
-    const session = await service.createSession("spotify");
+    const session = await service.createSession("example");
     const redirect = new URL(session.redirectUri);
 
     expect(redirect.hostname).toBe("127.0.0.1");
-    expect(redirect.pathname).toBe("/oauth/callback/spotify");
+    expect(redirect.pathname).toBe("/oauth/callback/example");
     expect((await fetch(`${redirect.origin}/wrong-path`)).status).toBe(404);
 
     const callbackUrl = new URL(session.redirectUri);

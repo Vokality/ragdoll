@@ -90,18 +90,25 @@ Hosts that do not provide the capability reject the extension during loading.
 The host validates every request at runtime and controls model configuration,
 conversation ownership, scheduling, persistence, and presentation.
 
+## Pending events while offline
+
+Set `replacesPending: true` when only the newest event of the same type from this extension remains useful. Pomodoro uses this for phase changes. Earlier events remain in history. A new event removes older pending jobs without cancelling work already in progress. This is separate from a deduplication key, which identifies repeated delivery of the same event.
+
 ## First-party behavior
 
 - Pomodoro publishes `timer.completed` for completed focus and break phases
-  with `turnPolicy: "start-turn"`. Desktop notifications remain a separate
-  presentation concern.
+  with `turnPolicy: "start-turn"`. If both deadlines passed during sleep, the
+  earlier focus completion uses `record-only` and skips the desktop notification.
+  The break completion still starts a turn.
 - Flash cards publishes `review.completed` when a review finishes.
 - Working list publishes `list.item.selected` with `turnPolicy: "start-turn"`
   when the user chooses a row. Filling or clearing the list does not publish.
 - Tic-tac-toe publishes `game.started`, `game.reset`, `game.move`, and
   `game.ended`. User-finished games use `start-turn`; a user move can set
   `requiredToolName: "tic_tac_toe_place"` so the agent must play before the
-  turn ends. Agent-finished games use `record-only`.
+  turn ends. Supply the triggering board’s `gameId` and `moveIndex` with the
+  coordinates. A new game or intervening move invalidates that reply.
+  Agent-finished games use `record-only`.
 
 ## Acceptance criteria
 

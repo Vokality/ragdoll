@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { Icon } from "./ui/icons";
 import {
   sourceCitationSchema,
   type SourceCitation,
-} from "../../electron/electron-api";
+} from "../../shared/conversation";
+import { useState } from "react";
+import { Icon } from "./ui/icons";
 
 export function SourcePills({
   sources,

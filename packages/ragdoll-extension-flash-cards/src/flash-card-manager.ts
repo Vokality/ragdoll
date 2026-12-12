@@ -2,6 +2,17 @@
  * FlashCardManager - Decks, SRS scheduling, and ephemeral review sessions.
  */
 
+import { SLOT_ANSWER_MAX_LENGTH } from "@vokality/ragdoll-extensions/slots";
+
+export function answerText(value: string) {
+  const answer = value.trim().replace(/[\r\n]+/g, " ");
+  if (!answer || answer.length > SLOT_ANSWER_MAX_LENGTH)
+    throw new Error(
+      `Use an answer of 1–${SLOT_ANSWER_MAX_LENGTH} characters. Split longer answers into multiple cards.`,
+    );
+  return answer;
+}
+
 export const FLASH_CARDS_STORAGE_VERSION = 1 as const;
 
 export type Rating = "again" | "hard" | "easy";
@@ -143,7 +154,10 @@ function emptyRatings(): Record<Rating, number> {
 }
 
 function normalizeAnswer(value: string): string {
-  return value.trim().toLowerCase();
+  return value
+    .trim()
+    .replace(/[\r\n]+/g, " ")
+    .toLowerCase();
 }
 
 export function isDurableFlashCardState(
@@ -269,7 +283,9 @@ export class FlashCardManager {
       ? this.durable.decks.filter((deck) => deck.id === deckId)
       : this.durable.decks;
     return decks.flatMap((deck) =>
-      deck.cards.filter((card) => card.dueAt <= now).map((card) => ({ ...card })),
+      deck.cards
+        .filter((card) => card.dueAt <= now)
+        .map((card) => ({ ...card })),
     );
   }
 
@@ -300,11 +316,13 @@ export class FlashCardManager {
 
   addCard(deckId: string, front: string, back: string): FlashCard {
     const trimmedFront = front.trim();
-    const trimmedBack = back.trim();
+    const trimmedBack = answerText(back);
     if (!trimmedFront || !trimmedBack) {
       throw new Error("Card front and back are required");
     }
-    const deckIndex = this.durable.decks.findIndex((deck) => deck.id === deckId);
+    const deckIndex = this.durable.decks.findIndex(
+      (deck) => deck.id === deckId,
+    );
     if (deckIndex < 0) throw new Error(`Deck not found: ${deckId}`);
 
     const card: FlashCard = {
@@ -316,13 +334,51 @@ export class FlashCardManager {
       ease: 2.5,
     };
     const decks = this.durable.decks.map((deck, index) =>
-      index === deckIndex
-        ? { ...deck, cards: [...deck.cards, card] }
-        : deck,
+      index === deckIndex ? { ...deck, cards: [...deck.cards, card] } : deck,
     );
     this.durable = { ...this.durable, decks };
     this.emit("card:added");
     return { ...card };
+  }
+
+  splitLongAnswers(): void {
+    if (this.session.sessionId)
+      throw new Error("End the current review before splitting cards.");
+    this.durable = {
+      ...this.durable,
+      decks: this.durable.decks.map((deck) => ({
+        ...deck,
+        cards: deck.cards.flatMap((card) => {
+          if (card.back.length <= SLOT_ANSWER_MAX_LENGTH) return [card];
+          const parts: string[] = [];
+          let text = card.back.trim();
+          while (text.length > SLOT_ANSWER_MAX_LENGTH) {
+            const boundary = text.lastIndexOf(" ", SLOT_ANSWER_MAX_LENGTH);
+            let end = boundary > 0 ? boundary : SLOT_ANSWER_MAX_LENGTH;
+            if (/[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
+            parts.push(text.slice(0, end));
+            text = text.slice(end).trimStart();
+          }
+          if (text) parts.push(text);
+          return parts.map((part, i) => ({
+            ...card,
+            id: i === 0 ? card.id : this.dependencies.createId(),
+            front: `${card.front} (${i + 1}/${parts.length})`,
+            back: answerText(part),
+          }));
+        }),
+      })),
+    };
+    this.emit("state:changed");
+  }
+
+  nextDueAt(now: number): number | undefined {
+    let next = Infinity;
+    for (const deck of this.durable.decks)
+      for (const card of deck.cards) {
+        if (card.dueAt > now) next = Math.min(next, card.dueAt);
+      }
+    return Number.isFinite(next) ? next : undefined;
   }
 
   startReview(deckId?: string): ReviewSession {
@@ -339,6 +395,18 @@ export class FlashCardManager {
         .filter((card) => card.dueAt <= now)
         .map((card) => ({ deckId: deck.id, cardId: card.id })),
     );
+    if (
+      targetDecks.some((deck) =>
+        deck.cards.some(
+          (card) =>
+            card.dueAt <= now && card.back.length > SLOT_ANSWER_MAX_LENGTH,
+        ),
+      )
+    ) {
+      throw new Error(
+        "Choose Split long answers on the Flash Cards panel before reviewing.",
+      );
+    }
     if (due.length === 0) {
       throw new Error("No cards are due for review");
     }
@@ -370,15 +438,17 @@ export class FlashCardManager {
   }
 
   submitAnswer(attemptId: string, answer: string): ReviewResult {
-    if (this.session.phase !== "front" || this.session.attemptId !== attemptId) {
+    if (
+      this.session.phase !== "front" ||
+      this.session.attemptId !== attemptId
+    ) {
       throw new Error("Stale or invalid answer submission");
     }
     const card = this.getCurrentCard();
     const entry = this.session.queue[this.session.currentIndex];
     if (!card || !entry) throw new Error("No active card");
 
-    const correct =
-      normalizeAnswer(answer) === normalizeAnswer(card.back);
+    const correct = normalizeAnswer(answer) === normalizeAnswer(card.back);
     const result: ReviewResult = correct
       ? {
           title: "Correct",

@@ -1,13 +1,14 @@
+import { Icon } from "./ui/icons";
+import {
+  connectionSaveSchema,
+  type ConnectionInfo,
+  type ConnectionConfig,
+} from "../../shared/connections";
 import { Field } from "./ui/field";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
 import { TextInput, Select } from "./ui/input";
 import { useEffect, useState } from "react";
-import {
-  connectionSaveSchema,
-  type ConnectionInfo,
-  type ConnectionConfig,
-} from "../../electron/electron-api";
 import type { ConnectionManagementService } from "../application/connection-management-service";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import "./connections-section.css";
@@ -21,6 +22,7 @@ export function ConnectionsSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<ConnectionInfo | "new" | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     let generation = 0;
@@ -48,16 +50,16 @@ export function ConnectionsSection({
       active = false;
       unsubscribe();
     };
-  }, [service]);
+  }, [service, attempt]);
   return (
     <section
       className="connections-section"
       aria-labelledby="connections-title"
     >
       <div className="connections-heading">
-        <h3 id="connections-title">Connections</h3>
+        <h3 id="connections-title">MCP servers</h3>
         <Button
-          variant="secondary"
+          variant="primary"
           onClick={() => setEditor("new")}
           disabled={editor !== null}
         >
@@ -71,11 +73,21 @@ export function ConnectionsSection({
       {loading && <p role="status">Loading connections…</p>}
       {error && (
         <p role="alert" className="connections-error">
-          {error}
+          {error}{" "}
+          <Button
+            onClick={() => {
+              setError(null);
+              setLoading(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
         </p>
       )}
-      {!loading && !connections.length && !editor && (
+      {!error && !loading && !connections.length && !editor && (
         <p className="connections-empty">
+          <Icon name="connections" size={27} />
           No connections yet. Add an MCP server to get started.
         </p>
       )}
@@ -137,7 +149,7 @@ function ConnectionRow({
     <article className="connection-row" aria-label={connection.name}>
       <div className="connection-summary">
         <span className="connection-mark" aria-hidden="true">
-          ↗
+          <Icon name="connections" size={19} />
         </span>
         <div className="connection-identity">
           <strong>{connection.name}</strong>

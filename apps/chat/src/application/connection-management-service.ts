@@ -1,8 +1,6 @@
-import type {
-  ElectronAPI,
-  ConnectionSave,
-  OperationResult,
-} from "../../electron/electron-api";
+import type { ElectronAPI } from "../../shared/ipc";
+import type { ConnectionSave } from "../../shared/connections";
+import type { OperationResult } from "../../shared/operation";
 
 export type ConnectionGateway = Pick<
   ElectronAPI,

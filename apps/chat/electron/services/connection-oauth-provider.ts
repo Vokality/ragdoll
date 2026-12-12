@@ -1,3 +1,4 @@
+import type { ConnectionRecord } from "../../shared/connections.js";
 import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import { z } from "zod";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -13,7 +14,6 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { ConnectionRecord } from "../electron-api.js";
 import type {
   ConnectionCredentialRepository,
   ConnectionCredentials,

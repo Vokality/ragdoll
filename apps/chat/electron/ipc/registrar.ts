@@ -1,7 +1,15 @@
+import type {
+  RequestChannel,
+  RequestArgs,
+  RequestResult,
+} from "../../shared/ipc.js";
 import type { IpcMain, IpcMainInvokeEvent } from "electron";
 
+// The channel fixes the argument list, but only a handler's parser can trust the data.
+type Unvalidated<T extends unknown[]> = { [K in keyof T]: unknown };
+
 export class IpcRegistrar {
-  private readonly channels: string[] = [];
+  private readonly channels: RequestChannel[] = [];
   private readonly pending = new Set<Promise<unknown>>();
   private disposed = false;
 
@@ -10,15 +18,15 @@ export class IpcRegistrar {
     private readonly authorize: (event: IpcMainInvokeEvent) => boolean,
   ) {}
 
-  handle<TArgs extends unknown[], TResult>(
-    channel: string,
+  handle<C extends RequestChannel>(
+    channel: C,
     handler: (
       event: IpcMainInvokeEvent,
-      ...args: TArgs
-    ) => TResult | Promise<TResult>,
+      ...args: Unvalidated<RequestArgs<C>>
+    ) => RequestResult<C> | Promise<RequestResult<C>>,
   ): void {
     if (this.disposed) throw new Error("IPC registrar is disposed");
-    this.ipc.handle(channel, (event, ...args: TArgs) => {
+    this.ipc.handle(channel, (event, ...args: Unvalidated<RequestArgs<C>>) => {
       if (this.disposed) throw new Error("IPC registrar is disposed");
       if (!this.authorize(event)) throw new Error("Unauthorized IPC sender");
       const result = Promise.resolve().then(() => handler(event, ...args));

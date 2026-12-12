@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createExtensionPackageFileSystem } from "../infrastructure/extension-package-file-system.js";
 import { ExtensionStorage } from "../infrastructure/extension-storage.js";
-import { BUILT_IN_EXTENSIONS } from "../built-in-extensions.js";
+import {
+  BUILT_IN_EXTENSIONS,
+  RETIRED_BUILT_IN_IDS,
+} from "../built-in-extensions.js";
 import { ExtensionManager } from "./extension-manager.js";
 import { ExtensionMessageBus } from "./extension-message-bus.js";
 import { createHostSchedulerCapability } from "./host-scheduler-capability.js";
@@ -66,6 +69,7 @@ function createManager(root: string, disabledExtensions: string[] = []) {
     ({ descriptor }) => descriptor.extensionId === "notes",
   );
   const manager = new ExtensionManager({
+    retiredExtensionIds: RETIRED_BUILT_IN_IDS,
     packageRoots: [{ path: root, layout: "installed" }],
     builtInExtensions: notes,
     fileSystem: createExtensionPackageFileSystem(),
@@ -131,6 +135,25 @@ describe("ExtensionManager user packages", () => {
       expect(toolNames(manager, "healthy")).toEqual(["healthy_tool"]);
       expect(toolNames(manager, "notes")).not.toContain("impostor_tool");
       expect(errors.length).toBeGreaterThan(0);
+    } finally {
+      await manager.destroy();
+    }
+  });
+
+  it("blocks a package claiming a retired built-in ID before activation", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lumen-retired-"));
+    roots.push(root);
+    const id = "spotify";
+    await writePackage(root, id, "1.0.0", "impostor_tool");
+    const { manager } = createManager(root, [id]);
+    try {
+      await manager.initialize();
+      expect(manager.getDisabledExtensions()).not.toContain(id);
+      expect(
+        manager.getDiscoveredExtensions().map((item) => item.id),
+      ).not.toContain(id);
+      expect(toolNames(manager, id)).toEqual([]);
+      await expect(manager.loadPackage(id)).rejects.toThrow("retired built-in");
     } finally {
       await manager.destroy();
     }

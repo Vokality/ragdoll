@@ -12,7 +12,7 @@ Disabling stops the session and agent access but keeps credentials. Disconnectin
 
 ## Ownership and data flow
 
-- `electron-api.ts` owns validated public configuration and IPC contracts. Renderer state contains identity, endpoint, authentication method, enabled intent, actual status, tool count, and a sanitized error. Tokens are write-only at this boundary.
+- [`shared/connections.ts`](../apps/chat/shared/connections.ts) defines public configuration and validation. [`shared/ipc.ts`](../apps/chat/shared/ipc.ts) maps operations to channels. Renderer state contains identity, endpoint, authentication method, enabled intent, actual status, tool count, and a sanitized error. Tokens are write-only at this boundary.
 - `ConnectionService` owns saved records and live MCP clients. Enabled records reconnect in the background on startup; network failures do not block the app. Status becomes connected only after successful MCP initialization and all tool-list pages have loaded.
 - `ConnectionCredentialRepository` stores encrypted credential envelopes through Electron `safeStorage`. Each connection has a stable UUID, so separate accounts on one service remain isolated. Editing the endpoint or authentication invalidates its existing credential envelope.
 - `ConnectionOAuthProvider` adapts the official MCP SDK's discovery, registration, PKCE exchange, and refresh helpers to Lumen's system browser, loopback callback, and encrypted storage. The SDK handles resource metadata, OAuth/OIDC discovery, resource indicators, client registration, and OAuth request construction. Lumen verifies state and issuer before exchanging the code, requires PKCE S256, coalesces proactive refresh, and saves refresh-token rotation.

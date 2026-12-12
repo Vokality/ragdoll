@@ -1,10 +1,10 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { expect, it } from "bun:test";
 import type { IpcMain } from "electron";
 import { CHARACTER_STATE_TOPIC } from "@vokality/ragdoll-extension-character";
 import { IpcRegistrar } from "./registrar.js";
 import { registerCharacterIpc } from "./register-character-ipc.js";
 import { ExtensionMessageBus } from "../services/extension-message-bus.js";
-import { IPC_CHANNELS } from "../electron-api.js";
 
 it("delivers a validated character state reply to the character extension only", async () => {
   const handlers = new Map<string, Parameters<IpcMain["handle"]>[1]>();
@@ -26,7 +26,7 @@ it("delivers a validated character state reply to the character extension only",
     .subscribe(CHARACTER_STATE_TOPIC, (payload) => received.push(payload));
   registerCharacterIpc(registrar, bus);
   const reply = async (...args: unknown[]): Promise<unknown> => {
-    const handler = handlers.get(IPC_CHANNELS.character.stateReply);
+    const handler = handlers.get(IPC_CHANNELS.replyCharacterState);
     if (!handler) throw new Error("Missing handler");
     return Reflect.apply(handler, undefined, [undefined, ...args]);
   };

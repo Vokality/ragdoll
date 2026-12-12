@@ -63,11 +63,48 @@ export async function verifyProductionRenderer(
       !result.hasProvider ||
       !("policy" in result) ||
       typeof result.policy !== "string" ||
-      !result.policy.includes("script-src 'self' https://sdk.scdn.co;") ||
+      !result.policy.includes("script-src 'self';") ||
+      !result.policy.includes("connect-src 'self';") ||
+      !result.policy.includes("frame-src 'none';") ||
       result.policy.includes("blob:")
     ) {
       throw new Error(`Production renderer failed: ${JSON.stringify(result)}`);
     }
+    const slotsOK: unknown = await window.webContents.executeJavaScript(`
+      (async () => {
+        const api = window.electronAPI;
+        const timer = async () => {
+          const slots = await api.getExtensionSlots();
+          const { slotId, instanceId } = slots.find(slot => slot.extensionId === "pomodoro");
+          return { slotId, instanceId };
+        };
+        const original = await timer();
+        const disabled = await api.getDisabledExtensions();
+        const start = {actionType: "panel-action", actionId: "start"};
+        await api.setDisabledExtensions([...disabled,"pomodoro"]);
+        await api.setDisabledExtensions(disabled);
+        const current = await timer();
+        if (original.instanceId === current.instanceId || await api.getSlotState(original) !== null) return false;
+        if ((await api.executeSlotAction(original, start)).success) return false;
+        const updates = [];
+        const off = api.onSlotStateChanged(event => updates.push(event));
+        try {
+          const started = await api.executeSlotAction(current, start);
+          const running = await api.getSlotState(current);
+          const reset = await api.executeSlotAction(current,{actionType:"panel-action",actionId:"reset"});
+          return started.success && reset.success &&
+            running.panel.actions.some(action => action.id === "pause") &&
+            updates.some(event => event.instanceId === current.instanceId && event.slotId === current.slotId);
+        } finally {
+          off();
+        }
+      })()
+    `);
+    if (slotsOK !== true)
+      throw new Error("Production slot routing failed across reactivation");
+    console.log(
+      "PASS: real extension reload rejects stale controls and routes timer actions and events through preload",
+    );
     console.log(
       "PASS: Bun production HTML loads scripts, styles, and real provider setup through file:// and the isolated preload",
     );

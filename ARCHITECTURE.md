@@ -15,11 +15,12 @@ The framework never imports an app or a first-party extension. Extension package
 
 ## Character package
 
-`@vokality/ragdoll` owns the React/Three.js character and its domain model:
+`@vokality/ragdoll` owns the React character and its domain model:
 
 - controllers coordinate expression, head pose, actions, and idle behavior;
 - models represent geometry and the skeleton;
-- `RagdollCharacter` renders an anatomical head in a themed perspective Three.js canvas, with facial morph targets and scalp-fitted grooming;
+- `RagdollCharacter` owns the Canvas 2D lifecycle. Its renderer draws the body, head and shared facial features from the same controller snapshot. Still previews skip the animation loop.
+- `/variants` exposes the built-in character catalog without React. Lumen derives its storage and IPC allowlist from this catalog.
 - state and events are framework-local;
 - themes and variants are registered through typed APIs;
 - `/testing` exposes reusable clocks, builders, and mocks.
@@ -61,7 +62,7 @@ If activation or validation fails, the registry disposes the partial contributio
 
 ### Host boundary
 
-`ExtensionHostEnvironment` is the only route from an extension into its host. A host must both list a capability in `capabilities` and provide the matching implementation field. Required capabilities:
+`ExtensionHostEnvironment` is the only route from an extension into its host. A host must both list a capability in `capabilities` and provide the matching implementation field. Host capabilities include the following.
 
 - storage
 - logger
@@ -72,6 +73,7 @@ If activation or validation fails, the registry disposes the partial contributio
 - config
 - OAuth
 - conversationEvents
+- lifecycle, power, appWindow and connectivity through [host context](docs/host-context.md)
 
 Optional capabilities are metadata: the loader requires the package and runtime optional lists to match exactly. The registry does not fail activation when an optional capability is absent; Lumen grants an optional capability only when the extension asked for it and the backing service exists.
 
@@ -90,13 +92,19 @@ The loader has no filesystem dependency. Its host supplies:
 
 The loader resolves package exports, constructs the extension by calling `createExtension(config?)`, registers it, and verifies that package-declared capability types match the actual contribution. A mismatch is rolled back. The loader does not accept a bare extension object; register those through the registry.
 
+### Tool activity
+
+The optional `dailyActivity` host capability connects local companions. Lumen grants trusted built-ins individual roles in `DailyActivityService`. Producers publish short summaries or opaque completion IDs. Daily briefing reads summaries, and Garden sees only the sky and completion events. Disabling a producer revokes its grant and removes its current summary. No extension imports a sibling, reads another extension’s files or starts a model turn to synchronize these cards.
+
+The agent tracks foreground work by execution ID. The registry resolves extension labels and icons separately from the model tool definitions. Lumen delivers the current activity through typed IPC. Canvas and grid edits travel with their slot snapshots, independently of invocation timing. See [extension activity](docs/extension-activity.md) for ownership, cancellation and rendering rules.
+
 ### UI slots and IPC
 
-All panel kinds share `PanelFrame`: fixed identity/status/progress in the header, bounded content, and fixed footer controls. The host supplies card bounds and avatar space; the shared renderer owns sizing and scrolling. See [extension card layout](docs/extension-card-layout.md) for region and authoring rules.
+All panel kinds share `PanelFrame`: fixed identity/status/progress in the header, bounded content, and host-rendered controls. Scene panels show the selected subject’s action in the illustration. Other panels use the fixed footer. The host supplies card bounds and avatar space; the shared renderer owns sizing and scrolling. See [extension card layout](docs/extension-card-layout.md) for region and authoring rules.
 
-Extensions contribute React-free observable slot state. Panel configurations are `list`, `grid`, `cards`, `canvas`, or `document`. `serializeSlotState` removes callbacks while preserving action availability as `canClick`, `canToggle`, and `canSubmit`. The renderer hydrates callbacks that send a discriminated action request back to the Electron owner (`panel-action`, `section-action`, `item-click`, `item-toggle`, `cell-click`, or `answer-submit` with a required string payload). The main process invokes only the callback belonging to the identified slot, section, item, cell, or cards answer submit.
+Extensions contribute React-free observable slot state. The shared [slot action contract](packages/ragdoll-extensions/src/slot-actions.ts) owns callback hydration, request validation and dispatch for list, grid, cards, canvas and document panels. Only data crosses IPC. Each action resolves against the current visible slot and its owning section or answer attempt.
 
-This keeps functions and React objects out of IPC payloads.
+Lumen binds each read, update and action to a slot ID and a registry instance ID. Replacing an extension invalidates controls from the prior registration. A failed card read leaves other cards subscribed and the next valid update restores the affected card. Unrelated registrations reuse live stores.
 
 ### Event naming
 
@@ -112,9 +120,47 @@ Conversation-event input is validated at the host boundary before it is persiste
 
 ### Chat
 
-The Electron main process owns filesystem, persistence, OAuth, notification, and IPC adapters. `ExtensionManager` composes the registry and loader, tracks state/slot subscriptions from capability events, and exposes serialized data to the renderer. GitHub-installed extension tarballs are checked against the GitHub asset `sha256` digest when the API provides one, then against package identity and semver.
+Lumen has two composition roots. [`LumenApplication`](apps/chat/electron/lumen-application.ts) builds the main process services. [`createRendererServices`](apps/chat/src/application/renderer-services.ts) supplies React with services backed by the isolated preload API.
 
-The React renderer consumes only browser-safe entrypoints. It does not import the loader or Electron main-process modules.
+```mermaid
+flowchart LR
+  Screens[Setup, chat and settings] --> Renderer[Renderer services]
+  Renderer -->|window.electronAPI| Bridge[Sandboxed preload]
+  Bridge -->|invoke| IPC[Authorized IPC handlers]
+  IPC --> Turns[ChatApplicationService]
+  IPC --> Host[Settings, credentials and extension operations]
+  Turns --> Agent[ProviderAgentFactory and PersonalAgent]
+  Agent --> Models[Provider sessions and search]
+  Agent --> Tools[Memory, MCP and extension tools]
+  Tools --> Extensions[ExtensionManager]
+  Extensions -->|conversation events| Events[ConversationEventService]
+  Events -->|schedule| Turns
+  Turns --> Storage[StorageRepository]
+  Events --> Storage
+  Host --> Storage
+  Turns -->|messages and stream| Bridge
+  Extensions -->|serialized slots| Bridge
+```
+
+#### Process boundaries
+
+- [`shared/`](apps/chat/shared) contains browser-safe data contracts and validation schemas grouped by feature. [`ipc.ts`](apps/chat/shared/ipc.ts) pairs each `ElectronAPI` method with its stable wire name. All imports there are type-only. Request argument lists, handler results and event payloads derive from this contract.
+- [`preload.ts`](apps/chat/electron/preload.ts) exposes named methods, strips Electron event objects and returns a disposer per subscription. [`IpcRegistrar`](apps/chat/electron/ipc/registrar.ts) checks the sender before dispatch. Handlers validate untrusted arguments before invoking services. Shutdown removes handlers immediately and waits for admitted operations.
+- The React renderer subscribes to application snapshots. Components never read credentials or storage directly. The main process owns windows, filesystem access, encryption, OAuth callbacks, external navigation and notifications.
+
+#### Conversation lifecycle
+
+[`ChatApplicationService`](apps/chat/electron/services/chat-application-service.ts) serializes user turns, clears and event work. A user message is saved before inference. Each assistant message keeps its ID across streaming and storage, including a separate acknowledgment before a tool call. The renderer replaces a live bubble when the saved message arrives. Cancellation preserves partial text.
+
+Extension events and check-ins persist their trigger and pending job together. A new scheduling request during the last storage read causes another scan before the worker goes idle. Failed jobs stay pending for a later batch. Shutdown stops accepting turns, interrupts the active turn and waits for outstanding work before unloading extensions.
+
+[`projectVisibleConversation`](apps/chat/electron/domain/conversation.ts) selects the latest 100 user and assistant messages, normalizes legacy citations and omits tool executions and event records. The full history remains available to the agent. The renderer counts a live reply within the same limit.
+
+#### Extensions and connections
+
+`ExtensionManager` composes the registry, package loader, per-extension capabilities and slot subscriptions. The Electron adapter checks the registration before passing a validated action to the framework. GitHub-installed tarballs are checked against the GitHub asset SHA-256 digest when available, then against package identity and semver.
+
+MCP connections have their own credentials, session lifecycle and agent access policy. Only the client that owns the current session may change its status after a tool failure. See [Connections](docs/connections.md).
 
 ### Model providers
 
@@ -138,7 +184,3 @@ Production renderer builds use Bun's HTML bundler with relative asset URLs for E
 Documentation uses `Bun.markdown`, `HTMLRewriter`, `Bun.build`, and `Bun.serve`. The static build validates page, asset, and fragment links before writing `docs/site/dist`; GitHub Pages serves that output at `/ragdoll/`. Development output is isolated in `docs/site/.dev`.
 
 `scripts/verify-architecture.ts` (run by `bun run typecheck`) checks source imports and `package.json` dependency graphs for the rules above. It skips test files, does not prove `serializeSlotState` behavior, and does not inspect Electron IPC runtime wiring beyond channel-name literals in `apps/chat`.
-
-## Lumen connections
-
-Lumen owns MCP connections independently of extensions. Configuration and agent access live in the host; credentials stay encrypted in the main process. The MCP SDK executes remote tools through Lumen’s provider-neutral function-tool loop and durable history. See [Connections](docs/connections.md) for lifecycle, OAuth, settings, and supported transports.

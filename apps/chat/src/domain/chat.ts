@@ -1,4 +1,7 @@
-import type { ChatMessageDto } from "../../electron/electron-api";
+import {
+  VISIBLE_MESSAGE_LIMIT,
+  type ChatMessageDto,
+} from "../../shared/conversation";
 export type ChatMessage = ChatMessageDto;
 export type ChatRole = ChatMessage["role"];
 
@@ -9,8 +12,7 @@ export type ChatRole = ChatMessage["role"];
 export function getVisibleMessages(
   messages: ChatMessage[],
   streamingMessage?: ChatMessage | null,
-  limit = 2,
 ): ChatMessage[] {
   const history = streamingMessage ? [...messages, streamingMessage] : messages;
-  return history.slice(-limit);
+  return history.slice(-VISIBLE_MESSAGE_LIMIT);
 }

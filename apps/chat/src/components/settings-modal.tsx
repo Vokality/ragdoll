@@ -1,3 +1,8 @@
+import type { ExtensionInfo } from "../../shared/extensions";
+import {
+  AppearanceSettings,
+  type AppearanceSettingsProps,
+} from "./appearance-settings";
 import { Icon } from "./ui/icons";
 import { Button, IconButton } from "./ui/button";
 import { Field } from "./ui/field";
@@ -10,11 +15,6 @@ import type { ConnectionManagementService } from "../application/connection-mana
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ExtensionConfigModal } from "./extension-config-modal";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
-import type {
-  CharacterThemeId,
-  CharacterVariantId,
-  ExtensionInfo,
-} from "../../electron/electron-api";
 import type { ExtensionManagementService } from "../application/extension-management-service";
 import { useExtensionSettings } from "../hooks/use-extension-settings";
 import { ModalShell } from "./modal-shell";
@@ -23,39 +23,15 @@ import "./settings-modal.css";
 
 type ExtensionSettings = ReturnType<typeof useExtensionSettings>;
 
-interface SettingsModalProps {
+interface SettingsModalProps extends AppearanceSettingsProps {
   experience: ExperienceService;
   isOpen: boolean;
   onClose: () => void;
-  currentTheme: CharacterThemeId;
-  currentVariant: CharacterVariantId;
-  onThemeChange: (theme: CharacterThemeId) => void;
-  onVariantChange: (variant: CharacterVariantId) => void;
-  onClearConversation: () => void;
+  onClearConversation: () => Promise<boolean>;
   onConfigureProvider: () => void;
   service: ExtensionManagementService;
   connections: ConnectionManagementService;
 }
-
-const THEMES: ReadonlyArray<{
-  id: CharacterThemeId;
-  name: string;
-  description: string;
-}> = [
-  { id: "default", name: "Default", description: "Warm, human-like" },
-  { id: "robot", name: "Robot", description: "Metallic, futuristic" },
-  { id: "alien", name: "Alien", description: "Green, otherworldly" },
-  { id: "monochrome", name: "Monochrome", description: "Classic B&W" },
-];
-
-const VARIANTS: ReadonlyArray<{
-  id: CharacterVariantId;
-  name: string;
-  description: string;
-}> = [
-  { id: "human", name: "Human", description: "Balanced proportions" },
-  { id: "einstein", name: "Einstein", description: "Wild hair & mustache" },
-];
 
 type SettingsPage =
   | "home"
@@ -110,7 +86,7 @@ const SETTINGS_PAGES: Record<
   },
   provider: {
     title: "AI provider",
-    description: "Choose a provider and manage API keys",
+    description: "Provider and API keys",
     parent: "home",
   },
   data: {
@@ -119,7 +95,8 @@ const SETTINGS_PAGES: Record<
     parent: "home",
   },
 };
-const ROOT_PAGES: SettingsPage[] = [
+type MenuPage = Exclude<SettingsPage, "home">;
+const ROOT_PAGES: MenuPage[] = [
   "profile",
   "appearance",
   "connections",
@@ -127,7 +104,11 @@ const ROOT_PAGES: SettingsPage[] = [
   "provider",
   "data",
 ];
-const EXTENSION_PAGES: SettingsPage[] = ["features", "integrations", "library"];
+const EXTENSION_PAGES: readonly MenuPage[] = [
+  "features",
+  "integrations",
+  "library",
+];
 
 export function SettingsModal(props: SettingsModalProps) {
   return props.isOpen ? <SettingsContent {...props} /> : null;
@@ -174,7 +155,8 @@ function SettingsContent({
       returnPage.current = null;
     }
   }, [page]);
-  const menu = (pages: SettingsPage[]) => (
+  const isExtensionPage = page !== "home" && EXTENSION_PAGES.includes(page);
+  const menu = (pages: readonly MenuPage[]) => (
     <nav className="settings-menu" aria-label={SETTINGS_PAGES[page].title}>
       {pages.map((next) => (
         <Button
@@ -184,11 +166,14 @@ function SettingsContent({
           key={next}
           onClick={() => navigate(next)}
         >
-          <span>
+          <span className="settings-symbol">
+            <Icon name={next} size={23} />
+          </span>
+          <span className="settings-label">
             <strong>{SETTINGS_PAGES[next].title}</strong>
             <small>{SETTINGS_PAGES[next].description}</small>
           </span>
-          <span aria-hidden="true">›</span>
+          <Icon name="next" size={16} />
         </Button>
       ))}
     </nav>
@@ -204,22 +189,14 @@ function SettingsContent({
       case "connections":
         return <ConnectionsSection service={connections} />;
       case "appearance":
-        return (
-          <>
-            <OptionPickerSection
-              title="Theme"
-              options={THEMES}
-              selectedId={currentTheme}
-              onSelect={onThemeChange}
-            />
-            <OptionPickerSection
-              title="Character"
-              options={VARIANTS}
-              selectedId={currentVariant}
-              onSelect={onVariantChange}
-            />
-          </>
-        );
+        return page === item ? (
+          <AppearanceSettings
+            currentTheme={currentTheme}
+            currentVariant={currentVariant}
+            onThemeChange={onThemeChange}
+            onVariantChange={onVariantChange}
+          />
+        ) : null;
       case "features":
         return <FeatureTogglesSection extensions={extensions} />;
       case "integrations":
@@ -252,24 +229,22 @@ function SettingsContent({
         closeLabel="Close Settings"
       >
         <div ref={contentRef} className="settings-pages">
-          {EXTENSION_PAGES.includes(page) &&
-            extensions.overviewLoad.status === "loading" && (
-              <p className="settings-feedback" role="status">
-                Loading extensions…
-              </p>
-            )}
-          {EXTENSION_PAGES.includes(page) &&
-            extensions.overviewLoad.status === "error" && (
-              <div className="settings-feedback" role="alert">
-                <p>{extensions.overviewLoad.message}</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => void extensions.refresh()}
-                >
-                  Try again
-                </Button>
-              </div>
-            )}
+          {isExtensionPage && extensions.overviewLoad.status === "loading" && (
+            <p className="settings-feedback" role="status">
+              Loading extensions…
+            </p>
+          )}
+          {isExtensionPage && extensions.overviewLoad.status === "error" && (
+            <div className="settings-feedback" role="alert">
+              <p>{extensions.overviewLoad.message}</p>
+              <Button
+                variant="secondary"
+                onClick={() => void extensions.refresh()}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
           {page === "features" && extensions.notice && (
             <p className="settings-feedback" role="alert">
               {extensions.notice.text}
@@ -309,47 +284,13 @@ function ProviderSection({
 }) {
   return (
     <section className="settings-section">
-      <p>
+      <p className="settings-description">
         Choose your model provider and manage its API key. Keys are encrypted on
         this device.
       </p>
-      <Button variant="secondary" onClick={onConfigureProvider}>
+      <Button variant="primary" onClick={onConfigureProvider}>
         Change provider or key
       </Button>
-    </section>
-  );
-}
-
-interface OptionPickerSectionProps<Id extends string> {
-  title: string;
-  options: ReadonlyArray<{ id: Id; name: string; description: string }>;
-  selectedId: Id;
-  onSelect: (id: Id) => void;
-}
-
-function OptionPickerSection<Id extends string>({
-  title,
-  options,
-  selectedId,
-  onSelect,
-}: OptionPickerSectionProps<Id>) {
-  return (
-    <section className="settings-section">
-      <h3 style={styles.sectionTitle}>{title}</h3>
-      <div style={styles.optionGrid}>
-        {options.map((option) => (
-          <Button
-            variant="plain"
-            key={option.id}
-            onClick={() => onSelect(option.id)}
-            className={`option-card${selectedId === option.id ? " selected" : ""}`}
-            aria-pressed={selectedId === option.id}
-          >
-            <span style={styles.optionName}>{option.name}</span>
-            <span style={styles.optionDescription}>{option.description}</span>
-          </Button>
-        ))}
-      </div>
     </section>
   );
 }
@@ -372,6 +313,8 @@ function FeatureTogglesSection({
         {extensions.builtIn.map((extension) => {
           const isDisabled = disabled.has(extension.id);
           const canToggle = extension.canDisable;
+          const failed = extension.activationFailed && !isDisabled;
+          const retrying = extensions.pendingOperations.has(extension.id);
           return (
             <div key={extension.id} style={styles.extensionRow}>
               <div style={styles.extensionInfo}>
@@ -379,9 +322,21 @@ function FeatureTogglesSection({
                   <span style={styles.extensionName}>{extension.name}</span>
                 </div>
                 <span style={styles.extensionDescription}>
-                  {extension.description}
+                  {failed
+                    ? "Unable to start. Saved data was kept."
+                    : extension.description}
                 </span>
               </div>
+              {failed && (
+                <Button
+                  variant="secondary"
+                  aria-label={`Retry ${extension.name}`}
+                  disabled={retrying}
+                  onClick={() => void extensions.retry(extension.id)}
+                >
+                  {retrying ? "Retrying…" : "Retry"}
+                </Button>
+              )}
               {canToggle ? (
                 <Switch
                   checked={!isDisabled}
@@ -389,7 +344,7 @@ function FeatureTogglesSection({
                   aria-label={extension.name}
                 />
               ) : (
-                <span style={styles.requiredBadge}>Always on</span>
+                !failed && <span style={styles.requiredBadge}>Always on</span>
               )}
             </div>
           );
@@ -614,16 +569,20 @@ function InstalledExtensionRow({
 function DataSection({
   onClearConversation,
 }: {
-  onClearConversation: () => void;
+  onClearConversation: () => Promise<boolean>;
 }) {
   const confirm = useTimedConfirm();
 
-  const handleClick = () => {
-    if (confirm.isArmed) {
-      onClearConversation();
+  const [clearing, setClearing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const clear = async () => {
+    setClearing(true);
+    setFailed(false);
+    const cleared = await onClearConversation();
+    if (!cleared) {
+      setFailed(true);
+      setClearing(false);
       confirm.disarm();
-    } else {
-      confirm.arm();
     }
   };
 
@@ -633,13 +592,25 @@ function DataSection({
         Clear messages and recorded tool history from this device. Your saved
         memory and extension data stay.
       </p>
-      {confirm.isArmed ? (
+      {failed && (
+        <p className="settings-feedback" role="alert">
+          Couldn’t clear your conversation. Check your chat and try again.
+        </p>
+      )}
+      {confirm.isArmed || clearing ? (
         <div className="animate-fadeIn" style={styles.confirmActions}>
-          <Button variant="danger" onClick={handleClick} className="confirm">
+          <Button
+            variant="danger"
+            onClick={clear}
+            className="confirm"
+            loading={clearing}
+            loadingLabel="Clearing…"
+          >
             Confirm Clear
           </Button>
           <Button
             variant="secondary"
+            disabled={clearing}
             onClick={confirm.disarm}
             style={styles.cancelButton}
           >
@@ -647,7 +618,7 @@ function DataSection({
           </Button>
         </div>
       ) : (
-        <Button variant="danger" onClick={handleClick}>
+        <Button variant="danger" onClick={confirm.arm}>
           Clear Conversation
         </Button>
       )}
@@ -657,11 +628,10 @@ function DataSection({
 
 const styles: Record<string, CSSProperties> = {
   sectionTitle: {
-    fontSize: "12px",
+    fontSize: "17px",
     fontWeight: "600",
     color: "var(--text-dim)",
-    textTransform: "uppercase",
-    letterSpacing: "0.5px",
+    fontFamily: "var(--font-display)",
     margin: "0 0 8px 0",
   },
   smallButton: {
@@ -675,20 +645,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "12px",
     color: "var(--text-muted)",
   },
-  optionGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, 1fr)",
-    gap: "8px",
-  },
-  optionName: {
-    fontSize: "14px",
-    fontWeight: "500",
-    color: "var(--text-primary)",
-  },
-  optionDescription: {
-    fontSize: "11px",
-    color: "var(--text-dim)",
-  },
   extensionList: {
     display: "flex",
     flexDirection: "column",
@@ -700,7 +656,7 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: "space-between",
     gap: "12px",
     padding: "9px 12px",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderRadius: "var(--radius-md)",
   },
   extensionInfo: {
@@ -713,16 +669,16 @@ const styles: Record<string, CSSProperties> = {
   extensionName: {
     overflowWrap: "anywhere",
     fontSize: "14px",
-    fontWeight: "500",
+    fontWeight: "750",
     color: "var(--text-primary)",
   },
   extensionDescription: {
     overflowWrap: "anywhere",
-    fontSize: "11px",
+    fontSize: "12px",
     color: "var(--text-dim)",
   },
   requiredBadge: {
-    fontSize: "11px",
+    fontSize: "12px",
     padding: "2px 6px",
     background: "var(--bg-tertiary)",
     borderRadius: "var(--radius-sm)",
@@ -754,7 +710,7 @@ const styles: Record<string, CSSProperties> = {
   },
   checkUpdatesButton: {
     padding: "6px 10px",
-    fontSize: "11px",
+    fontSize: "12px",
   },
   installLabel: {
     display: "block",
@@ -773,7 +729,7 @@ const styles: Record<string, CSSProperties> = {
     padding: "8px 10px",
     fontSize: "12px",
     color: "var(--text-primary)",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     border: "1px solid var(--border)",
     borderRadius: "var(--radius-md)",
     outline: "none",
@@ -814,7 +770,7 @@ const styles: Record<string, CSSProperties> = {
     flexWrap: "wrap",
   },
   versionBadge: {
-    fontSize: "11px",
+    fontSize: "12px",
     padding: "2px 6px",
     background: "var(--bg-tertiary)",
     borderRadius: "var(--radius-sm)",
@@ -822,17 +778,17 @@ const styles: Record<string, CSSProperties> = {
   },
   updateBadge: {
     display: "inline-block",
-    fontSize: "11px",
+    fontSize: "12px",
     padding: "2px 6px",
     marginTop: "4px",
     background: "var(--accent-dim)",
     borderRadius: "var(--radius-sm)",
     color: "var(--accent)",
-    fontWeight: "500",
+    fontWeight: "750",
   },
   updateButton: {
     padding: "6px 10px",
-    fontSize: "11px",
+    fontSize: "12px",
     background: "var(--accent)",
     color: "var(--bg-primary)",
     border: "none",
@@ -846,11 +802,11 @@ const styles: Record<string, CSSProperties> = {
   },
   actionButton: {
     padding: "6px 10px",
-    fontSize: "11px",
+    fontSize: "12px",
   },
   uninstallButton: {
     padding: "6px 10px",
-    fontSize: "11px",
+    fontSize: "12px",
     color: "var(--error)",
     background: "transparent",
     border: "1px solid var(--error)",
@@ -862,7 +818,7 @@ const styles: Record<string, CSSProperties> = {
     textAlign: "center",
     fontSize: "13px",
     color: "var(--text-dim)",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderRadius: "var(--radius-md)",
   },
 };

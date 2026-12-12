@@ -1,18 +1,30 @@
-import React, { useEffect, useRef, useState } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
+import { getVariant } from "../variants";
 import { CharacterController } from "../controllers/character-controller";
 import type { RagdollTheme } from "../themes/types";
 import { computeRenderData } from "./render-data";
 import { frameDeltaSeconds } from "./frame-pacing";
-import { CharacterScene } from "../renderers/three/character-scene";
+import { CharacterScene } from "../renderers/canvas/character-scene";
 
 interface RagdollCharacterProps {
-  onControllerReady: (controller: CharacterController) => void;
+  onControllerReady?: (controller: CharacterController) => void;
   onEventSubscriberError: (error: unknown) => void;
   theme: RagdollTheme;
   variant: string;
+  /** Render a still portrait without starting an animation loop. */
+  still?: boolean;
+  /** Keep explicit expressions live while pausing autonomous movement. */
+  idle?: boolean;
 }
 
-const wrapperStyle: React.CSSProperties = {
+const canvasStyle: CSSProperties = {
+  display: "block",
   width: "100%",
   height: "100%",
   maxWidth: "320px",
@@ -20,15 +32,31 @@ const wrapperStyle: React.CSSProperties = {
 };
 
 export function RagdollCharacter(props: RagdollCharacterProps) {
-  return <CharacterInstance key={props.variant} {...props} />;
+  // Keep the backing surface through a variant change. Only the controller
+  // and its animation loop have a per-variant lifetime.
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  return (
+    <>
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label={getVariant(props.variant).name}
+        style={canvasStyle}
+      />
+      <CharacterInstance key={props.variant} canvasRef={canvasRef} {...props} />
+    </>
+  );
 }
 
 function CharacterInstance({
+  canvasRef,
   onControllerReady,
   onEventSubscriberError,
   theme,
   variant,
-}: RagdollCharacterProps) {
+  still = false,
+  idle = true,
+}: RagdollCharacterProps & { canvasRef: RefObject<HTMLCanvasElement | null> }) {
   const [controller] = useState(
     () =>
       new CharacterController({
@@ -37,62 +65,61 @@ function CharacterInstance({
         onEventSubscriberError,
       }),
   );
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const sceneRef = useRef<CharacterScene | null>(null);
+  useLayoutEffect(() => {
     controller.setTheme(theme.id);
+    sceneRef.current?.draw(computeRenderData(controller));
   }, [controller, theme.id]);
 
-  useEffect(() => {
-    // The controller is stable for this mounted variant; this exposes its imperative API.
-    // eslint-disable-next-line react-doctor/no-pass-live-state-to-parent, react-doctor/no-prop-callback-in-effect
-    onControllerReady(controller);
+  useLayoutEffect(() => {
+    if (still) {
+      controller.setIdleEnabled(false);
+      return;
+    }
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => controller.setIdleEnabled(idle && !motion.matches);
+    sync();
+    motion.addEventListener("change", sync);
+    return () => motion.removeEventListener("change", sync);
+  }, [controller, still, idle]);
+  useLayoutEffect(() => {
+    onControllerReady?.(controller);
   }, [onControllerReady, controller]);
 
-  useEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (!wrapper) return;
-
-    const canvas = document.createElement("canvas");
-    canvas.style.display = "block";
-    canvas.style.width = "100%";
-    canvas.style.height = "100%";
-    wrapper.appendChild(canvas);
-
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const scene = new CharacterScene(canvas);
-
+    sceneRef.current = scene;
     const resize = () => {
-      // CSS transforms animate the portrait into a card. The backing buffer
-      // must follow its layout size, not the temporarily scaled screen bounds.
-      scene.setSize(wrapper.clientWidth, wrapper.clientHeight);
+      // Use layout dimensions while the portrait scales into a card.
+      scene.setSize(canvas.clientWidth, canvas.clientHeight);
+      scene.draw(computeRenderData(controller));
     };
     const observer = new ResizeObserver(resize);
-    observer.observe(wrapper);
+    observer.observe(canvas);
     resize();
 
-    let isMounted = true;
     let lastTime = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      if (!isMounted) return;
       frame = requestAnimationFrame(tick);
       const deltaTime = frameDeltaSeconds(now, lastTime);
       if (deltaTime === null) return;
       lastTime = now;
       controller.update(deltaTime);
-      scene.setData(computeRenderData(controller));
+      scene.draw(computeRenderData(controller));
     };
-    frame = requestAnimationFrame(tick);
+    if (!still) frame = requestAnimationFrame(tick);
 
     return () => {
-      isMounted = false;
       cancelAnimationFrame(frame);
       observer.disconnect();
-      scene.dispose();
-      canvas.remove();
+      sceneRef.current = null;
     };
-  }, [controller]);
+  }, [canvasRef, controller, still]);
 
-  useEffect(() => () => controller.destroy(), [controller]);
+  useLayoutEffect(() => () => controller.destroy(), [controller]);
 
-  return <div ref={wrapperRef} style={wrapperStyle} />;
+  return null;
 }

@@ -4,7 +4,7 @@
 
 Follow [AGENTS.md](./AGENTS.md) as the canonical project instructions. This file keeps the shared engineering rules for Claude Code aligned with that root.
 
-Ragdoll is a Bun 1.4.2 workspace monorepo using React and strict TypeScript.
+Ragdoll is a Bun 1.4.5 workspace monorepo using React and strict TypeScript.
 
 ## Commands
 
@@ -30,7 +30,7 @@ Do not add npm, pnpm, or Yarn lockfiles or scripts. Do not execute tools by hard
 
 Browser regressions run in an isolated Electron profile. On headless Linux use `xvfb-run -a bun run test:browser`.
 
-CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.2. Tag workflows run the same checks before packaging.
+CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.5. Tag workflows run the same checks before packaging.
 
 ## Boundaries
 

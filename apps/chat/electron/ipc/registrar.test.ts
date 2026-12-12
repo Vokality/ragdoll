@@ -1,3 +1,4 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { expect, it } from "bun:test";
 import type { IpcMain } from "electron";
 import { IpcRegistrar } from "./registrar.js";
@@ -26,9 +27,9 @@ function createTransport() {
 it("removes handlers immediately and waits for operations already admitted", async () => {
   const transport = createTransport();
   const registrar = new IpcRegistrar(transport.ipc, () => true);
-  const save = Promise.withResolvers<string>();
-  registrar.handle("save", () => save.promise);
-  const invoke = transport.capture("save");
+  const save = Promise.withResolvers<boolean>();
+  registrar.handle(IPC_CHANNELS.hasApiKey, () => save.promise);
+  const invoke = transport.capture(IPC_CHANNELS.hasApiKey);
   const result = invoke();
   let drained = false;
   const cleanup = registrar.dispose().then(() => {
@@ -36,11 +37,13 @@ it("removes handlers immediately and waits for operations already admitted", asy
   });
   expect(transport.handlers.size).toBe(0);
   expect(() => invoke()).toThrow("disposed");
-  expect(() => registrar.handle("late", () => undefined)).toThrow("disposed");
+  expect(() =>
+    registrar.handle(IPC_CHANNELS.beginExperience, () => undefined),
+  ).toThrow("disposed");
   await Promise.resolve();
   expect(drained).toBe(false);
-  save.resolve("saved");
-  expect(await result).toBe("saved");
+  save.resolve(true);
+  expect(await result).toBe(true);
   await cleanup;
   expect(drained).toBe(true);
   await registrar.dispose();
@@ -50,8 +53,8 @@ it("a failed operation reaches its caller without poisoning cleanup", async () =
   const transport = createTransport();
   const registrar = new IpcRegistrar(transport.ipc, () => true);
   const save = Promise.withResolvers<void>();
-  registrar.handle("save", () => save.promise);
-  const result = transport.capture("save")();
+  registrar.handle(IPC_CHANNELS.beginExperience, () => save.promise);
+  const result = transport.capture(IPC_CHANNELS.beginExperience)();
   const cleanup = registrar.dispose();
   save.reject(new Error("Save failed"));
   await expect(result).rejects.toThrow("Save failed");
@@ -62,10 +65,12 @@ it("rejects unauthorized requests before starting an operation", async () => {
   const transport = createTransport();
   const registrar = new IpcRegistrar(transport.ipc, () => false);
   let calls = 0;
-  registrar.handle("save", () => {
+  registrar.handle(IPC_CHANNELS.beginExperience, () => {
     calls += 1;
   });
-  expect(transport.capture("save")).toThrow("Unauthorized");
+  expect(transport.capture(IPC_CHANNELS.beginExperience)).toThrow(
+    "Unauthorized",
+  );
   expect(calls).toBe(0);
   await registrar.dispose();
 });

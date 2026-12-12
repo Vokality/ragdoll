@@ -1,4 +1,4 @@
-import type { ChatMessageDto } from "../electron-api.js";
+import type { ChatMessageDto } from "../../shared/conversation.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { describe, expect, it } from "bun:test";
 import type {
@@ -572,11 +572,14 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
   expect(await chat.sendMessage("Check", events)).toEqual({
     success: false,
     error: "Connection interrupted",
+    saved: true,
   });
   expect(storage.snapshot().conversation).toContainEqual({
     id: expect.any(String),
     role: "assistant",
     content: "Checking.",
+    incomplete: true,
+    recovery: expect.objectContaining({ kind: "retry" }),
   });
   expect(await chat.sendMessage("Continue", events)).toEqual({ success: true });
   expect(storage.snapshot().conversation).toContainEqual({
@@ -728,4 +731,163 @@ it("cancels after commentary without duplicating it or manufacturing a final ans
     },
   ]);
   expect(ends).toBe(1);
+});
+
+it("processes a job published while the last empty queue snapshot is in flight", async () => {
+  const storage = createInMemoryStorageRepository();
+  const reading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const agent = new StubAgentRunner();
+  const chat = new ChatApplicationService(
+    {
+      ...storage,
+      async read() {
+        const snapshot = await storage.read();
+        reading.resolve();
+        await release.promise;
+        return snapshot;
+      },
+    },
+    configuredAgent(agent),
+    () => {},
+    ignoreError,
+  );
+  const events = new ConversationEventService(storage, eventDependencies);
+  const initial = chat.schedulePendingEventTurns();
+  await reading.promise;
+  await events.publish("timer", {
+    type: "timer.completed",
+    payload: {},
+    turnPolicy: "start-turn",
+  });
+  const scheduled = chat.schedulePendingEventTurns();
+  release.resolve();
+  await Promise.all([initial, scheduled]);
+  expect(storage.snapshot().pendingAgentTurns).toEqual([]);
+  expect(agent.eventConversations).toHaveLength(1);
+});
+
+it("bounds renderer history and projects legacy citations without changing agent history", async () => {
+  const { chat, agent, storage, projections } = createChat();
+  const legacy = "Saved news.\nSource: [NASA](https://www.nasa.gov/)";
+  await storage.update((draft) => {
+    for (let i = 0; i < 100; i++)
+      draft.conversation.push({
+        id: String(i),
+        role: "user",
+        content: "Older",
+      });
+    draft.conversation.push({ id: "last", role: "assistant", content: legacy });
+  });
+  const restored = await chat.getConversation();
+  expect(restored).toHaveLength(100);
+  expect(restored[0]?.id).toBe("1");
+  expect(restored.at(-1)).toEqual({
+    id: "last",
+    role: "assistant",
+    content: "Saved news.",
+    sources: [{ title: "NASA", url: "https://www.nasa.gov/" }],
+  });
+  await chat.sendMessage("Next", {
+    streamingText: () => {},
+    streamEnded: () => {},
+  });
+  expect(agent.userConversations[0]).toHaveLength(102);
+  expect(agent.userConversations[0]?.[100]).toMatchObject({ content: legacy });
+  expect(projections.at(-1)).toHaveLength(100);
+  expect(projections.at(-1)?.at(-3)).toEqual(restored.at(-1));
+});
+
+it("claims one retry after restart and keeps the question and partial answer without replaying them", async () => {
+  const storage = createInMemoryStorageRepository();
+  const callbacks = { streamingText() {}, streamEnded() {} };
+  const interrupted = new ChatApplicationService(
+    storage,
+    configuredAgent({
+      runUserTurn: async (_key, _entries, events) => {
+        events.onText("Part");
+        throw new Error("Dropped");
+      },
+      runEventTurn: async () => ({ disposition: "silent" }),
+    }),
+    () => {},
+    ignoreError,
+  );
+  await interrupted.sendMessage("Tell me more", callbacks);
+  const restored = createInMemoryStorageRepository(storage.snapshot());
+  const agent = new StubAgentRunner();
+  const chat = new ChatApplicationService(
+    restored,
+    configuredAgent(agent),
+    () => {},
+    ignoreError,
+  );
+  const before = await chat.getConversation();
+  const recovery = before.at(-1)?.recovery;
+  if (recovery?.kind !== "retry") throw new Error("Missing retry");
+  expect(recovery.request.messageId).toBe(before[0]?.id);
+  const first = chat.sendMessage(recovery.request, callbacks);
+  const second = chat.sendMessage(recovery.request, callbacks);
+  expect(await first).toEqual({ success: true });
+  expect((await second).success).toBe(false);
+  expect(agent.userConversations).toEqual([[before[0]]]);
+  const after = await chat.getConversation();
+  expect(after.map((m) => m.content)).toEqual([
+    "Tell me more",
+    "Part",
+    "Hello there",
+  ]);
+  expect(after[1]?.incomplete).toBe(true);
+  expect(after.some((m) => m.recovery)).toBe(false);
+});
+
+it("keeps only the current timer phase while offline and does not repeat an uncertain action", async () => {
+  const storage = createInMemoryStorageRepository();
+  let ready = false;
+  const events = new ConversationEventService(storage, eventDependencies);
+  const processed: string[] = [];
+  const chat = new ChatApplicationService(
+    storage,
+    configuredAgent({
+      runUserTurn: async () => {},
+      runEventTurn: async (_key, _entries, trigger) => {
+        processed.push(trigger.id);
+        return { disposition: "silent" };
+      },
+    }),
+    () => {},
+    ignoreError,
+    () => ready,
+  );
+  const phase = {
+    type: "timer.completed",
+    turnPolicy: "start-turn",
+    replacesPending: true,
+    payload: {},
+  } as const;
+  const other = await events.publish("other", phase);
+  await events.publish("pomodoro", phase);
+  await chat.schedulePendingEventTurns();
+  const last = await events.publish("pomodoro", phase);
+  expect(processed).toEqual([]);
+  const pending = await events.publish("calendar", {
+    type: "calendar.submit",
+    turnPolicy: "start-turn",
+    payload: {},
+  });
+  await storage.update((draft) => {
+    draft.conversation.push({
+      kind: "tool-execution",
+      id: "execution",
+      startedAt: 0,
+      origin: { type: "event", eventId: pending.eventId },
+      call: { id: "call", name: "create_event", arguments: "{}" },
+      outcome: { status: "started" },
+    });
+  });
+  ready = true;
+  await chat.schedulePendingEventTurns();
+  await chat.schedulePendingEventTurns();
+  expect(processed).toEqual([other.eventId, last.eventId]);
+  expect(storage.snapshot().pendingAgentTurns).toEqual([]);
 });

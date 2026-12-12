@@ -1,10 +1,16 @@
-import type { AgentResponse } from "../electron-api.js";
-import type { ChatMessageDto, OperationResult } from "../electron-api.js";
+import { admitQuestion, interruptReply } from "../domain/reply-recovery.js";
+import type {
+  AgentResponse,
+  ChatMessageDto,
+  ChatSendResult,
+  ChatRequest,
+} from "../../shared/conversation.js";
+import type { OperationResult } from "../../shared/operation.js";
 import {
   isAgentConversationEvent,
+  isToolExecution,
   projectVisibleConversation,
   type ConversationEntry,
-  type ConversationMessage,
   type AgentConversationEvent,
 } from "../domain/conversation.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
@@ -26,7 +32,8 @@ export type ConversationChangedCallback = (
 export class ChatApplicationService {
   private turnQueue = Promise.resolve();
   private pendingEventRun: Promise<void> | null = null;
-  private activeUserTurn: AbortController | null = null;
+  private eventScanRequested = false;
+  private activeTurn: AbortController | null = null;
   private stopping = false;
 
   constructor(
@@ -34,6 +41,7 @@ export class ChatApplicationService {
     private readonly agent: ConfiguredAgent,
     private readonly conversationChanged: ConversationChangedCallback,
     private readonly reportError: (error: unknown) => void,
+    private readonly backgroundReady: () => boolean = () => true,
   ) {}
 
   async getConversation(): Promise<ChatMessageDto[]> {
@@ -54,34 +62,41 @@ export class ChatApplicationService {
     });
   }
 
-  sendMessage(message: string, events: ChatEvents): Promise<OperationResult> {
-    const content = message.trim();
+  sendMessage(
+    message: ChatRequest,
+    events: ChatEvents,
+  ): Promise<ChatSendResult> {
+    const content = typeof message === "string" ? message.trim() : message;
     if (!content) {
       return Promise.resolve({ success: false, error: "Message is empty" });
     }
 
-    return this.enqueueTurn(async () => {
+    return this.enqueueTurn<ChatSendResult>(async () => {
       if (this.stopping)
         return { success: false, error: "Application is shutting down" };
       const abort = new AbortController();
-      this.activeUserTurn = abort;
+      this.activeTurn = abort;
       let streamed = "";
       let messageId = globalThis.crypto.randomUUID();
       let assistantSaveStarted = false;
+      let saved = false;
+      const questionId =
+        typeof content === "string"
+          ? globalThis.crypto.randomUUID()
+          : content.messageId;
       try {
         const data = await this.storage.update((draft) => {
-          draft.conversation.push({
-            id: globalThis.crypto.randomUUID(),
-            role: "user",
-            content,
-          });
+          admitQuestion(draft.conversation, content, questionId);
         });
+        saved = true;
         this.publishConversation(data.conversation);
 
         const { runner, key } = await this.agent.create();
         await runner.runUserTurn(
           key,
-          data.conversation,
+          data.conversation.filter(
+            (entry) => !("role" in entry && entry.incomplete),
+          ),
           {
             onText: (text) => {
               streamed += text;
@@ -109,12 +124,25 @@ export class ChatApplicationService {
         if (!assistantSaveStarted) {
           try {
             const partial = streamed.trim();
-            const conversation = partial
-              ? await this.appendAssistantResponse(
-                  { content: partial },
+            let conversation: ConversationEntry[];
+            if (saved && !abort.signal.aborted) {
+              const updated = await this.storage.update((draft) => {
+                interruptReply(
+                  draft.conversation,
+                  questionId,
+                  partial,
                   messageId,
-                )
-              : (await this.storage.read()).conversation;
+                );
+              });
+              conversation = updated.conversation;
+            } else if (partial) {
+              conversation = await this.appendAssistantResponse(
+                { content: partial },
+                messageId,
+              );
+            } else {
+              conversation = (await this.storage.read()).conversation;
+            }
             events.streamEnded();
             this.publishConversation(conversation);
           } catch (persistenceError) {
@@ -124,51 +152,55 @@ export class ChatApplicationService {
         if (abort.signal.aborted) return { success: true };
         return {
           success: false,
+          ...(saved ? { saved: true } : {}),
           error: error instanceof Error ? error.message : String(error),
         };
       } finally {
-        if (this.activeUserTurn === abort) this.activeUserTurn = null;
+        if (this.activeTurn === abort) this.activeTurn = null;
       }
     });
   }
 
   cancelActiveTurn(): OperationResult {
-    this.activeUserTurn?.abort();
+    this.activeTurn?.abort();
     return { success: true };
   }
 
   async destroy(): Promise<void> {
     this.stopping = true;
-    this.activeUserTurn?.abort();
+    this.activeTurn?.abort();
     // An event may already have executed tools. Finish and persist that turn
     // before unloading its extension; leave unstarted jobs for the next launch.
     await this.turnQueue;
   }
 
   schedulePendingEventTurns(): Promise<void> {
-    if (this.stopping) return Promise.resolve();
+    if (this.stopping || !this.backgroundReady()) return Promise.resolve();
+    this.eventScanRequested = true;
     if (this.pendingEventRun) return this.pendingEventRun;
 
-    const run = this.enqueueTurn(async () => {
+    this.pendingEventRun = this.enqueueTurn(async () => {
+      // A publish can race the last empty read. Recheck before relinquishing
+      // the worker, without retrying failed jobs in the same batch.
+      const failed = new Set<string>();
       try {
-        await this.processPendingEventTurns();
+        while (this.eventScanRequested && !this.stopping) {
+          this.eventScanRequested = false;
+          await this.processPendingEventTurns(failed);
+        }
       } catch (error) {
         this.reportError(error);
+      } finally {
+        this.pendingEventRun = null;
       }
-    });
-    this.pendingEventRun = run.finally(() => {
-      this.pendingEventRun = null;
     });
     return this.pendingEventRun;
   }
 
-  private async processPendingEventTurns(): Promise<void> {
-    // A job that fails stays pending for a later run, but must not keep the
-    // jobs queued behind it from running now.
-    const failed = new Set<string>();
-    while (!this.stopping) {
+  private async processPendingEventTurns(failed: Set<string>): Promise<void> {
+    while (!this.stopping && this.backgroundReady()) {
       const data = await this.storage.read();
-      if (this.stopping) return;
+      if (this.stopping || !this.backgroundReady()) return;
       const job = data.pendingAgentTurns.find(
         (pending) => !failed.has(pending.triggerEventId),
       );
@@ -193,11 +225,33 @@ export class ChatApplicationService {
         continue;
       }
 
+      // A previous run may have reached a remote tool before losing the reply.
+      // Its side effects cannot safely be inferred from the connection state.
+      const uncertain = data.conversation.some(
+        (entry) =>
+          isToolExecution(entry) &&
+          entry.origin.type === "event" &&
+          entry.origin.eventId === trigger.id &&
+          (entry.outcome.status === "started" ||
+            (!entry.outcome.result.success && !entry.outcome.result.retryable)),
+      );
+      if (uncertain) {
+        await this.storage.update((draft) => {
+          draft.pendingAgentTurns = draft.pendingAgentTurns.filter(
+            (p) => p.triggerEventId !== trigger.id,
+          );
+        });
+        this.reportError(
+          new Error("Check the previous action before repeating it."),
+        );
+        continue;
+      }
       const abort = new AbortController();
-      this.activeUserTurn = abort;
+      this.activeTurn = abort;
       let outcome: Awaited<ReturnType<AgentRunner["runEventTurn"]>>;
       try {
         const { runner, key } = await this.agent.create();
+        if (this.stopping || !this.backgroundReady()) return;
         outcome = await runner.runEventTurn(
           key,
           data.conversation,
@@ -209,7 +263,7 @@ export class ChatApplicationService {
         this.reportError(error);
         continue;
       } finally {
-        if (this.activeUserTurn === abort) this.activeUserTurn = null;
+        if (this.activeTurn === abort) this.activeTurn = null;
       }
       // An aborted turn reports silence without having reached a decision.
       const interrupted =
@@ -264,9 +318,7 @@ export class ChatApplicationService {
   private publishConversation(
     conversation: readonly ConversationEntry[],
   ): void {
-    this.conversationChanged(
-      projectVisibleConversation(conversation) satisfies ConversationMessage[],
-    );
+    this.conversationChanged(projectVisibleConversation(conversation));
   }
 
   private enqueueTurn<T>(operation: () => Promise<T>): Promise<T> {

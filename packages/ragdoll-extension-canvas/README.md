@@ -2,7 +2,7 @@
 
 An agent-operated vector drawing surface for Ragdoll. Register `createExtension()` with host `storage` and `logger` capabilities. The canonical descriptor is in `package.json#ragdollExtension`.
 
-The `canvas.main` slot uses the framework's `canvas` panel. Its header shows the document title and dimensions, the content fits the drawing without cropping, and the footer holds Export SVG, Undo, and Clear. Opening and closing the card are host actions, independent of drawing.
+The `canvas.main` slot uses the framework's `canvas` panel. Its header shows the document title and dimensions, the content fits the drawing without cropping, and the controls include Expand, Export SVG, Undo, and Clear. Opening and closing the card are host actions, independent of drawing.
 
 ## Agent tools
 
@@ -14,6 +14,10 @@ The `canvas.main` slot uses the framework's `canvas` panel. Its header shows the
 - `canvas_export {}`: return standalone SVG text.
 
 Each successful edit returns the next revision and document. A draw batch must contain at least one element or removal ID; empty batches are rejected without changing the revision or undo history. Read again after a revision conflict. Writes are serialized and published only after storage succeeds. Documents survive restarts; undo history is session-local.
+
+While the card is open, a successful draw publishes the revision and ordered element IDs in the slot’s `change` hint. The shared renderer traces outlines, reveals fills and text, and follows the first outline with a pencil. Reopening, export, undo and storage always use the full document.
+
+Path validation runs before a draw batch commits. Correct the reported element ID’s path and retry at the same revision. If an older drawing has malformed paths, activation saves the original snapshot under `canvas/recovery-<revision>` and loads the remaining elements.
 
 ## Drawing contract
 

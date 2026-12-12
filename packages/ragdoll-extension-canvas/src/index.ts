@@ -1,7 +1,9 @@
 import {
   createExtension as defineExtension,
+  createOperationQueue,
   createSlotState,
   canvasDocumentSchema,
+  recoverCanvasDocument,
   serializeCanvasSvg,
   z,
   type CanvasDocument,
@@ -27,7 +29,7 @@ import {
 const stateSchema = z
   .object({
     revision: z.number().int().nonnegative(),
-    document: canvasDocumentSchema,
+    document: z.unknown().transform(recoverCanvasDocument),
   })
   .strict();
 const defaultDocument: CanvasDocument = {
@@ -47,27 +49,38 @@ async function createRuntime(
   const storage = host.storage;
   const logger = host.logger;
   const saved = await storage.read("canvas", "state");
-  let state =
-    saved === undefined
-      ? { revision: 0, document: structuredClone(defaultDocument) }
-      : stateSchema.parse(saved);
+  const loaded = saved === undefined ? undefined : stateSchema.parse(saved);
+  let state = {
+    revision: loaded?.revision ?? 0,
+    document: loaded?.document.document ?? structuredClone(defaultDocument),
+  };
+  const skipped = loaded?.document.skipped ?? 0;
+  if (skipped) {
+    // Preserve the exact original before any edit can replace the recovered drawing.
+    await storage.write("canvas", `recovery-${state.revision}`, saved);
+    logger.warn("Recovered drawing with invalid paths", { skipped });
+  }
   let history: CanvasDocument[] = [];
-  let queue: Promise<void> = Promise.resolve();
-  let disposed = false;
+  const { enqueue, close } = createOperationQueue();
 
   const slotState = createSlotState(project(), (error) =>
     logger.error("Canvas slot listener failed", { error: String(error) }),
   );
-  function project(): SlotState {
+  function project(ids?: string[]): SlotState {
     return {
       visible: true,
       badge: null,
       panel: {
         type: "canvas",
+        draft: { label: "Draw", prompt: "Draw on the canvas: " },
+        ...(ids?.length ? { change: { revision: state.revision, ids } } : {}),
         title: state.document.title,
         document: structuredClone(state.document),
         status: {
-          label: `${state.document.elements.length} elements · ${state.document.width} × ${state.document.height}`,
+          label:
+            skipped && state.revision === loaded?.revision
+              ? `Recovered drawing · ${skipped} invalid paths hidden`
+              : `${state.document.elements.length} elements · ${state.document.width} × ${state.document.height}`,
         },
         actions: [
           {
@@ -93,17 +106,6 @@ async function createRuntime(
       },
     };
   }
-  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const pending = queue.then(() => {
-      if (disposed) throw new Error("Canvas extension is unloaded");
-      return operation();
-    });
-    queue = pending.then(
-      () => undefined,
-      () => undefined,
-    );
-    return pending;
-  }
   function checkRevision(expected: number | undefined): void {
     if (expected !== undefined && expected !== state.revision) {
       throw new EditError(
@@ -114,6 +116,7 @@ async function createRuntime(
   async function commit(
     document: CanvasDocument,
     nextHistory: CanvasDocument[],
+    ids?: string[],
   ): Promise<ToolResult> {
     const next = {
       revision: state.revision + 1,
@@ -122,18 +125,20 @@ async function createRuntime(
     await storage.write("canvas", "state", structuredClone(next));
     state = next;
     history = nextHistory;
-    slotState.replaceState(project());
+    slotState.replaceState(project(ids));
     return { success: true, data: structuredClone(state) };
   }
   function change(
     expected: number | undefined,
     operation: (document: CanvasDocument) => CanvasDocument,
+    ids?: string[],
   ): Promise<ToolResult> {
     return enqueue(async () => {
       checkRevision(expected);
       return commit(
         operation(structuredClone(state.document)),
         [...history, state.document].slice(-20),
+        ids,
       );
     });
   }
@@ -151,8 +156,10 @@ async function createRuntime(
     schema: T,
     parameters: ToolParameterSchema,
     run: (args: z.output<T>) => Promise<ToolResult>,
+    activity?: ExtensionTool["activity"],
   ): ExtensionTool {
     return {
+      activity,
       definition: {
         type: "function",
         function: { name, description, parameters },
@@ -209,26 +216,31 @@ async function createRuntime(
       ),
       tool(
         "canvas_draw",
-        "Apply a batch of vector drawing edits atomically. Add or replace shapes, paths, and text by ID; remove IDs separately. Use multiple batches for complex drawings. Supply all style fields; use fill none for open strokes. SVG paths can form arrows and curves.",
+        "When showing a drawing, open its card before the first edit so the user can watch. Apply a batch of vector drawing edits atomically. Add or replace shapes, paths, and text by ID; remove IDs separately. Use multiple batches for complex drawings. Supply all style fields; use fill none for open strokes. SVG paths can form arrows and curves.",
         editSchema,
         editParameters,
         ({ expectedRevision, elements, removeIds }) =>
-          change(expectedRevision, (document) => {
-            const ids = new Set(elements.map((element) => element.id));
-            if (ids.size !== elements.length)
-              throw new EditError("Duplicate element IDs in edit");
-            if (removeIds.some((id) => ids.has(id)))
-              throw new EditError("Cannot remove and replace the same ID");
-            const existing = new Map(
-              document.elements.map((element) => [element.id, element]),
-            );
-            for (const id of removeIds) {
-              if (!existing.delete(id))
-                throw new EditError(`Unknown element: ${id}`);
-            }
-            for (const element of elements) existing.set(element.id, element);
-            return { ...document, elements: [...existing.values()] };
-          }),
+          change(
+            expectedRevision,
+            (document) => {
+              const ids = new Set(elements.map((element) => element.id));
+              if (ids.size !== elements.length)
+                throw new EditError("Duplicate element IDs in edit");
+              if (removeIds.some((id) => ids.has(id)))
+                throw new EditError("Cannot remove and replace the same ID");
+              const existing = new Map(
+                document.elements.map((element) => [element.id, element]),
+              );
+              for (const id of removeIds) {
+                if (!existing.delete(id))
+                  throw new EditError(`Unknown element: ${id}`);
+              }
+              for (const element of elements) existing.set(element.id, element);
+              return { ...document, elements: [...existing.values()] };
+            },
+            elements.map(({ id }) => id),
+          ),
+        { label: "Drawing", slotId: "canvas.main" },
       ),
       tool(
         "canvas_clear",
@@ -263,11 +275,7 @@ async function createRuntime(
           })),
       ),
     ],
-    dispose: async () => {
-      disposed = true;
-      await queue;
-      history = [];
-    },
+    dispose: close,
   };
 }
 

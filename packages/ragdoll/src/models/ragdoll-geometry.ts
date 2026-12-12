@@ -130,6 +130,12 @@ export interface FaceDimensions {
   neckHeight: number;
 }
 
+const degrees = (yaw: number, pitch: number, roll: number): HeadOffset => ({
+  yaw: (yaw * Math.PI) / 180,
+  pitch: (pitch * Math.PI) / 180,
+  roll: (roll * Math.PI) / 180,
+});
+
 /**
  * Geometry for the ragdoll character using outline paths
  */
@@ -389,30 +395,17 @@ export class RagdollGeometry {
       case "confusion":
         return {
           ...base,
-          leftEye: {
-            ...base.leftEye,
-            openness: 0.95,
-            pupilOffset: { x: 2, y: -1 },
-          },
-          rightEye: {
-            ...base.rightEye,
-            openness: 0.8,
-            pupilOffset: { x: -2, y: 1 },
-          },
-          leftEyebrow: { ...base.leftEyebrow, innerY: 4, arcY: 6, outerY: 2 },
-          rightEyebrow: {
-            ...base.rightEyebrow,
-            innerY: -2,
-            arcY: -1,
-            outerY: -3,
-            rotation: -0.1,
-          },
+          leftEye: { ...base.leftEye, openness: 1.2 },
+          rightEye: { ...base.rightEye, openness: 0.6, squint: 0.45 },
+          leftEyebrow: { innerY: 8, arcY: 13, outerY: 4, rotation: 0 },
+          rightEyebrow: { innerY: -8, arcY: -6, outerY: 1, rotation: -0.15 },
           mouth: {
             ...base.mouth,
-            upperLipBottom: 2,
-            lowerLipTop: 4,
-            width: 0.85,
-            cornerPull: -0.15,
+            lowerLipTop: 7.5,
+            lowerLipBottom: 13,
+            width: 0.64,
+            cornerPull: -0.48,
+            skew: -0.35,
           },
         };
 
@@ -429,7 +422,25 @@ export class RagdollGeometry {
    * The first pose is the one `getExpressionForMood` returns.
    */
   public getMoodSequence(mood: FacialMood): readonly MoodPose[] | null {
-    return mood === "thinking" ? this.getThinkingPoses() : null;
+    if (mood === "thinking") return this.getThinkingPoses();
+    if (mood === "confusion") {
+      const expression = this.getExpressionForMood(mood);
+      return [
+        { expression, head: degrees(0, 6, -12), hold: 2.4 },
+        {
+          // Glance aside, keeping the uneven brows as the head lifts.
+          expression: {
+            ...expression,
+            leftEye: { ...expression.leftEye, pupilOffset: { x: 3, y: -1 } },
+            rightEye: { ...expression.rightEye, pupilOffset: { x: 3, y: -1 } },
+            mouth: { ...expression.mouth, lowerLipTop: 5, skew: -0.55 },
+          },
+          head: degrees(0, 1, -7),
+          hold: 1.8,
+        },
+      ];
+    }
+    return null;
   }
 
   /** Thinking wanders: up and away, down in concentration, away again. */
@@ -445,12 +456,6 @@ export class RagdollGeometry {
       cornerPull: -0.08,
     };
     const lookingUp = (x: number) => ({ pupilOffset: { x, y: -4 } });
-    const degrees = (yaw: number, pitch: number, roll: number): HeadOffset => ({
-      yaw: (yaw * Math.PI) / 180,
-      pitch: (pitch * Math.PI) / 180,
-      roll: (roll * Math.PI) / 180,
-    });
-
     return [
       {
         // "Hmm": eyes up and away, one brow cocked, mouth pursed aside.

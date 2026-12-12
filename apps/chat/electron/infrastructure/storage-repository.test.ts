@@ -1,5 +1,5 @@
+import { DEFAULT_CHARACTER_SETTINGS } from "../../shared/character.js";
 import { describe, expect, it } from "bun:test";
-import { DEFAULT_CHARACTER_SETTINGS } from "../electron-api.js";
 import {
   mkdtemp,
   readdir,
@@ -16,6 +16,23 @@ import {
 } from "./storage-repository.js";
 
 describe("storageSchema", () => {
+  it("accepts all five saved character keys and rejects unknown selections", () => {
+    for (const variant of [
+      "human",
+      "einstein",
+      "woman",
+      "robot",
+      "red-panda",
+    ] as const) {
+      expect(
+        storageSchema.parse({ settings: { variant } }).settings.variant,
+      ).toBe(variant);
+    }
+    expect(
+      storageSchema.safeParse({ settings: { variant: "missing" } }).success,
+    ).toBe(false);
+  });
+
   it("normalizes persisted data into the complete application state", () => {
     expect(storageSchema.parse({})).toEqual({
       modelProvider: "openai",

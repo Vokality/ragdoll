@@ -1,8 +1,8 @@
 import type {
   InstallResult,
-  OperationResult,
   UpdateCheckResult,
-} from "../electron-api.js";
+} from "../../shared/extensions.js";
+import type { OperationResult } from "../../shared/operation.js";
 import type { ExtensionInstaller } from "./extension-installer.js";
 import type { ExtensionManager } from "./extension-manager.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";

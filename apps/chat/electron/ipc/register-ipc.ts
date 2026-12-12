@@ -1,6 +1,9 @@
+import type { HostContextService } from "../services/host-context-service.js";
+import { IPC_CHANNELS } from "../../shared/ipc.js";
+import { profileEditSchema } from "../../shared/profile.js";
 import type { UserProfileService } from "../services/user-profile-service.js";
+import type { ToolActivityService } from "../services/tool-activity-service.js";
 import type { ExperienceService } from "../services/experience-service.js";
-import { IPC_CHANNELS, profileEditSchema } from "../electron-api.js";
 import { registerConnectionIpc } from "./register-connection-ipc.js";
 import type { ConnectionService } from "../services/connection-service.js";
 import type { ExtensionCardService } from "../services/extension-card-service.js";
@@ -22,8 +25,10 @@ import { registerCharacterIpc } from "./register-character-ipc.js";
 import type { ExtensionMessageBus } from "../services/extension-message-bus.js";
 
 export interface IpcServices {
+  hostContext: HostContextService;
   profile: UserProfileService;
   experience: ExperienceService;
+  activity: ToolActivityService;
   connections: ConnectionService;
   apiKeys: ApiKeyService;
   chat: ChatApplicationService;
@@ -42,22 +47,21 @@ export function registerIpc(
 ): () => Promise<void> {
   const registrar = new IpcRegistrar(ipcMain, authorize);
   try {
-    registrar.handle(IPC_CHANNELS.experience.get, () =>
+    registerHostContextIpc(registrar, services.hostContext);
+    registrar.handle(IPC_CHANNELS.getExperience, () =>
       services.experience.snapshot(),
     );
-    registrar.handle(
-      IPC_CHANNELS.experience.saveProfile,
-      (_event, input: unknown) =>
-        services.profile.edit(profileEditSchema.parse(input)),
+    registrar.handle(IPC_CHANNELS.saveProfile, (_event, input: unknown) =>
+      services.profile.edit(profileEditSchema.parse(input)),
     );
-    registrar.handle(IPC_CHANNELS.experience.begin, async () => {
+    registrar.handle(IPC_CHANNELS.beginExperience, async () => {
       if (!(await services.apiKeys.hasKey()))
         throw new Error("Add an API key before starting Lumen");
       await services.experience.begin();
     });
     registerConnectionIpc(registrar, services.connections);
     registerAuthIpc(registrar, services.apiKeys);
-    registerChatIpc(registrar, services.chat);
+    registerChatIpc(registrar, services.chat, services.activity);
     registerExtensionIpc(
       registrar,
       services.extensions,
@@ -72,4 +76,12 @@ export function registerIpc(
     throw error;
   }
   return () => registrar.dispose();
+}
+
+export function registerHostContextIpc(
+  registrar: IpcRegistrar,
+  host: HostContextService,
+) {
+  registrar.handle(IPC_CHANNELS.getHostPresentation, () => host.presentation());
+  registrar.handle(IPC_CHANNELS.refreshConnectivity, () => host.refreshLink());
 }

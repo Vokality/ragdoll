@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createExtension } from "../src/create-extension.js";
+import { createSlotState } from "../src/slots.js";
 import { createRegistry } from "../src/registry.js";
 import type {
   ExtensionHostEnvironment,
@@ -46,6 +47,64 @@ function extension(
 }
 
 describe("ExtensionRegistry lifecycle", () => {
+  it("resolves static activity against the tool owner's slots without exposing it to models", async () => {
+    const registry = createRegistry(registryDependencies);
+    const state = createSlotState(
+      {
+        badge: null,
+        visible: true,
+        panel: { type: "list", title: "Forecast" },
+      },
+      registryDependencies.onListenerError,
+    );
+    const forecast = {
+      ...tool("forecast"),
+      activity: { label: "Checking forecasts", slotId: "week" },
+    };
+    await registry.register(
+      extension("weather", {
+        tools: [
+          forecast,
+          tool("default"),
+          { ...tool("private"), activity: false },
+        ],
+        slots: [
+          { id: "today", label: "Today", icon: "star", state, priority: 0 },
+          { id: "week", label: "Week", icon: "calendar", state, priority: 1 },
+        ],
+      }),
+      { host },
+    );
+    expect(registry.getToolActivity("forecast")).toEqual({
+      label: "Checking forecasts",
+      icon: "calendar",
+    });
+    expect(registry.getToolActivity("default")).toEqual({
+      label: "Using weather",
+      icon: "star",
+    });
+    expect(registry.getToolActivity("private")).toBeUndefined();
+    expect(registry.getAllTools()[0]).not.toHaveProperty("activity");
+    await expect(
+      registry.register(
+        extension("other", {
+          tools: [{ ...tool("spoof"), activity: forecast.activity }],
+        }),
+        { host },
+      ),
+    ).rejects.toThrow("does not own");
+    await registry.register(extension("headless", { tools: [tool("read")] }), {
+      host,
+    });
+    expect(registry.getToolActivity("read")).toEqual({
+      label: "Using headless",
+      icon: "star",
+    });
+    await registry.unregister("weather");
+    expect(registry.getToolActivity("forecast")).toBeUndefined();
+    await registry.destroy();
+  });
+
   it("disposes a createExtension runtime exactly once", async () => {
     let disposeCount = 0;
     const registry = createRegistry(registryDependencies);

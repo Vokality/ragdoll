@@ -12,7 +12,10 @@ let actions = 0;
 const reportError = (error) => {
   throw error;
 };
-const ready = () => {};
+let controller;
+const ready = (character) => {
+  controller = character;
+};
 const state = createSlotState(
   {
     visible: true,
@@ -59,6 +62,7 @@ function Sample({ height }) {
       }),
     ),
     React.createElement(CharacterView, {
+      watchActivity: () => () => {},
       activeSlot: slot,
       onClosePanel: () => setId(null),
       messages: [
@@ -118,11 +122,22 @@ try {
     const canvas = document.querySelector("canvas");
     check(!!canvas, "Character did not render");
     await settle();
+    const greet = document.querySelector(
+      'button[aria-label="Say hi to Lumen"]',
+    );
+    for (const gesture of ["wink", "nod"]) {
+      await act(async () => greet.click());
+      check(
+        controller.getState().action === gesture,
+        "Character greeting missed " + gesture,
+      );
+    }
     const large = canvas.getBoundingClientRect().width;
     await act(async () =>
       document.querySelector('button[aria-label="Tasks"]').click(),
     );
     await settle();
+    check(!greet.isConnected, "Greeting still intercepts card interactions");
     let card = document.querySelector(".inline-slot-panel");
     check(
       !!card && !document.querySelector("dialog[open]"),
@@ -181,6 +196,7 @@ try {
         panel: {
           type: "grid",
           title: "Game",
+          status: { label: "Your turn" },
           columns: 3,
           emptyMessage: "Start a game to play",
           cells: Array.from({ length: 9 }, (_, i) => ({
@@ -206,6 +222,7 @@ try {
         panel: {
           type: "grid",
           title: "Game",
+          status: { label: "Your turn" },
           columns: 3,
           cells: Array.from({ length: 9 }, (_, i) => ({
             id: String(i),
@@ -223,6 +240,30 @@ try {
         cells.every((cell) => cell.getBoundingClientRect().width >= 28),
       "Grid cells collapsed inside the card",
     );
+    const viewport = gridBody
+      .querySelector(".slot-panel-grid-viewport")
+      .getBoundingClientRect();
+    for (const cell of cells) {
+      const rect = cell.getBoundingClientRect();
+      check(
+        rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1,
+        `Grid clipped a row. ${height} ${viewport.top} ${viewport.bottom} cell ${rect.top} ${rect.bottom}, height ${gridBody.clientHeight}`,
+      );
+      check(
+        cell.contains(
+          document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          ),
+        ),
+        "Cell cannot receive a click",
+      );
+    }
+    check(
+      cells[3].getBoundingClientRect().top >
+        cells[0].getBoundingClientRect().bottom,
+      "Grid rows overlap",
+    );
     const gridBottom = Math.max(
       ...cells.map((cell) => cell.getBoundingClientRect().bottom),
     );
@@ -233,11 +274,46 @@ try {
       gridBottom <= footer.getBoundingClientRect().top,
       "Grid overlaps its actions",
     );
+    controller.clearAction();
+    controller.setMood("neutral", 0);
+    await act(async () =>
+      state.setPanel({
+        ...state.getState().panel,
+        retainGridOnResult: true,
+        result: { status: "success", title: "You win!" },
+      }),
+    );
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      check(
+        controller.getState().action === "nod",
+        "A new successful card outcome should earn a nod",
+      );
+    check(
+      document.querySelectorAll(".slot-panel-grid-cell").length === 9,
+      "Missing final board",
+    );
     gridBody.scrollTop = gridBody.scrollHeight;
     check(
       footer.getBoundingClientRect().bottom <= bounds.bottom + 1,
       "Grid actions are clipped",
     );
+    const phase = (tone, label) =>
+      act(async () =>
+        state.setPanel({
+          type: "list",
+          title: "Focus Timer",
+          status: { tone, label },
+          items: [],
+        }),
+      );
+    controller.clearAction();
+    await phase("active", "Focus time");
+    await phase("success", "Break time");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      check(controller.getState().action === "nod", "Missed focus completion");
+    controller.clearAction();
+    await phase("success", "Break time");
+    check(controller.getState().action !== "nod", "Repeated nod on timer tick");
     await act(async () =>
       state.setState({
         panel: {

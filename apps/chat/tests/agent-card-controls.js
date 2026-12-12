@@ -14,6 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const metadata = [
   {
     slotId: "tasks.main",
+    instanceId: "tasks-1",
     extensionId: "tasks",
     label: "Tasks",
     icon: "checklist",
@@ -21,6 +22,7 @@ const metadata = [
   },
   {
     slotId: "timer.main",
+    instanceId: "timer-1",
     extensionId: "timer",
     label: "Timer",
     icon: "timer",
@@ -94,6 +96,7 @@ function Sample() {
       onSlotClick: service.selectCard,
     }),
     React.createElement(CharacterView, {
+      watchActivity: () => () => {},
       activeSlot: visible.find((slot) => slot.id === selected) ?? null,
       onClosePanel: () => service.selectCard(null),
       messages: [

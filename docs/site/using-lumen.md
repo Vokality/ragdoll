@@ -11,7 +11,11 @@ Ask for what you want done. Lumen calls the tools it needs and opens the matchin
 | Cmd/Ctrl+K     | Focus the composer                                                             |
 | Stop           | Cancel the current reply, and any running tool work that supports cancellation |
 
+When you scroll up to read earlier messages, **Jump to latest** takes you back to the newest reply and resumes following the conversation.
+
 Messages render Markdown: emphasis, lists, quotes, code blocks, tables, and task lists. Images in a message appear as links; Lumen doesn't load remote images on its own. Web search sources show up as pills under the reply.
+
+A spinning globe beside your character means Lumen is searching the web. Longer extension actions show their own icons in the same spot. Try “Show me a mountain landscape as you draw it.” With Canvas open, a pencil traces the first outline of each edit. Export SVG saves the complete drawing even during playback. Turn on reduced motion in your system settings for still icons and instant updates.
 
 Short questions get a direct answer. For longer work, the model may send a quick acknowledgment first, do the work, and then post the result. The loading indicator stays on until the turn is over.
 
@@ -27,11 +31,22 @@ Short questions get a direct answer. For longer work, the model may send a quick
 | Tic-tac-toe  | "Let's play tic-tac-toe."                                 |
 | Canvas       | "Draw a simple house on the canvas."                      |
 | Web search   | "Find a recent NASA update and summarize it."             |
+| Weather | "Will I need an umbrella in my saved city?" |
+| Habit companion | "Add a weekday habit to read a page." |
+| Virtual garden | "Water my garden." |
+| Daily briefing | "What should I focus on today?" |
 | Character    | "Smile," "wink," or "tilt your head."                     |
 
-Spotify is also built in, but you have to set it up first under Settings → Extensions → Integrations: enter your Spotify Client ID and register the redirect URI shown there, then sign in. Which playback controls work depends on your Spotify account and devices.
+Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, Weather, Habit companion, Virtual garden and Daily briefing can each be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions last 5, 15, 30, 60, or 120 minutes; breaks last 5, 10, 15, or 30.
 
-Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, and Spotify can be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions last 5, 15, 30, 60, or 120 minutes; breaks last 5, 10, 15, or 30.
+## Optional companions
+
+Open **Cards** to use any companion directly. All four start enabled. Each switch in **Settings → Extensions → Features** stops that companion's tools, card, timers and updates. Saved data and reminder preferences stay on this device for when you turn it back on. Notifications start off and require Lumen to be running with system notifications available.
+
+- **Weather** waits for a city or postal code. Search sends that text to Open-Meteo. Choose a match to save its coordinates and forecast. Use **Places** to switch among five saved cities, remove the current city or enable rain and storm notices. Refresh sends the selected coordinates. Open the temperature range for seven days or **Hourly** for the next 24 hours. The card shows times in the city's time zone. Saved readings remain available offline. Notices cover precipitation in the next four hours and do not replace official warnings. Weather data comes from [Open-Meteo](https://open-meteo.com/) and place names from [GeoNames](https://www.geonames.org/).
+- **Habits** adds daily routines. Choose a habit to set a weekday or weekend schedule or remove it. Check the box to record today and select it again to undo. Rest days preserve the streak. The optional 9 am reminder only fires when something is due.
+- **Virtual garden** lets you select a planting spot and choose **Plant here** or **Grow next**. The highlighted plant shows how many steps it needs. The question mark opens the care guide. The garden grows with one watering per local day and with completed tasks, focus sessions, reviews and habit check-ins while it is enabled. Three steps bloom a flower. Five flowers fill a meadow. New meadows keep the flower count. There is no penalty for time away.
+- **Daily briefing** gathers available summaries from Tasks, Weather, Habits and Garden. Choosing **Plan my day** prepares a message you can edit before sending it to your model. The optional 8 am reminder opens no model session. Both scheduled reminders use device time and can catch up within the same hour after wake.
 
 ## Notes and the working list
 
@@ -43,7 +58,7 @@ The working list is a short snapshot of up to five things to handle next. Clicki
 
 ## Cards and actions
 
-Open a card from the Cards folder in the toolbar, or ask the agent to show it. While a card is open, the character shrinks to a small head in the card's top-left corner. The card's content scrolls on its own, separate from its controls and from the chat.
+Open **Cards** and select a card, or ask Lumen to show it. Use Tab to move between cards. Escape closes the folder and returns focus to Cards. While a card is open, the character shrinks to a miniature in the card's top-left corner. Use the diagonal arrows beside Close to enlarge a card or restore its size. The conversation and composer stay available. Lists and documents scroll independently of chat.
 
 Opening and closing a card only changes what's on screen. "Close the timer card" hides the timer and leaves it running; to end it, ask Lumen to stop the timer.
 
@@ -59,7 +74,7 @@ Settings opens as a compact menu. Pick a section to open it; Back or Escape goes
 | Appearance                     | Character and theme                                        |
 | Connections                    | MCP services, sign-in, and agent access                    |
 | Extensions → Features          | Extensions that can be turned off                          |
-| Extensions → Integrations      | Services that need setup, such as Spotify                  |
+| Extensions → Integrations      | Extension settings and sign-in                             |
 | Extensions → Extension library | Installing, updating, configuring, and removing extensions |
 | AI provider                    | OpenAI or Grok, and their API keys                         |
 | Chat data                      | Clearing the conversation and its tool history             |
@@ -86,9 +101,13 @@ Settings → About you lists both kinds of memory and the long-term summary. You
 
 To remove something, ask Lumen to forget it or open Settings → About you → Edit memory. Clearing chat doesn't touch this profile. Saved memory is sent with future requests to your model provider, but it's stored separately from the conversation. Lumen is instructed not to save secrets or sensitive details. Skipping the name question during onboarding doesn't lock you out of anything.
 
+## Choosing a character
+
+Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. Select a color theme below the portraits. Each selection saves automatically. Try **Wink**, **Talk**, **Nod**, or **Shake** in the preview without sending a chat message. Talk animates the mouth without playing audio.
+
 ## Check-ins and character reactions
 
-The character reacts while Lumen works, when a turn succeeds or fails, and when a timer ends. If you asked for a specific expression during a turn, that expression wins over the usual end-of-turn reaction.
+Click the character in chat or focus it and press Space to see a wink or nod without sending a message. The character reacts while Lumen works, when a turn succeeds or fails, and when a timer ends. If you asked for a specific expression during a turn, that expression wins over the usual end-of-turn reaction.
 
 When a timer ends, Lumen may post a short message about it. Once you've done something useful in the app, coming back after 15 minutes or more away can also trigger a check-in, at most once every four hours. The agent stays quiet if it has nothing worth saying, and a check-in never starts a task or timer by itself.
 

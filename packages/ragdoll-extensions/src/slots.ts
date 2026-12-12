@@ -1,5 +1,17 @@
+import { skySchema } from "./daily-activity.js";
+import type { PresetIconName } from "./preset-icon.js";
+import { z } from "zod";
 import type { CanvasDocument } from "./canvas.js";
+export type { PresetIconName } from "./preset-icon.js";
 export {
+  SLOT_ANSWER_MAX_LENGTH,
+  dispatchSlotAction,
+  hydrateSlotState,
+  slotActionRequestSchema,
+  type SlotActionRequest,
+} from "./slot-actions.js";
+export {
+  recoverCanvasDocument,
   canvasDocumentSchema,
   canvasElementSchema,
   serializeCanvasSvg,
@@ -38,23 +50,6 @@ export type { CanvasDocument, CanvasElement } from "./canvas.js";
  */
 export type ItemStatus = "default" | "active" | "success" | "warning" | "error";
 
-export type PresetIconName =
-  | "checklist"
-  | "timer"
-  | "calendar"
-  | "bell"
-  | "settings"
-  | "bookmark"
-  | "flag"
-  | "star"
-  | "music"
-  | "grid"
-  | "canvas"
-  | "notebook"
-  | "cards"
-  | "list"
-  | "game";
-
 /**
  * A single item in a list panel
  */
@@ -67,6 +62,11 @@ export interface ListPanelItem {
   sublabel?: string;
   /** Visual status indicator */
   status?: ItemStatus;
+  /** Emphasize one value, such as the remaining time in a countdown. */
+  emphasis?: "metric";
+  progress?: PanelProgress;
+  /** Name the effect of selecting a row. */
+  actionLabel?: string;
   /** Whether item shows a checkbox */
   checkable?: boolean;
   /** Checkbox state (only if checkable) */
@@ -117,8 +117,38 @@ export interface ListPanelSection {
   defaultCollapsed?: boolean;
 }
 
+/** A hint for the latest edit, scoped to a single slot. Content remains authoritative. */
+const panelChangeSchema = z.strictObject({
+  revision: z.number().int().nonnegative(),
+  ids: z.array(z.string().min(1).max(256)).min(1).max(100),
+});
+export type PanelChange = z.infer<typeof panelChangeSchema>;
+
+/** Drop invalid optional hints without losing the actual content. */
+function serializeChange(change: PanelChange | undefined) {
+  if (change === undefined) return {};
+  const parsed = panelChangeSchema.safeParse(change);
+  return { change: parsed.success ? parsed.data : undefined };
+}
+
+/** Plain text offered for editing. Selecting it never invokes a tool. */
+export const draftSchema = z.strictObject({
+  label: z
+    .string()
+    .min(1)
+    .max(24)
+    .regex(/^[^\r\n]+$/),
+  prompt: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[^\r\n]+$/),
+});
+export type DraftSuggestion = z.infer<typeof draftSchema>;
+
 /** Shared card regions. The host owns dimensions and the leading avatar area. */
 export interface PanelFrame {
+  draft?: DraftSuggestion;
   /** Stable identity in the fixed header. */
   title: string;
   /** Optional concise state shown below the title, never as a body item. */
@@ -137,7 +167,61 @@ export interface PanelStatus {
 /**
  * Configuration for a list-based panel (React-free version)
  */
+const sceneSchema = z.strictObject({
+  sky: skySchema,
+  night: z.boolean(),
+  caption: z
+    .strictObject({
+      label: z.string().min(1).max(80),
+      detail: z.string().min(1).max(100),
+    })
+    .optional(),
+});
+export type PanelScene = z.infer<typeof sceneSchema>;
+/** Bounded scene vocabulary. The extension decides what each stage means. */
+const subjectSchema = z.strictObject({
+  actionId: z.string().min(1).max(128).optional(),
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(36),
+  detail: z.string().min(1).max(96),
+  art: z.enum(["soil", "seedling", "sprout", "bud", "flower"]),
+  hue: z.enum(["rose", "cream", "violet", "gold", "peach"]),
+});
+export type SceneSubject = z.infer<typeof subjectSchema>;
+const interactiveSceneSchema = sceneSchema
+  .pick({ sky: true, night: true })
+  .extend({
+    tool: z.literal("water").optional(),
+    counter: z.strictObject({
+      value: z.int().nonnegative(),
+      label: z.string().min(1).max(24),
+    }),
+    guide: z.strictObject({
+      title: z.string().min(1).max(32),
+      body: z.string().min(1).max(240),
+    }),
+    subjects: z.array(subjectSchema).min(1).max(5),
+    focusId: z.string().min(1).max(64),
+  })
+  .refine((scene) => {
+    const ids = new Set(scene.subjects.map((item) => item.id));
+    return ids.size === scene.subjects.length && ids.has(scene.focusId);
+  }, "Scene subjects require distinct IDs and a valid focal subject");
+export interface ScenePanelConfig extends PanelFrame {
+  type: "scene";
+  scene: z.infer<typeof interactiveSceneSchema>;
+  change?: PanelChange;
+}
+const entrySchema = z.strictObject({
+  id: z.string().min(1).max(80),
+  label: z.string().min(1).max(24),
+  placeholder: z.string().min(1).max(80),
+  maxLength: z.int().min(1).max(100),
+});
 export interface ListPanelConfig extends PanelFrame {
+  scene?: PanelScene;
+  entry?: z.infer<typeof entrySchema>;
+  onSubmit?: (text: string) => Promise<void>;
   type: "list";
   /** Message to show when list is empty */
   emptyMessage?: string;
@@ -184,6 +268,7 @@ export interface GridPanelResult {
  */
 export interface GridPanelConfig extends PanelFrame {
   type: "grid";
+  change?: PanelChange;
   /** Message to show when the grid is empty */
   emptyMessage?: string;
   /** Column count for CSS grid layout */
@@ -192,6 +277,8 @@ export interface GridPanelConfig extends PanelFrame {
   cells: GridPanelCell[];
   /** Terminal state shown in place of the grid */
   result?: GridPanelResult;
+  /** Keep final positions visible when the result is conveyed by the header. */
+  retainGridOnResult?: boolean;
 }
 
 /** Progress displayed in the shared panel header. */
@@ -275,6 +362,7 @@ export type CardsPanelConfig = CardsPanelFront | CardsPanelRevealed;
  */
 export interface CanvasPanelConfig extends PanelFrame {
   type: "canvas";
+  change?: PanelChange;
   document: CanvasDocument;
 }
 
@@ -293,6 +381,7 @@ export interface DocumentPanelConfig extends PanelFrame {
 }
 
 export type PanelConfig =
+  | ScenePanelConfig
   | ListPanelConfig
   | GridPanelConfig
   | CardsPanelConfig
@@ -330,6 +419,7 @@ export interface SlotStateStore {
  * A React-free slot contribution accepted by the extension registry.
  */
 export interface ExtensionSlot {
+  suggestion?: DraftSuggestion;
   /** Globally unique slot identifier (prefer `<extension-id>.<slot-name>`). */
   id: string;
   /** Accessible label displayed by the host. */
@@ -366,8 +456,9 @@ export type SerializedListPanelSection = Omit<
 /** List panel data with executable callbacks removed. */
 export type SerializedListPanelConfig = Omit<
   ListPanelConfig,
-  "items" | "sections" | "actions"
+  "items" | "sections" | "actions" | "onSubmit"
 > & {
+  canSubmit?: boolean;
   items?: SerializedListPanelItem[];
   sections?: SerializedListPanelSection[];
   actions?: SerializedPanelAction[];
@@ -409,7 +500,11 @@ export type SerializedDocumentPanelConfig = Omit<
   actions?: SerializedPanelAction[];
 };
 
+export type SerializedScenePanelConfig = Omit<ScenePanelConfig, "actions"> & {
+  actions?: SerializedPanelAction[];
+};
 export type SerializedPanelConfig =
+  | SerializedScenePanelConfig
   | SerializedCanvasPanelConfig
   | SerializedDocumentPanelConfig
   | SerializedListPanelConfig
@@ -477,12 +572,37 @@ function serializeCardsPanel(
 /** Remove executable callbacks while preserving which actions the host supports. */
 export function serializeSlotState(state: SlotState): SerializedSlotState {
   const panel = state.panel;
+  if (panel.draft !== undefined) draftSchema.parse(panel.draft);
+  if (panel.type === "scene") {
+    const scene = interactiveSceneSchema.parse(panel.scene);
+    const actions = panel.actions?.map(serializeAction) ?? [];
+    const ids = new Set(actions.map((action) => action.id));
+    if (
+      ids.size !== actions.length ||
+      scene.subjects.some(
+        (subject) => subject.actionId && !ids.has(subject.actionId),
+      )
+    ) {
+      throw new Error("Scene actions must resolve to unique panel controls");
+    }
+    return {
+      badge: state.badge,
+      visible: state.visible,
+      panel: {
+        ...panel,
+        scene,
+        ...serializeChange(panel.change),
+        actions,
+      },
+    };
+  }
   if (panel.type === "canvas") {
     return {
       badge: state.badge,
       visible: state.visible,
       panel: {
         ...panel,
+        ...serializeChange(panel.change),
         document: structuredClone(panel.document),
         actions: panel.actions?.map(serializeAction),
       },
@@ -504,6 +624,7 @@ export function serializeSlotState(state: SlotState): SerializedSlotState {
       visible: state.visible,
       panel: {
         ...panel,
+        ...serializeChange(panel.change),
         cells: panel.cells.map(serializeCell),
         actions: panel.actions?.map(serializeAction),
       },
@@ -518,11 +639,19 @@ export function serializeSlotState(state: SlotState): SerializedSlotState {
     };
   }
 
+  const { onSubmit, ...list } = panel;
   return {
     badge: state.badge,
     visible: state.visible,
     panel: {
-      ...panel,
+      ...list,
+      ...(panel.entry
+        ? {
+            entry: entrySchema.parse(panel.entry),
+            canSubmit: typeof onSubmit === "function",
+          }
+        : {}),
+      ...(panel.scene ? { scene: sceneSchema.parse(panel.scene) } : {}),
       items: panel.items?.map(serializeItem),
       actions: panel.actions?.map(serializeAction),
       sections: panel.sections?.map((section) => ({

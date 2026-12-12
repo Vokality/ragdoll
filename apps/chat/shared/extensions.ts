@@ -1,0 +1,82 @@
+import { z } from "zod";
+import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
+import type {
+  DraftSuggestion,
+  PresetIconName,
+} from "@vokality/ragdoll-extensions/slots";
+
+/** Foreground presentation only. Tool arguments and results stay with the agent. */
+export interface ToolActivity {
+  label: string;
+  icon: PresetIconName | "globe";
+}
+
+export interface ExtensionInfo {
+  packageName: string;
+  id: string;
+  name: string;
+  description: string;
+  canDisable: boolean;
+  activationFailed?: boolean;
+  hasConfigSchema: boolean;
+  hasOAuth: boolean;
+}
+
+/** Slot names are stable across reloads. Instance IDs identify the active registration. */
+export const slotTargetSchema = z.strictObject({
+  slotId: z.string().min(1),
+  instanceId: z.string().min(1),
+});
+export type SlotTarget = z.infer<typeof slotTargetSchema>;
+
+export interface SlotInfo extends SlotTarget {
+  suggestion?: DraftSuggestion;
+  extensionId: string;
+  label: string;
+  icon: PresetIconName;
+  priority: number;
+}
+
+export interface SlotChangeEvent extends SlotTarget {
+  extensionId: string;
+  /** A failed read withdraws only this card until its next valid update. */
+  state: SerializedSlotState | null;
+}
+
+export interface OAuthConnectedEvent {
+  extensionId: string;
+}
+
+export interface OAuthFailedEvent {
+  extensionId: string;
+  error: string;
+}
+
+export interface InstalledExtension {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  path: string;
+  repoUrl: string;
+  installedAt: string;
+}
+
+export type InstallResult =
+  | {
+      success: true;
+      extensionId: string;
+      name: string;
+      version: string;
+      requiresConfiguration?: boolean;
+      message?: string;
+    }
+  | { success: false; error: string };
+
+export interface UpdateCheckResult {
+  extensionId: string;
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  repoUrl: string;
+}

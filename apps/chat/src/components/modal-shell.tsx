@@ -68,7 +68,7 @@ export function ModalShell({
         if (!event.currentTarget.open) onClose();
       }}
     >
-      <div style={styles.header}>
+      <div style={styles.header} className="modal-header">
         <div
           style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}
         >
@@ -78,7 +78,7 @@ export function ModalShell({
               aria-label="Back"
               onClick={onBack}
             >
-              <span aria-hidden="true">←</span>
+              <Icon name="back" size={19} />
             </IconButton>
           )}
           <h2 ref={headingRef} tabIndex={-1} style={styles.title}>
@@ -110,7 +110,8 @@ const styles: Record<string, CSSProperties> = {
   title: {
     minWidth: 0,
     overflowWrap: "anywhere",
-    fontSize: "17px",
+    fontFamily: "var(--font-display)",
+    fontSize: "23px",
     fontWeight: "600",
     letterSpacing: "-0.01em",
     color: "var(--text-primary)",
@@ -118,7 +119,7 @@ const styles: Record<string, CSSProperties> = {
   },
   closeButton: {
     flexShrink: 0,
-    width: "32px",
-    height: "32px",
+    width: "36px",
+    height: "36px",
   },
 };

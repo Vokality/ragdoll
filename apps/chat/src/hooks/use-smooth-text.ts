@@ -1,4 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /** Floor speed so the reveal always reads as motion, never a crawl. */
 const MIN_CHARS_PER_SECOND = 40;
@@ -73,6 +78,9 @@ export function useSmoothText(
         : target.length;
   const isCaughtUp = revealCount >= target.length;
 
+  // A token can arrive more often than the display refreshes. Read the
+  // latest length without restarting the clock on each incoming chunk.
+  const readLength = useEffectEvent(() => target.length);
   useEffect(() => {
     if (reducedMotion || isCaughtUp) return;
 
@@ -80,12 +88,14 @@ export function useSmoothText(
     let lastTime = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
+      // The frame timestamp can precede performance.now() at effect setup.
+      const dt = Math.min(Math.max(0, now - lastTime) / 1000, 0.1);
+      lastTime = Math.max(lastTime, now);
+      const length = readLength();
 
       setState((current) => {
         if (current.key !== resetKey) return current;
-        const backlog = target.length - current.count;
+        const backlog = length - current.count;
         if (backlog <= 0) return current;
 
         const speed = Math.max(
@@ -96,7 +106,7 @@ export function useSmoothText(
         const advance = Math.floor(fraction);
         return {
           key: current.key,
-          count: Math.min(target.length, current.count + advance),
+          count: Math.min(length, current.count + advance),
           fraction: fraction - advance,
         };
       });
@@ -106,7 +116,7 @@ export function useSmoothText(
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [target, resetKey, isCaughtUp, reducedMotion]);
+  }, [resetKey, isCaughtUp, reducedMotion]);
 
   return target.slice(0, revealCount);
 }

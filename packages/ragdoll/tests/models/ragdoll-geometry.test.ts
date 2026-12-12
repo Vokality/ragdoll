@@ -1,11 +1,7 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { RagdollGeometry } from "../../src/models/ragdoll-geometry";
 import type { FacialMood } from "../../src/types";
-import {
-  einsteinVariant,
-  getDefaultVariant,
-  humanVariant,
-} from "../../src/variants";
+import { builtInVariants, getDefaultVariant } from "../../src/variants";
 import { expectValidExpression } from "../support/expression-invariants";
 
 const MOODS: readonly FacialMood[] = [
@@ -30,7 +26,6 @@ const SYMMETRIC_MOODS: readonly FacialMood[] = [
   "surprise",
 ];
 
-const BUILT_IN_VARIANTS = [humanVariant, einsteinVariant] as const;
 const TRANSITION_SAMPLES = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1] as const;
 
 describe("RagdollGeometry", () => {
@@ -80,9 +75,17 @@ describe("RagdollGeometry", () => {
       expect(expr.leftEye.pupilSize).toBeGreaterThan(1);
     });
 
-    it("should get expression for confusion mood", () => {
-      const expr = geometry.getExpressionForMood("confusion");
-      expect(expr.leftEye.pupilOffset.x).not.toBe(expr.rightEye.pupilOffset.x);
+    it("pairs a raised brow and wide eye with a squint while confused", () => {
+      const face = geometry.getExpressionForMood("confusion");
+      expect(face.leftEyebrow.innerY).toBeGreaterThan(0);
+      expect(face.rightEyebrow.innerY).toBeLessThan(0);
+      expect(face.leftEye.openness).toBeGreaterThan(1);
+      expect(face.rightEye.squint).toBeGreaterThan(0);
+      expect(face.leftEye.pupilOffset).toEqual(face.rightEye.pupilOffset);
+      expect(face.mouth.cornerPull).toBeLessThan(0);
+      expect(face.mouth.lowerLipTop).toBeGreaterThan(
+        geometry.getExpressionForMood("neutral").mouth.lowerLipTop,
+      );
     });
 
     it("should get expression for thinking mood", () => {
@@ -261,7 +264,7 @@ describe("RagdollGeometry", () => {
   });
 
   describe("built-in facial proportion invariants", () => {
-    for (const variant of BUILT_IN_VARIANTS) {
+    for (const variant of builtInVariants) {
       it(`${variant.id} keeps facial features in natural anatomical order and bounds`, () => {
         const variantGeometry = new RagdollGeometry(variant);
         const d = variantGeometry.dimensions;
@@ -280,7 +283,7 @@ describe("RagdollGeometry", () => {
   });
 
   describe("expression geometry invariants", () => {
-    for (const variant of BUILT_IN_VARIANTS) {
+    for (const variant of builtInVariants) {
       for (const mood of MOODS) {
         it(`${variant.id} ${mood} produces finite, non-intersecting face geometry`, () => {
           const variantGeometry = new RagdollGeometry(variant);
@@ -313,7 +316,7 @@ describe("RagdollGeometry", () => {
   });
 
   describe("transition geometry invariants", () => {
-    for (const variant of BUILT_IN_VARIANTS) {
+    for (const variant of builtInVariants) {
       it(`${variant.id} keeps every mood-to-mood transition valid`, () => {
         const variantGeometry = new RagdollGeometry(variant);
 

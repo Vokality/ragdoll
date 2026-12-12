@@ -61,7 +61,16 @@ try {
   let turn;
   await act(async () => {
     turn = service.sendMessage("Search");
-    handlers.onConversationChanged([user]);
+  });
+  check(
+    !document.querySelector(".typing-dots"),
+    "Typing appeared before the outgoing message",
+  );
+  await act(async () => handlers.onConversationChanged([user]));
+  const waiting = document.querySelector(".bubble-assistant");
+  check(waiting?.querySelector(".typing-dots"), "Missing typing indicator");
+  const lineHeight = waiting.offsetHeight;
+  await act(async () => {
     handlers.onText(ack.content, ack.id);
     handlers.onConversationChanged([user, ack]);
   });
@@ -83,6 +92,16 @@ try {
     handlers.onText(answer.content, answer.id);
   });
   const streamingBubble = document.querySelectorAll(".bubble-assistant")[1];
+  check(
+    streamingBubble.offsetHeight >= lineHeight &&
+      getComputedStyle(streamingBubble).opacity === "1",
+    "Incoming text blanked or collapsed the reply",
+  );
+  check(
+    streamingBubble.querySelector(".typing-dots") ||
+      streamingBubble.textContent,
+    "Reply lost its typing indicator before text appeared",
+  );
   await act(async () => {
     handlers.onConversationChanged([user, ack, answer]);
     handlers.onStreamEnd();

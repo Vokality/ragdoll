@@ -1,11 +1,11 @@
-import { z } from "zod";
 import {
   memoryTierSchema,
   profileEditSchema,
   WORKING_MEMORY_LIMIT,
   type MemoryFact,
   type UserProfile,
-} from "../electron-api.js";
+} from "../../shared/profile.js";
+import { z } from "zod";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 
 export const memoryMutationSchema = z.discriminatedUnion("action", [

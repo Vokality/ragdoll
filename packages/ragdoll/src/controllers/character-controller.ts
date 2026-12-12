@@ -223,6 +223,10 @@ export class CharacterController {
     return this.expressionController.getHeadOffset();
   }
 
+  public getActionHeadOffset(): Readonly<HeadOffset> {
+    return this.actionController.getHeadOffset();
+  }
+
   public getGeometry(): RagdollGeometry {
     return this.geometry;
   }
@@ -245,7 +249,10 @@ export class CharacterController {
 
   private resolveTheme(theme: RagdollTheme): RagdollTheme {
     const overrides = this.variant.colorOverrides;
-    if (!overrides) {
+    if (
+      !overrides ||
+      (overrides.themeId !== undefined && overrides.themeId !== theme.id)
+    ) {
       return theme;
     }
     const { colors } = theme;

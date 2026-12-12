@@ -1,5 +1,9 @@
 import type { FacialAction } from "../types";
-import type { ExpressionConfig } from "../models/ragdoll-geometry";
+import {
+  NO_HEAD_OFFSET,
+  type ExpressionConfig,
+  type HeadOffset,
+} from "../models/ragdoll-geometry";
 import type { IHeadPoseController } from "./interfaces";
 import { MAX_YAW } from "./head-pose-controller";
 import { easeInOutCubic, easeOutCubic, smoothStep } from "../animation/easing";
@@ -19,11 +23,12 @@ interface ReleasingActionState extends ActionState {
 }
 
 /**
- * Unified action controller handling wink, talk, shake, and future actions
+ * Unified action controller handling facial expressions and head gestures
  */
 export class ActionController {
   private actionState: ActionState | null = null;
   private releasingActions: ReleasingActionState[] = [];
+  private readonly headOffset: HeadOffset = { ...NO_HEAD_OFFSET };
   private readonly headPoseController: IHeadPoseController;
 
   constructor(headPoseController: IHeadPoseController) {
@@ -78,11 +83,17 @@ export class ActionController {
       }))
       .filter((state) => state.releaseElapsed < state.releaseDuration);
 
-    if (!this.actionState) {
-      return;
+    if (this.headOffset.pitch && this.actionState?.name !== "nod") {
+      this.headOffset.pitch *= Math.exp(-deltaTime * 22);
+      if (this.headOffset.pitch < 0.0001) this.headOffset.pitch = 0;
     }
-
+    if (!this.actionState) return;
     this.actionState.elapsed += deltaTime;
+    if (this.actionState.name === "nod") {
+      const progress = this.getActionProgress();
+      this.headOffset.pitch =
+        progress === 1 ? 0 : 0.32 * Math.sin(Math.PI * progress) ** 2;
+    }
 
     // Handle shake animation (affects head pose)
     if (this.actionState.name === "shake") {
@@ -94,20 +105,26 @@ export class ActionController {
         // Oscillate with a zero-amplitude envelope at both ends so the head
         // never snaps into or out of a shake.
         const progress = this.actionState.elapsed / this.actionState.duration;
-        const frequency = 3; // Number of shakes per duration
-        const amplitude = 0.4; // How far to shake (40% of max yaw)
+        const frequency = 1.5; // Three sweeps, slow enough for the spring to follow.
+        const amplitude = 0.55;
         const envelope = Math.sin(Math.PI * progress);
         const yaw =
           Math.sin(progress * frequency * Math.PI * 2) *
           amplitude *
           MAX_YAW *
           envelope;
-        this.headPoseController.setTargetPose({ yaw }, 0.15);
+        this.headPoseController.setTargetPose({ yaw }, 0.08);
       }
     } else if (this.actionState.elapsed >= this.actionState.duration) {
       // Other actions complete naturally
       this.actionState = null;
     }
+  }
+
+  // Keep nodding additive so finishing or interrupting one preserves the
+  // commanded pose. Ease the offset back to zero on interruption.
+  public getHeadOffset(): Readonly<HeadOffset> {
+    return this.headOffset;
   }
 
   /**

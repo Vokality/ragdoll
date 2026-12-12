@@ -1,7 +1,15 @@
+import {
+  useSlotState,
+  type ExtensionUISlot,
+} from "@vokality/ragdoll-extensions/ui";
+import { Button } from "./ui/button";
 import { Icon } from "./ui/icons";
 import { IconButton } from "./ui/button";
 import { Textarea } from "./ui/input";
 import {
+  useLayoutEffect,
+  useImperativeHandle,
+  type Ref,
   useState,
   useRef,
   useEffect,
@@ -11,8 +19,35 @@ import {
 } from "react";
 import { composerFocusShortcutLabel } from "../platform";
 
+export interface DraftEditor {
+  focus(): void;
+  prepare(prompt: string): void;
+}
+function CardDraft({
+  slot,
+  prepare,
+}: {
+  slot: ExtensionUISlot;
+  prepare: DraftEditor["prepare"];
+}) {
+  const { panel } = useSlotState(slot);
+  if (!panel.draft) return null;
+  const { label, prompt } = panel.draft;
+  return (
+    <Button
+      className="card-draft"
+      variant="plain"
+      title="Prepare a message to edit"
+      onClick={() => prepare(prompt)}
+    >
+      {label}
+    </Button>
+  );
+}
 interface ChatInputProps {
-  /** Sends the message; resolves false when the send failed. */
+  ref?: Ref<DraftEditor>;
+  activeSlot?: ExtensionUISlot | null;
+  /** True once the host has saved the question, even if the reply fails. */
   onSend: (message: string) => Promise<boolean>;
   /** Interrupts the in-flight response. */
   onStop: () => void;
@@ -21,6 +56,8 @@ interface ChatInputProps {
 }
 
 export function ChatInput({
+  ref,
+  activeSlot,
   onSend,
   onStop,
   isBusy,
@@ -28,6 +65,17 @@ export function ChatInput({
 }: ChatInputProps) {
   const [message, setMessage] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  function prepare(prompt: string) {
+    setMessage((current) => current || prompt);
+    const input = textareaRef.current;
+    input?.focus();
+    if (input) input.setSelectionRange(input.value.length, input.value.length);
+  }
+  useImperativeHandle(ref, () => ({
+    prepare,
+    focus: () => textareaRef.current?.focus(),
+  }));
 
   // Auto-focus on mount
   useEffect(() => {
@@ -47,7 +95,7 @@ export function ChatInput({
   }, []);
 
   // Auto-resize textarea
-  useEffect(() => {
+  useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (textarea) {
       textarea.style.height = "auto";
@@ -94,7 +142,11 @@ export function ChatInput({
           placeholder={placeholder}
           rows={1}
           aria-label="Message"
+          aria-keyshortcuts="Meta+K Control+K"
         />
+        {!message && !isBusy && activeSlot && (
+          <CardDraft slot={activeSlot} prepare={prepare} />
+        )}
         {isBusy ? (
           <IconButton
             variant="plain"
@@ -116,14 +168,22 @@ export function ChatInput({
             className="send-btn"
             disabled={!message.trim()}
             aria-label="Send message"
+            title="Send message (Enter)"
           >
             <Icon name="send" size={20} />
           </IconButton>
         )}
       </div>
       <p className="input-hint">
-        Enter to send · Shift+Enter for new line ·{" "}
-        {composerFocusShortcutLabel()} to focus
+        <span>
+          <kbd>Enter</kbd> to send
+        </span>
+        <span>
+          <kbd>Shift+Enter</kbd> for new line
+        </span>
+        <span>
+          <kbd>{composerFocusShortcutLabel()}</kbd> to focus
+        </span>
       </p>
     </form>
   );
@@ -137,7 +197,7 @@ const styles: Record<string, CSSProperties> = {
     flexShrink: 0,
     display: "flex",
     flexDirection: "column",
-    gap: "6px",
+    gap: "10px",
     padding: "10px 20px 10px",
     position: "relative",
     zIndex: 1,

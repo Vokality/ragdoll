@@ -1,10 +1,11 @@
+import { ConnectionAuthorizationRequired } from "./connection-oauth-provider.js";
+import { connectionSaveSchema } from "../../shared/connections.js";
 import { describe, expect, it } from "bun:test";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { ConnectionService } from "./connection-service.js";
 import type { McpConnectionFactory } from "./mcp-connection-client.js";
 import { ConnectionToolService } from "./connection-tool-service.js";
-import { connectionSaveSchema } from "../electron-api.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 function setup(
@@ -185,6 +186,34 @@ describe("connections", () => {
     expect(service.tools(saved.id)).toHaveLength(1);
     await service.destroy();
   });
+  it("ignores a late authorization error from a replaced client", async () => {
+    const firstCall = Promise.withResolvers<never>();
+    let opened = 0;
+    const closed: number[] = [];
+    const { service } = setup({
+      connect: async () => {
+        const id = ++opened;
+        return {
+          tools: [{ name: "read", inputSchema: { type: "object" } }],
+          call: async () => firstCall.promise,
+          close: async () => {
+            closed.push(id);
+          },
+        };
+      },
+    });
+    const saved = await service.save(config);
+    await service.setEnabled(saved.id, true);
+    const old = service.call(saved.id, "read", {});
+    await service.setEnabled(saved.id, false);
+    await service.setEnabled(saved.id, true);
+    firstCall.reject(new ConnectionAuthorizationRequired());
+    await expect(old).rejects.toThrow("outcome is unknown");
+    expect(service.list()[0]?.status).toBe("connected");
+    expect(service.tools(saved.id)).toHaveLength(1);
+    expect(closed).toEqual([1]);
+    await service.destroy();
+  });
   it("keeps the connection when the server itself rejects one call", async () => {
     let closed = 0;
     const { service } = setup({
@@ -267,4 +296,57 @@ it("credential encryption failure does not create a partial saved connection", a
   );
   expect(service.list()).toEqual([]);
   expect(storage.snapshot().connections).toEqual([]);
+});
+
+it("starts local servers offline and resumes only enabled remote connections once", async () => {
+  const { storage, credentials, factory } = setup();
+  const local = crypto.randomUUID(),
+    remote = crypto.randomUUID();
+  await storage.update((draft) => {
+    for (const [id, serverUrl] of [
+      [local, "http://localhost:3000/mcp"],
+      [remote, config.serverUrl],
+    ] as const) {
+      draft.connections.push({
+        id,
+        name: id,
+        enabled: true,
+        serverUrl,
+        authentication: { type: "none" },
+      });
+    }
+  });
+  let online = false;
+  const started: string[] = [];
+  const localStarted = Promise.withResolvers<void>();
+  const remoteStarted = Promise.withResolvers<void>();
+  const service = new ConnectionService(
+    storage,
+    credentials,
+    {
+      connect: async (info, interactive, signal) => {
+        started.push(info.id);
+        if (info.id === local) localStarted.resolve();
+        if (info.id === remote) remoteStarted.resolve();
+        return factory.connect(info, interactive, signal);
+      },
+    },
+    () => {},
+    () => online,
+  );
+  try {
+    await service.initialize();
+    await localStarted.promise;
+    expect(started).toEqual([local]);
+    expect(service.list().find((s) => s.id === remote)?.status).toBe(
+      "disconnected",
+    );
+    online = true;
+    service.resumeDeferredConnections();
+    service.resumeDeferredConnections();
+    await remoteStarted.promise;
+    expect(started).toEqual([local, remote]);
+  } finally {
+    await service.destroy();
+  }
 });

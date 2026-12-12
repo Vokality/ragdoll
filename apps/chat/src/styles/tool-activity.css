@@ -1,0 +1,108 @@
+.tool-activity {
+  position: absolute;
+  z-index: 3;
+  top: 4%;
+  right: 1%;
+  width: min(28%, 120px);
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  color: var(--accent-strong);
+  pointer-events: none;
+}
+.activity-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  aspect-ratio: 1;
+  background: white;
+  border-radius: 50%;
+  box-shadow: var(--shadow);
+  animation: activity-float 1.8s ease-in-out infinite;
+}
+.activity-icon svg {
+  width: 81%;
+  height: 81%;
+}
+.activity-orbit {
+  position: absolute;
+  inset: 0;
+  animation: activity-orbit 3s linear infinite;
+}
+.activity-orbit::before,
+.activity-orbit::after {
+  content: "";
+  position: absolute;
+  top: 3%;
+  left: 3%;
+  width: 26%;
+  aspect-ratio: 1;
+  background: #ffbf2f;
+  clip-path: polygon(
+    50% 0,
+    67% 33%,
+    100% 50%,
+    67% 67%,
+    50% 100%,
+    33% 67%,
+    0 50%,
+    33% 33%
+  );
+}
+.activity-orbit::after {
+  top: 78%;
+  left: 78%;
+  width: 19%;
+  background: #ff809a;
+}
+.globe-land {
+  animation: globe-turn 3.6s linear infinite;
+}
+.activity-label {
+  padding: 4px 9px;
+  max-width: 100%;
+  border-radius: 14px;
+  font: 520 13px/1.2 var(--font-display);
+  background: #fffffff2;
+  box-shadow: var(--shadow);
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.character-stage[data-panel-open="true"] .tool-activity {
+  top: 29px;
+  right: auto;
+  left: 42px;
+  width: 25px;
+}
+.character-stage[data-panel-open="true"] .activity-icon {
+  width: 100%;
+  background: var(--accent-dim);
+}
+.character-stage[data-panel-open="true"] .activity-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+@keyframes activity-float {
+  50% {
+    transform: translateY(-3px) rotate(6deg);
+  }
+}
+@keyframes activity-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes globe-turn {
+  to {
+    transform: translateX(-40px);
+  }
+}

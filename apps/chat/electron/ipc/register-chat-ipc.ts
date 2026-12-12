@@ -1,31 +1,30 @@
-import { z } from "zod";
+import { IPC_CHANNELS } from "../../shared/ipc.js";
+import { chatRequestSchema } from "../../shared/conversation.js";
+import type { ToolActivityService } from "../services/tool-activity-service.js";
 import type { ChatApplicationService } from "../services/chat-application-service.js";
-import { IPC_CHANNELS } from "../electron-api.js";
 import type { IpcRegistrar } from "./registrar.js";
 import { sendRendererEvent } from "../services/send-renderer-event.js";
-
-const userMessageSchema = z.string().trim().min(1).max(10_000);
 
 export function registerChatIpc(
   ipc: IpcRegistrar,
   chat: ChatApplicationService,
+  activity: ToolActivityService,
 ): void {
-  ipc.handle(IPC_CHANNELS.chat.getConversation, () => chat.getConversation());
-  ipc.handle(IPC_CHANNELS.chat.clearConversation, () =>
-    chat.clearConversation(),
-  );
-  ipc.handle(IPC_CHANNELS.chat.sendMessage, (event, message: unknown) =>
-    chat.sendMessage(userMessageSchema.parse(message), {
+  ipc.handle(IPC_CHANNELS.getToolActivity, () => activity.snapshot());
+  ipc.handle(IPC_CHANNELS.getConversation, () => chat.getConversation());
+  ipc.handle(IPC_CHANNELS.clearConversation, () => chat.clearConversation());
+  ipc.handle(IPC_CHANNELS.sendMessage, (event, message: unknown) =>
+    chat.sendMessage(chatRequestSchema.parse(message), {
       streamingText: (text, messageId) =>
         sendRendererEvent(
           event.sender,
-          IPC_CHANNELS.chat.streamingText,
+          IPC_CHANNELS.onStreamingText,
           text,
           messageId,
         ),
       streamEnded: () =>
-        sendRendererEvent(event.sender, IPC_CHANNELS.chat.streamEnd),
+        sendRendererEvent(event.sender, IPC_CHANNELS.onStreamEnd),
     }),
   );
-  ipc.handle(IPC_CHANNELS.chat.cancelMessage, () => chat.cancelActiveTurn());
+  ipc.handle(IPC_CHANNELS.cancelMessage, () => chat.cancelActiveTurn());
 }

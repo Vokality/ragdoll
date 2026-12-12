@@ -43,9 +43,13 @@
     "requiredCapabilities": [
       "storage",
       "logger",
-      "conversationEvents"
+      "conversationEvents",
+      "timers"
     ],
-    "optionalCapabilities": [],
+    "optionalCapabilities": [
+      "lifecycle",
+      "dailyActivity"
+    ],
     "entry": "./dist/index.js",
     "canDisable": true
   }

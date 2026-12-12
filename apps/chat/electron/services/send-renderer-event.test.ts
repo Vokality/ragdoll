@@ -1,3 +1,4 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { expect, it } from "bun:test";
 import { sendRendererEvent } from "./send-renderer-event.js";
@@ -26,18 +27,23 @@ it("finishes and persists a streamed response after its renderer closes", async 
       },
       runEventTurn: async () => ({ disposition: "silent" }),
     }),
-    (history) => sendRendererEvent(contents, "history", history),
+    (history) =>
+      sendRendererEvent(contents, IPC_CHANNELS.onConversationChanged, history),
     () => {},
   );
   expect(
     await chat.sendMessage("Hi", {
-      streamingText: (text) => sendRendererEvent(contents, "text", text),
-      streamEnded: () => sendRendererEvent(contents, "end"),
+      streamingText: (text, id) =>
+        sendRendererEvent(contents, IPC_CHANNELS.onStreamingText, text, id),
+      streamEnded: () => sendRendererEvent(contents, IPC_CHANNELS.onStreamEnd),
     }),
   ).toEqual({ success: true });
   expect(delivered).toEqual([
-    ["history", [{ id: expect.any(String), role: "user", content: "Hi" }]],
-    ["text", "Hello"],
+    [
+      IPC_CHANNELS.onConversationChanged,
+      [{ id: expect.any(String), role: "user", content: "Hi" }],
+    ],
+    [IPC_CHANNELS.onStreamingText, "Hello", expect.any(String)],
   ]);
   expect(await chat.getConversation()).toEqual([
     { id: expect.any(String), role: "user", content: "Hi" },
@@ -52,7 +58,7 @@ it("preserves delivery errors unrelated to renderer destruction", () => {
       throw new Error("Cannot serialize event");
     },
   };
-  expect(() => sendRendererEvent(contents, "event")).toThrow(
+  expect(() => sendRendererEvent(contents, IPC_CHANNELS.onStreamEnd)).toThrow(
     "Cannot serialize event",
   );
 });

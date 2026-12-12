@@ -3,17 +3,16 @@
   gap: 12px;
 }
 .profile-section h3 {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-weight: 550;
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--text-primary);
   margin: 0;
 }
 .profile-section p,
 .profile-section li {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -28,7 +27,7 @@
 .profile-section .profile-check-ins {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
   flex: 1;
   min-width: 0;
 }
@@ -37,10 +36,10 @@
 .profile-section textarea {
   width: 100%;
   padding: 8px;
-  background: var(--bg-primary);
+  background: var(--field-bg);
   color: var(--text-primary);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font: inherit;
 }
 .profile-note {
@@ -73,9 +72,9 @@
 }
 .profile-section button {
   width: auto;
-  min-height: 30px;
+  min-height: 34px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .profile-section > button {
   justify-self: start;
@@ -94,7 +93,7 @@
 
 .profile-section summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-primary);
 }
 .profile-section details {
@@ -107,7 +106,40 @@
 }
 .profile-long-term h4 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 800;
   color: var(--text-primary);
+}
+.profile-section > details,
+.profile-long-term,
+.profile-note {
+  background: var(--field-bg);
+  padding: 12px;
+  border-radius: var(--radius-md);
+}
+.profile-section > details[open] summary {
+  margin-bottom: 6px;
+}
+.profile-section summary {
+  font-weight: 750;
+  color: var(--accent-hover);
+}
+.profile-section summary:hover {
+  text-decoration: underline;
+}
+.profile-section ul:not(:empty) {
+  margin-block: 8px;
+}
+.profile-section .profile-note-fields :is(select, textarea) {
+  background: white;
+}
+.profile-section .profile-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-secondary);
+  padding: 8px 0;
+}
+.profile-section > button {
+  color: var(--accent-hover);
+  background: var(--accent-dim);
 }

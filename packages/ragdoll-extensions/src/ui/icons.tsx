@@ -1,3 +1,7 @@
+import { NewspaperIcon as BriefingGlyph } from "@phosphor-icons/react/dist/csr/Newspaper";
+import { TargetIcon as HabitGlyph } from "@phosphor-icons/react/dist/csr/Target";
+import { PlantIcon as SproutGlyph } from "@phosphor-icons/react/dist/csr/Plant";
+import { SunHorizonIcon as ForecastGlyph } from "@phosphor-icons/react/dist/csr/SunHorizon";
 import type { Icon } from "@phosphor-icons/react";
 import { ListChecksIcon as ListChecksGlyph } from "@phosphor-icons/react/dist/csr/ListChecks";
 import { TimerIcon as TimerGlyph } from "@phosphor-icons/react/dist/csr/Timer";
@@ -75,4 +79,16 @@ export function ListIcon(props: IconProps) {
 }
 export function GameIcon(props: IconProps) {
   return <SlotGlyph {...props} glyph={GameControllerGlyph} />;
+}
+export function ForecastIcon(props: IconProps) {
+  return <SlotGlyph {...props} glyph={ForecastGlyph} />;
+}
+export function SproutIcon(props: IconProps) {
+  return <SlotGlyph {...props} glyph={SproutGlyph} />;
+}
+export function HabitIcon(props: IconProps) {
+  return <SlotGlyph {...props} glyph={HabitGlyph} />;
+}
+export function BriefingIcon(props: IconProps) {
+  return <SlotGlyph {...props} glyph={BriefingGlyph} />;
 }

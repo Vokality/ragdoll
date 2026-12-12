@@ -1,9 +1,7 @@
+import type { SlotActionRequest } from "@vokality/ragdoll-extensions/slots";
+import type { SlotChangeEvent } from "../../shared/extensions";
 import { describe, expect, it } from "bun:test";
 import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
-import type {
-  SlotActionRequest,
-  SlotChangeEvent,
-} from "../../electron/electron-api";
 import {
   ExtensionSlotService,
   type ExtensionSlotGateway,
@@ -48,6 +46,7 @@ function createGateway(state: SerializedSlotState | null) {
     getExtensionSlots: async () => [
       {
         extensionId: "tasks",
+        instanceId: "tasks-1",
         slotId: "tasks.main",
         label: "Tasks",
         icon: "checklist",
@@ -237,6 +236,7 @@ it("keeps slot updates that arrive before initial state resolves", async () => {
     testGateway.getListener()?.({
       slotId: "tasks.main",
       extensionId: "tasks",
+      instanceId: "tasks-1",
       state: { ...initialState, badge: 3 },
     }),
   ).not.toThrow();
@@ -247,28 +247,78 @@ it("keeps slot updates that arrive before initial state resolves", async () => {
   service.stop();
 });
 
-it("does not roll back live state when a reload returns an older snapshot", async () => {
-  const testGateway = createGateway(initialState);
-  const service = new ExtensionSlotService(testGateway.gateway, (error) => {
+it("retains a live store while another extension fails, recovers and unloads", async () => {
+  const client = createGateway(initialState);
+  const errors: unknown[] = [];
+  const service = new ExtensionSlotService(client.gateway, (error) =>
+    errors.push(error),
+  );
+  const [tasks] = await client.gateway.getExtensionSlots();
+  const other = {
+    ...tasks,
+    slotId: "other",
+    instanceId: "other-1",
+    extensionId: "other",
+  };
+  client.gateway.getExtensionSlots = async () => [tasks, other];
+  let reads = 0;
+  client.gateway.getSlotState = async ({ slotId }) => {
+    if (slotId === "other") throw new Error("Card unavailable");
+    reads++;
+    return initialState;
+  };
+  await service.start();
+  expect(errors).toHaveLength(1);
+  const [healthy] = service.getSnapshot();
+  expect(service.getSnapshot().map((slot) => slot.id)).toEqual(["tasks.main"]);
+  client.getListener()?.({ ...other, state: initialState });
+  expect(service.getSnapshot()).toHaveLength(2);
+  client.getListener()?.({ ...other, state: null });
+  expect(service.getSnapshot()).toHaveLength(1);
+  client.gateway.getExtensionSlots = async () => [tasks];
+  const published = Promise.withResolvers<void>();
+  service.subscribe(() => published.resolve());
+  client.changeSlots();
+  client.getListener()?.({ ...tasks, state: { ...initialState, badge: 4 } });
+  await published.promise;
+  expect(service.getSnapshot()[0]).toBe(healthy);
+  expect(healthy.state.getState().badge).toBe(4);
+  expect(reads).toBe(1);
+  service.stop();
+});
+
+it("ignores stale slot events after a replacement and binds clicks to the new instance", async () => {
+  const client = createGateway(initialState);
+  const service = new ExtensionSlotService(client.gateway, (error) => {
     throw error;
   });
+  const [original] = await client.gateway.getExtensionSlots();
   await service.start();
-  const state = Promise.withResolvers<SerializedSlotState | null>();
-  testGateway.gateway.getSlotState = () => state.promise;
+  const first = service.getSnapshot()[0].state;
+  const next = { ...original, instanceId: "tasks-2" };
+  client.gateway.getExtensionSlots = async () => [next];
   const published = Promise.withResolvers<void>();
-  const unsubscribe = service.subscribe(() => published.resolve());
-  testGateway.changeSlots();
-  await Promise.resolve();
-  testGateway.getListener()?.({
-    slotId: "tasks.main",
-    extensionId: "tasks",
-    state: { ...initialState, badge: 4 },
-  });
-  expect(service.getSnapshot()[0].state.getState().badge).toBe(4);
-  state.resolve(initialState);
+  service.subscribe(() => published.resolve());
+  client.changeSlots();
   await published.promise;
-  expect(service.getSnapshot()[0].state.getState().badge).toBe(4);
-  unsubscribe();
+  client.getListener()?.({
+    ...original,
+    state: { ...initialState, badge: 99 },
+  });
+  const current = service.getSnapshot()[0].state;
+  expect(current).not.toBe(first);
+  expect(current.getState().badge).toBeNull();
+  const targets: string[] = [];
+  client.gateway.executeSlotAction = async ({ instanceId }) => {
+    targets.push(instanceId);
+    return { success: true };
+  };
+  for (const store of [first, current]) {
+    const { panel } = store.getState();
+    if (panel.type !== "list") throw new Error("Expected list");
+    await panel.items?.[0].onClick?.();
+  }
+  expect(targets).toEqual(["tasks-1", "tasks-2"]);
   service.stop();
 });
 

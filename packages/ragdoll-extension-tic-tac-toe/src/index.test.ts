@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type {
   ConversationEventInput,
+  ExtensionRuntimeContribution,
   ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@vokality/ragdoll-extensions/loader";
 import packageJson from "../package.json" with { type: "json" };
 import { GameManager } from "./game-manager.js";
+import { createExtension } from "./index.js";
 
 const createGameManager = () =>
   new GameManager({
@@ -17,7 +19,6 @@ const createGameManager = () =>
   });
 const startGame = (manager: GameManager) =>
   manager.start({ userMark: "X", firstPlayer: "user" });
-import { createExtension } from "./index.js";
 
 describe("GameManager", () => {
   it("tracks turns, legalMoves, and wins", () => {
@@ -214,7 +215,7 @@ describe("Tic-tac-toe slot board reset", () => {
     };
     const placeAgentMark = async (row: number, col: number): Promise<void> => {
       const result = await place.handler(
-        { row, col },
+        { ...(await turn(runtime)), row, col },
         { extensionId: "tic-tac-toe" },
       );
       if (!result.success) throw new Error(result.error ?? "agent move failed");
@@ -229,6 +230,10 @@ describe("Tic-tac-toe slot board reset", () => {
 
     const winPanel = slot.state.getState().panel;
     if (winPanel.type !== "grid") throw new Error("expected grid");
+    expect(winPanel.retainGridOnResult).toBe(true);
+    expect(
+      winPanel.cells.filter((c) => c.status === "success").map((c) => c.label),
+    ).toEqual(["X", "X", "X"]);
     expect(winPanel.result).toEqual({
       title: "You win!",
       message: "You completed three in a row.",
@@ -353,6 +358,10 @@ describe("Tic-tac-toe conversation events", () => {
 
     const agentTurnPanel = slot.state.getState().panel;
     if (agentTurnPanel.type !== "grid") throw new Error("expected grid");
+    expect(agentTurnPanel.change).toEqual({
+      revision: 1,
+      ids: [emptyCell?.id],
+    });
     expect(agentTurnPanel.cells.every((cell) => cell.disabled)).toBe(true);
     expect(
       agentTurnPanel.cells.every((cell) => cell.onClick === undefined),
@@ -368,7 +377,7 @@ describe("Tic-tac-toe conversation events", () => {
     );
     if (!place) throw new Error("tic_tac_toe_place was not registered");
     const afterAgent = await place.handler(
-      { row: 1, col: 1 },
+      { ...(await turn(runtime)), row: 1, col: 1 },
       { extensionId: "tic-tac-toe" },
     );
     expect(afterAgent.success).toBe(true);
@@ -410,7 +419,7 @@ describe("Tic-tac-toe conversation events", () => {
     await userPanel.cells[0]?.onClick?.();
 
     const failure = await place.handler(
-      { row: 0, col: 0 },
+      { ...(await turn(runtime)), row: 0, col: 0 },
       { extensionId: "tic-tac-toe" },
     );
 
@@ -520,11 +529,17 @@ describe("Tic-tac-toe conversation events", () => {
     const panel0 = slot.state.getState().panel;
     if (panel0.type !== "grid") throw new Error("expected grid");
     await panel0.cells.find((cell) => cell.id.endsWith(":0-0"))?.onClick?.();
-    await place.handler({ row: 1, col: 0 }, { extensionId: "tic-tac-toe" });
+    await place.handler(
+      { ...(await turn(runtime)), row: 1, col: 0 },
+      { extensionId: "tic-tac-toe" },
+    );
     const panel1 = slot.state.getState().panel;
     if (panel1.type !== "grid") throw new Error("expected grid");
     await panel1.cells.find((cell) => cell.id.endsWith(":0-1"))?.onClick?.();
-    await place.handler({ row: 1, col: 1 }, { extensionId: "tic-tac-toe" });
+    await place.handler(
+      { ...(await turn(runtime)), row: 1, col: 1 },
+      { extensionId: "tic-tac-toe" },
+    );
     const panel2 = slot.state.getState().panel;
     if (panel2.type !== "grid") throw new Error("expected grid");
     await panel2.cells.find((cell) => cell.id.endsWith(":0-2"))?.onClick?.();
@@ -584,18 +599,24 @@ describe("Tic-tac-toe conversation events", () => {
     );
     // Agent O wins on diagonal after user fills poorly — drive to agent win:
     // Agent O at 0,0; user X at 0,1; agent O at 1,1; user X at 0,2; agent O at 2,2 wins
-    await place.handler({ row: 0, col: 0 }, { extensionId: "tic-tac-toe" });
+    await place.handler(
+      { ...(await turn(runtime)), row: 0, col: 0 },
+      { extensionId: "tic-tac-toe" },
+    );
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("missing slot");
     let panel = slot.state.getState().panel;
     if (panel.type !== "grid") throw new Error("expected grid");
     await panel.cells.find((cell) => cell.id.endsWith(":0-1"))?.onClick?.();
-    await place.handler({ row: 1, col: 1 }, { extensionId: "tic-tac-toe" });
+    await place.handler(
+      { ...(await turn(runtime)), row: 1, col: 1 },
+      { extensionId: "tic-tac-toe" },
+    );
     panel = slot.state.getState().panel;
     if (panel.type !== "grid") throw new Error("expected grid");
     await panel.cells.find((cell) => cell.id.endsWith(":0-2"))?.onClick?.();
     const win = await place.handler(
-      { row: 2, col: 2 },
+      { ...(await turn(runtime)), row: 2, col: 2 },
       { extensionId: "tic-tac-toe" },
     );
     expect(win.success).toBe(true);
@@ -670,4 +691,52 @@ describe("Tic-tac-toe conversation events", () => {
 
     await runtime.dispose?.();
   });
+});
+
+async function turn(runtime: ExtensionRuntimeContribution) {
+  const read = runtime.tools?.find(
+    (t) => t.definition.function.name === "tic_tac_toe_get_board",
+  );
+  const board = (await read?.handler({}, { extensionId: "tic-tac-toe" }))?.data;
+  if (
+    !board ||
+    typeof board !== "object" ||
+    !("gameId" in board) ||
+    !("moveIndex" in board)
+  )
+    throw new Error("No board");
+  return { gameId: board.gameId, moveIndex: board.moveIndex };
+}
+
+it("rejects replies for a replaced game and an earlier move on the same board", async () => {
+  const runtime = await createExtension().activate(
+    {
+      capabilities: new Set(["logger", "conversationEvents"]),
+      logger: console,
+      conversationEvents: { publish: async () => ({ eventId: "a" }) },
+    },
+    { instanceId: "late", createdAt: 1 },
+  );
+  const start = runtime.tools?.find(
+    (t) => t.definition.function.name === "tic_tac_toe_start",
+  );
+  const place = runtime.tools?.find(
+    (t) => t.definition.function.name === "tic_tac_toe_place",
+  );
+  if (!place || !start) throw new Error("Missing tools");
+  const ctx = { extensionId: "tic-tac-toe" };
+  await start.handler({ firstPlayer: "agent" }, ctx);
+  const old = await turn(runtime);
+  await start.handler({ firstPlayer: "agent" }, ctx);
+  const current = await turn(runtime);
+  for (const stale of [old, { ...current, moveIndex: 2 }]) {
+    expect(
+      await place.handler({ ...stale, row: 1, col: 1 }, ctx),
+    ).toMatchObject({ success: false, retryable: false });
+    expect(await turn(runtime)).toEqual(current);
+  }
+  expect(
+    (await place.handler({ ...current, row: 1, col: 1 }, ctx)).success,
+  ).toBe(true);
+  await runtime.dispose?.();
 });

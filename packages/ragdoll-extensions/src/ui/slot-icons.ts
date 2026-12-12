@@ -20,6 +20,10 @@ import {
   NotebookIcon,
   CardsIcon,
   ListIcon,
+  ForecastIcon,
+  SproutIcon,
+  HabitIcon,
+  BriefingIcon,
   GameIcon,
 } from "./icons.js";
 
@@ -38,6 +42,10 @@ export const presetIcons: Record<PresetIconName, ComponentType<IconProps>> = {
   notebook: NotebookIcon,
   cards: CardsIcon,
   list: ListIcon,
+  forecast: ForecastIcon,
+  sprout: SproutIcon,
+  habit: HabitIcon,
+  briefing: BriefingIcon,
   game: GameIcon,
 };
 

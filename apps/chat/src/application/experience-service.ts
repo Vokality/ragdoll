@@ -1,12 +1,19 @@
+import type { HostPresentation } from "../../shared/host-presentation";
+import type { ToolActivity } from "../../shared/extensions";
+import type { ElectronAPI } from "../../shared/ipc";
 import type {
-  ElectronAPI,
   ExperienceSnapshot,
   ProfileEdit,
   CharacterReaction,
-} from "../../electron/electron-api";
+} from "../../shared/profile";
 
 type Gateway = Pick<
   ElectronAPI,
+  | "getHostPresentation"
+  | "onHostPresentationChanged"
+  | "refreshConnectivity"
+  | "getToolActivity"
+  | "onToolActivityChanged"
   | "getExperience"
   | "beginExperience"
   | "saveProfile"
@@ -47,6 +54,52 @@ export class ExperienceService {
       unsubscribe();
     };
   }
+  readonly watchPresentation = (
+    listener: (value: HostPresentation) => void,
+    reportError: (error: unknown) => void,
+  ) => {
+    let initial = true;
+    const stop = this.api.onHostPresentationChanged((value) => {
+      initial = false;
+      listener(value);
+    });
+    void this.api.getHostPresentation().then((value) => {
+      if (initial) listener(value);
+    }, reportError);
+    const refresh = () =>
+      void this.api.refreshConnectivity().catch(reportError);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    return () => {
+      initial = false;
+      stop();
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  };
+  readonly watchActivity = (
+    listener: (next: ToolActivity | null) => void,
+    reportError: (error: unknown) => void,
+  ) => {
+    let awaitingSnapshot = true;
+    const stop = this.api.onToolActivityChanged((next) => {
+      awaitingSnapshot = false;
+      listener(next);
+    });
+    void this.api.getToolActivity().then(
+      (initial) => {
+        if (awaitingSnapshot) listener(initial);
+      },
+      (error) => {
+        if (awaitingSnapshot) reportError(error);
+      },
+    );
+    return () => {
+      awaitingSnapshot = false;
+      stop();
+    };
+  };
+
   reactions(callback: (reaction: CharacterReaction) => void) {
     return this.api.onCharacterReaction(callback);
   }

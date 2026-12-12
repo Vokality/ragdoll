@@ -1,11 +1,11 @@
+import type { ProviderKey } from "../../shared/model-provider.js";
 import { expect, it } from "bun:test";
 import {
   ProviderAgentFactory,
   type ProviderAgentContext,
 } from "./provider-agent-factory.js";
-import type { ProviderKey } from "../domain/model-provider.js";
 import type { AgentRunner } from "./agent-service.js";
-import { createModelProviders } from "./model-provider.js";
+import { createModelProviders } from "./provider-catalog.js";
 
 it("binds inference and search to one provider per turn, then honors the next selection", async () => {
   let selected: ProviderKey = { provider: "openai", key: "openai-key" };
@@ -53,12 +53,16 @@ it("binds inference and search to one provider per turn, then honors the next se
   });
   const second = await factory.create();
   expect(second.key).toBe("grok-key");
+  expect(contexts.map(({ config }) => config.model)).toEqual([
+    "gpt-6.3-astra",
+    "grok-4.6",
+  ]);
   expect(contexts[1]?.sessions === providers.get("grok")?.sessions).toBe(true);
   expect(contexts[0]?.sessions === providers.get("openai")?.sessions).toBe(
     true,
   );
   expect(searchBindings).toEqual([
-    "openai:openai-key:gpt-5.6-sol",
-    "grok:grok-key:grok-4.6",
+    `openai:openai-key:${contexts[0]?.config.model}`,
+    `grok:grok-key:${contexts[1]?.config.model}`,
   ]);
 });

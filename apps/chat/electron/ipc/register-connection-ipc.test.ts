@@ -1,3 +1,4 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { expect, it } from "bun:test";
 import type { IpcMain } from "electron";
 import { IpcRegistrar } from "./registrar.js";
@@ -5,7 +6,6 @@ import { registerConnectionIpc } from "./register-connection-ipc.js";
 import { ConnectionService } from "../services/connection-service.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
-import { IPC_CHANNELS } from "../electron-api.js";
 
 it("connection IPC rejects unknown payloads and unauthorized renderer requests", async () => {
   const handlers = new Map<string, Parameters<IpcMain["handle"]>[1]>();
@@ -50,22 +50,22 @@ it("connection IPC rejects unknown payloads and unauthorized renderer requests",
   };
   await expect(
     Promise.resolve(
-      invoke(IPC_CHANNELS.connections.save, { ...input, enabled: true }),
+      invoke(IPC_CHANNELS.saveConnection, { ...input, enabled: true }),
     ),
   ).rejects.toThrow();
-  await invoke(IPC_CHANNELS.connections.save, input);
+  await invoke(IPC_CHANNELS.saveConnection, input);
   const id = service.list()[0]?.id;
   await expect(
-    Promise.resolve(invoke(IPC_CHANNELS.connections.setEnabled, id, "true")),
+    Promise.resolve(invoke(IPC_CHANNELS.setConnectionEnabled, id, "true")),
   ).rejects.toThrow();
   expect(service.list()[0]?.enabled).toBe(false);
   authorized = false;
-  expect(() => invoke(IPC_CHANNELS.connections.remove, id)).toThrow(
+  expect(() => invoke(IPC_CHANNELS.removeConnection, id)).toThrow(
     "Unauthorized",
   );
   expect(service.list()).toHaveLength(1);
   authorized = true;
-  await invoke(IPC_CHANNELS.connections.remove, id);
+  await invoke(IPC_CHANNELS.removeConnection, id);
   expect(service.list()).toEqual([]);
   await registrar.dispose();
   expect(handlers.size).toBe(0);

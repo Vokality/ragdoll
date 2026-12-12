@@ -1,237 +1,94 @@
-import type { ModelProviderId, ProviderKey } from "./domain/model-provider.js";
 import { contextBridge, ipcRenderer } from "electron";
-import type {
-  CharacterReaction,
-  ChatMessageDto,
-  CharacterSettingsUpdate,
-  ElectronAPI,
-  OAuthConnectedEvent,
-  OAuthFailedEvent,
-  SlotActionRequest,
-  SlotChangeEvent,
-} from "./electron-api.js";
-import { IPC_CHANNELS } from "./electron-api.js";
+import {
+  IPC_CHANNELS,
+  type ElectronAPI,
+  type EventArgs,
+  type EventChannel,
+  type RequestArgs,
+  type RequestChannel,
+  type RequestResult,
+} from "../shared/ipc.js";
+
+function request<C extends RequestChannel>(channel: C) {
+  return (...args: RequestArgs<C>): Promise<RequestResult<C>> =>
+    ipcRenderer.invoke(channel, ...args);
+}
+
+function subscribe<C extends EventChannel>(channel: C) {
+  return (callback: (...args: EventArgs<C>) => void) => {
+    // Never expose Electron's event or its sender through the context bridge.
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      ...args: EventArgs<C>
+    ) => callback(...args);
+    ipcRenderer.on(channel, listener);
+    return () => {
+      ipcRenderer.removeListener(channel, listener);
+    };
+  };
+}
 
 contextBridge.exposeInMainWorld("electronAPI", {
-  getExperience: () => ipcRenderer.invoke(IPC_CHANNELS.experience.get),
-  beginExperience: () => ipcRenderer.invoke(IPC_CHANNELS.experience.begin),
-  saveProfile: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.experience.saveProfile, input),
-  onExperienceChanged: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on(IPC_CHANNELS.experience.changed, handler);
-    return () =>
-      ipcRenderer.removeListener(IPC_CHANNELS.experience.changed, handler);
-  },
-  onCharacterReaction: (callback) => {
-    const handler = (
-      _event: Electron.IpcRendererEvent,
-      reaction: CharacterReaction,
-    ) => callback(reaction);
-    ipcRenderer.on(IPC_CHANNELS.experience.reaction, handler);
-    return () =>
-      ipcRenderer.removeListener(IPC_CHANNELS.experience.reaction, handler);
-  },
-  getConnections: () => ipcRenderer.invoke(IPC_CHANNELS.connections.list),
-  saveConnection: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connections.save, input),
-  connectConnection: (id) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connections.connect, id),
-  disconnectConnection: (id) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connections.disconnect, id),
-  setConnectionEnabled: (id, enabled) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connections.setEnabled, id, enabled),
-  removeConnection: (id) =>
-    ipcRenderer.invoke(IPC_CHANNELS.connections.remove, id),
-  onConnectionsChanged: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on(IPC_CHANNELS.connections.changed, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.connections.changed, handler);
-    };
-  },
-  // Auth
-  getModelProviders: () => ipcRenderer.invoke(IPC_CHANNELS.auth.providers),
-  selectModelProvider: (provider: ModelProviderId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.auth.selectProvider, provider),
-  hasApiKey: () => ipcRenderer.invoke(IPC_CHANNELS.auth.hasKey),
-  setApiKey: (key: ProviderKey) =>
-    ipcRenderer.invoke(IPC_CHANNELS.auth.setKey, key),
-  validateApiKey: (key: ProviderKey) =>
-    ipcRenderer.invoke(IPC_CHANNELS.auth.validateKey, key),
-  clearApiKey: (provider?: ModelProviderId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.auth.clearKey, provider),
-  openExternal: (url: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.shell.openExternal, url),
-
-  // Chat
-  sendMessage: (message: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.chat.sendMessage, message),
-  cancelMessage: () => ipcRenderer.invoke(IPC_CHANNELS.chat.cancelMessage),
-  getConversation: () => ipcRenderer.invoke(IPC_CHANNELS.chat.getConversation),
-  clearConversation: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.chat.clearConversation),
-
-  // Streaming events
-  onStreamingText: (callback: (text: string, messageId: string) => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      text: string,
-      messageId: string,
-    ) => callback(text, messageId);
-    ipcRenderer.on(IPC_CHANNELS.chat.streamingText, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.chat.streamingText, handler);
-    };
-  },
-  onConversationChanged: (
-    callback: (conversation: ChatMessageDto[]) => void,
-  ) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      conversation: ChatMessageDto[],
-    ) => callback(conversation);
-    ipcRenderer.on(IPC_CHANNELS.chat.conversationChanged, handler);
-    return () => {
-      ipcRenderer.removeListener(
-        IPC_CHANNELS.chat.conversationChanged,
-        handler,
-      );
-    };
-  },
-  onFunctionCall: (
-    callback: (name: string, args: Record<string, unknown>) => void,
-  ) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      name: string,
-      args: Record<string, unknown>,
-    ) => callback(name, args);
-    ipcRenderer.on(IPC_CHANNELS.chat.functionCall, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.chat.functionCall, handler);
-    };
-  },
-  replyCharacterState: (requestId, state) =>
-    ipcRenderer.invoke(IPC_CHANNELS.character.stateReply, requestId, state),
-  onStreamEnd: (callback: () => void) => {
-    const handler = () => callback();
-    ipcRenderer.on(IPC_CHANNELS.chat.streamEnd, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.chat.streamEnd, handler);
-    };
-  },
-
-  // Settings
-  getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.settings.get),
-  setSettings: (settings: CharacterSettingsUpdate) =>
-    ipcRenderer.invoke(IPC_CHANNELS.settings.set, settings),
-
-  // Extensions
-  getActiveExtensionCard: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.cards.getActive),
-  selectExtensionCard: (slotId) =>
-    ipcRenderer.invoke(IPC_CHANNELS.cards.select, slotId),
-  onActiveExtensionCardChanged: (callback) => {
-    const handler = (
-      _event: Electron.IpcRendererEvent,
-      slotId: string | null,
-    ) => callback(slotId);
-    ipcRenderer.on(IPC_CHANNELS.cards.changed, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.cards.changed, handler);
-    };
-  },
-
-  getExtensionSlots: () => ipcRenderer.invoke(IPC_CHANNELS.extensions.getSlots),
-  getSlotState: (slotId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.getSlotState, slotId),
-  getDiscoveredExtensions: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.getDiscovered),
-  getDisabledExtensions: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.getDisabled),
-  setDisabledExtensions: (extensionIds: string[]) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.setDisabled, extensionIds),
-  onSlotStateChanged: (callback: (event: SlotChangeEvent) => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: SlotChangeEvent) =>
-      callback(event);
-    ipcRenderer.on(IPC_CHANNELS.extensions.slotStateChanged, handler);
-    return () => {
-      ipcRenderer.removeListener(
-        IPC_CHANNELS.extensions.slotStateChanged,
-        handler,
-      );
-    };
-  },
-  onExtensionSlotsChanged: (callback: () => void) => {
-    ipcRenderer.on(IPC_CHANNELS.extensions.slotsChanged, callback);
-    return () => {
-      ipcRenderer.removeListener(
-        IPC_CHANNELS.extensions.slotsChanged,
-        callback,
-      );
-    };
-  },
-  executeSlotAction: (slotId: string, request: SlotActionRequest) =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.extensions.executeSlotAction,
-      slotId,
-      request,
-    ),
-
-  // Extension OAuth
-  getOAuthState: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.oauthGetState, extensionId),
-  startOAuthFlow: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.oauthStartFlow, extensionId),
-  disconnectOAuth: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.oauthDisconnect, extensionId),
-  onOAuthConnected: (callback: (event: OAuthConnectedEvent) => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      event: OAuthConnectedEvent,
-    ) => callback(event);
-    ipcRenderer.on(IPC_CHANNELS.extensions.oauthConnected, handler);
-    return () => {
-      ipcRenderer.removeListener(
-        IPC_CHANNELS.extensions.oauthConnected,
-        handler,
-      );
-    };
-  },
-  onOAuthFailed: (callback: (event: OAuthFailedEvent) => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: OAuthFailedEvent) =>
-      callback(event);
-    ipcRenderer.on(IPC_CHANNELS.extensions.oauthFailed, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.extensions.oauthFailed, handler);
-    };
-  },
-
-  // Extension Config
-  getConfigStatus: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.configGetStatus, extensionId),
-  getConfigSchema: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.configGetSchema, extensionId),
-  setConfigValues: (
-    extensionId: string,
-    values: Record<string, string | number | boolean>,
-  ) =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.extensions.configSetValues,
-      extensionId,
-      values,
-    ),
-
-  // Extension Installation
-  installExtensionFromGitHub: (repoUrl: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.installFromGitHub, repoUrl),
-  uninstallExtension: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.uninstall, extensionId),
-  getUserInstalledExtensions: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.getUserInstalled),
-  checkExtensionUpdates: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.checkUpdates),
-  updateExtension: (extensionId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.extensions.update, extensionId),
+  getHostPresentation: request(IPC_CHANNELS.getHostPresentation),
+  onHostPresentationChanged: subscribe(IPC_CHANNELS.onHostPresentationChanged),
+  refreshConnectivity: request(IPC_CHANNELS.refreshConnectivity),
+  getToolActivity: request(IPC_CHANNELS.getToolActivity),
+  onToolActivityChanged: subscribe(IPC_CHANNELS.onToolActivityChanged),
+  getExperience: request(IPC_CHANNELS.getExperience),
+  beginExperience: request(IPC_CHANNELS.beginExperience),
+  saveProfile: request(IPC_CHANNELS.saveProfile),
+  onExperienceChanged: subscribe(IPC_CHANNELS.onExperienceChanged),
+  onCharacterReaction: subscribe(IPC_CHANNELS.onCharacterReaction),
+  getConnections: request(IPC_CHANNELS.getConnections),
+  saveConnection: request(IPC_CHANNELS.saveConnection),
+  connectConnection: request(IPC_CHANNELS.connectConnection),
+  disconnectConnection: request(IPC_CHANNELS.disconnectConnection),
+  setConnectionEnabled: request(IPC_CHANNELS.setConnectionEnabled),
+  removeConnection: request(IPC_CHANNELS.removeConnection),
+  onConnectionsChanged: subscribe(IPC_CHANNELS.onConnectionsChanged),
+  getModelProviders: request(IPC_CHANNELS.getModelProviders),
+  selectModelProvider: request(IPC_CHANNELS.selectModelProvider),
+  hasApiKey: request(IPC_CHANNELS.hasApiKey),
+  setApiKey: request(IPC_CHANNELS.setApiKey),
+  validateApiKey: request(IPC_CHANNELS.validateApiKey),
+  clearApiKey: request(IPC_CHANNELS.clearApiKey),
+  openExternal: request(IPC_CHANNELS.openExternal),
+  sendMessage: request(IPC_CHANNELS.sendMessage),
+  cancelMessage: request(IPC_CHANNELS.cancelMessage),
+  getConversation: request(IPC_CHANNELS.getConversation),
+  clearConversation: request(IPC_CHANNELS.clearConversation),
+  onStreamingText: subscribe(IPC_CHANNELS.onStreamingText),
+  onConversationChanged: subscribe(IPC_CHANNELS.onConversationChanged),
+  onFunctionCall: subscribe(IPC_CHANNELS.onFunctionCall),
+  replyCharacterState: request(IPC_CHANNELS.replyCharacterState),
+  onStreamEnd: subscribe(IPC_CHANNELS.onStreamEnd),
+  getSettings: request(IPC_CHANNELS.getSettings),
+  setSettings: request(IPC_CHANNELS.setSettings),
+  getActiveExtensionCard: request(IPC_CHANNELS.getActiveExtensionCard),
+  selectExtensionCard: request(IPC_CHANNELS.selectExtensionCard),
+  onActiveExtensionCardChanged: subscribe(
+    IPC_CHANNELS.onActiveExtensionCardChanged,
+  ),
+  getExtensionSlots: request(IPC_CHANNELS.getExtensionSlots),
+  getSlotState: request(IPC_CHANNELS.getSlotState),
+  retryBuiltIn: request(IPC_CHANNELS.retryBuiltIn),
+  getDiscoveredExtensions: request(IPC_CHANNELS.getDiscoveredExtensions),
+  getDisabledExtensions: request(IPC_CHANNELS.getDisabledExtensions),
+  setDisabledExtensions: request(IPC_CHANNELS.setDisabledExtensions),
+  onSlotStateChanged: subscribe(IPC_CHANNELS.onSlotStateChanged),
+  onExtensionSlotsChanged: subscribe(IPC_CHANNELS.onExtensionSlotsChanged),
+  executeSlotAction: request(IPC_CHANNELS.executeSlotAction),
+  getOAuthState: request(IPC_CHANNELS.getOAuthState),
+  startOAuthFlow: request(IPC_CHANNELS.startOAuthFlow),
+  disconnectOAuth: request(IPC_CHANNELS.disconnectOAuth),
+  onOAuthConnected: subscribe(IPC_CHANNELS.onOAuthConnected),
+  onOAuthFailed: subscribe(IPC_CHANNELS.onOAuthFailed),
+  getConfigStatus: request(IPC_CHANNELS.getConfigStatus),
+  getConfigSchema: request(IPC_CHANNELS.getConfigSchema),
+  setConfigValues: request(IPC_CHANNELS.setConfigValues),
+  installExtensionFromGitHub: request(IPC_CHANNELS.installExtensionFromGitHub),
+  uninstallExtension: request(IPC_CHANNELS.uninstallExtension),
+  getUserInstalledExtensions: request(IPC_CHANNELS.getUserInstalledExtensions),
+  checkExtensionUpdates: request(IPC_CHANNELS.checkExtensionUpdates),
+  updateExtension: request(IPC_CHANNELS.updateExtension),
 } satisfies ElectronAPI);

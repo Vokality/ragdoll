@@ -76,6 +76,23 @@ describe("serializeSlotState", () => {
     ).toBe(false);
   });
 
+  it("drops invalid edit hints without discarding panel content", () => {
+    const { panel } = serializeSlotState({
+      badge: null,
+      visible: true,
+      panel: {
+        type: "grid",
+        title: "Board",
+        columns: 1,
+        cells: [{ id: "a", label: "X" }],
+        change: { revision: -1, ids: ["a"] },
+      },
+    });
+    if (panel.type !== "grid") throw new Error("expected grid");
+    expect(panel.change).toBeUndefined();
+    expect(panel.cells[0]?.label).toBe("X");
+  });
+
   it("strips grid cell callbacks and sets canClick", () => {
     const serialized = serializeSlotState({
       badge: null,

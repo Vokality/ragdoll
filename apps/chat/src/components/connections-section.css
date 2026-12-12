@@ -1,6 +1,6 @@
 .connections-section {
   margin-bottom: 20px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .connections-heading {
   display: flex;
@@ -10,29 +10,32 @@
 }
 .connections-heading h3 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-weight: 550;
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--text-primary);
 }
 .connections-section button:not(.switch) {
   width: auto;
   padding: 5px 9px;
-  font-size: 11px;
-  min-height: 28px;
+  font-size: 12px;
+  min-height: 34px;
 }
 .connections-hint {
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   margin: 7px 0 10px;
   overflow-wrap: anywhere;
 }
 .connections-empty {
-  color: var(--text-muted);
-  padding: 12px;
-  border: 1px dashed var(--border);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 20px;
+  background: var(--success-dim);
+  color: var(--success);
   border-radius: var(--radius-md);
   line-height: 1.5;
 }
@@ -41,7 +44,7 @@
   gap: 8px;
 }
 .connection-row {
-  background: var(--bg-secondary);
+  background: var(--field-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 10px;
@@ -57,8 +60,8 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--bg-tertiary);
-  color: var(--text-muted);
+  background: var(--mint);
+  color: var(--success);
   flex-shrink: 0;
   font-size: 16px;
 }
@@ -71,11 +74,11 @@
 }
 .connection-identity strong {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 800;
   overflow-wrap: anywhere;
 }
 .connection-identity > span {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -87,7 +90,7 @@
   gap: 5px;
   flex-wrap: wrap;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11.5px;
   margin: 9px 0;
 }
 .connection-dot {
@@ -97,7 +100,7 @@
   border-radius: 50%;
 }
 .connection-dot.connected {
-  background: var(--accent);
+  background: var(--success);
 }
 .connection-dot.error,
 .connection-dot.needs_auth {
@@ -128,7 +131,7 @@
 }
 .connections-error {
   color: var(--error);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
   margin: 8px 0;
@@ -146,7 +149,7 @@
 .connection-editor .ui-field {
   display: grid;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   margin-bottom: 9px;
 }
@@ -158,9 +161,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 7px 9px;
-  background: var(--bg-secondary);
+  background: var(--field-bg);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
 }
 .connection-editor input:focus-visible,
 .connection-editor select:focus-visible {
@@ -169,7 +172,7 @@
 }
 .connection-editor summary {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   margin: 9px 0;
 }

@@ -1,6 +1,6 @@
 # Agent instructions
 
-Ragdoll is a Bun 1.4.2 workspace monorepo: a React character framework, a host-agnostic extension framework, first-party extension packages, and the Electron chat app (`lumen`).
+Ragdoll is a Bun 1.4.5 workspace monorepo: a React character framework, a host-agnostic extension framework, first-party extension packages, and the Electron chat app (`lumen`).
 
 Cursor and Claude Code also load [CLAUDE.md](./CLAUDE.md). Keep the shared engineering rules in both files aligned. Architecture detail lives in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
@@ -21,7 +21,7 @@ Focused work uses workspace filters, for example `bun run --filter @vokality/rag
 
 Browser regressions run in an isolated Electron profile. On headless Linux use `xvfb-run -a bun run test:browser`.
 
-CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.2. Tag workflows (`chat-v*`) run the same checks before packaging.
+CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.5. Tag workflows (`chat-v*`) run the same checks before packaging.
 
 ## Boundaries
 
@@ -61,13 +61,13 @@ The maintained package shape is [`examples/extension-weather`](./examples/extens
 
 The Cloud Agent environment is defined by [.cursor/environment.json](./.cursor/environment.json):
 
-- `install` runs `.cursor/install.sh`, which installs the pinned Bun toolchain when missing, then `bun install --frozen-lockfile` and `bun run build`.
+- `install` runs `.cursor/install.sh`, which installs the pinned Bun toolchain when missing or out of date, then `bun install --frozen-lockfile` and `bun run build`.
 - The `lumen-renderer` terminal runs `.cursor/start-lumen-renderer.sh` (the Bun dev server on `http://localhost:5173`).
 - The `lumen-app` terminal runs `.cursor/run-lumen-headless.sh`, the canonical way to launch the `lumen` Electron desktop app in the cloud. Restart that terminal (or rerun the script) to relaunch the app.
 
 Launching the Electron app in the cloud is not the same as locally. A headless VM has no usable desktop OS keyring, and its desktop session ships a `login` keyring guarded by the (nonexistent) login password. A plain `electron .` / `bun run dev:chat` therefore either blocks on an "unlock login keyring" password dialog the passwordless cloud user cannot answer, or makes `safeStorage.isEncryptionAvailable()` return `false` so saving the OpenAI API key fails with "Secure credential storage is unavailable on this system".
 
-`.cursor/run-lumen-headless.sh` avoids both: it launches Electron inside a private D-Bus session (which has no GUI keyring prompter, so no dialog is possible) with a dedicated, auto-unlocked `gnome-keyring` in its own `XDG_DATA_HOME` and `--password-store=gnome-libsecret`. It never touches the desktop `login` keyring. The same launcher passes `--disable-gpu`, `--ignore-gpu-blocklist`, and SwiftShader WebGL flags so the Three.js character can render and present frames on the virtual GPU Chromium would otherwise blocklist. Always launch the cloud app through this script; do not fold the keyring or GPU workarounds into the cross-platform `dev:chat` script, where the OS keychain already backs `safeStorage`.
+`.cursor/run-lumen-headless.sh` avoids both: it launches Electron inside a private D-Bus session (which has no GUI keyring prompter, so no dialog is possible) with a dedicated, auto-unlocked `gnome-keyring` in its own `XDG_DATA_HOME` and `--password-store=gnome-libsecret`. It never touches the desktop `login` keyring. The launcher uses `--disable-gpu` for software compositing on the virtual display. Always launch the cloud app through this script; do not fold the keyring or GPU workarounds into the cross-platform `dev:chat` script, where the OS keychain already backs `safeStorage`.
 
 ## Task routing
 

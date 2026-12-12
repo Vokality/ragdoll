@@ -23,6 +23,7 @@ function createGateway() {
     ],
     clearConversation: async () => undefined,
     sendMessage: async (message) => {
+      if (typeof message !== "string") throw new Error("Unexpected retry");
       sentMessage = message;
       return { success: true };
     },
@@ -482,5 +483,21 @@ it("uses message identity to preserve repeated replies and hand off normalized t
   ).toEqual([earlier.id, final.id]);
   handlers?.onConversationChanged([earlier, final]);
   expect(service.getSnapshot().visibleMessages).toEqual([earlier, final]);
+  service.stop();
+});
+
+it("does not restore cleared messages from a slow initial snapshot", async () => {
+  const { gateway } = createGateway();
+  const history = Promise.withResolvers<ChatMessage[]>();
+  gateway.fetchConversation = () => history.promise;
+  const service = new ChatService(gateway, {
+    theme: "default",
+    variant: "human",
+  });
+  const starting = service.start();
+  expect(await service.clearConversation()).toBe(true);
+  history.resolve([{ id: "stale", role: "user", content: "Already cleared" }]);
+  await starting;
+  expect(service.getSnapshot().visibleMessages).toEqual([]);
   service.stop();
 });

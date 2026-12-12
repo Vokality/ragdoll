@@ -1,6 +1,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationBubbles } from "../src/components/conversation-bubbles.tsx";
+import { projectVisibleConversation } from "../electron/domain/conversation.ts";
 import "../src/styles/global.css";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const root = createRoot(document.getElementById("root"));
@@ -47,13 +48,13 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages: [
+        messages: projectVisibleConversation([
           {
             id: "legacy-answer",
             role: "assistant",
             content: "Saved news.\nSource: [NASA](https://www.nasa.gov/)",
           },
-        ],
+        ]),
         isStreaming: false,
       }),
     ),

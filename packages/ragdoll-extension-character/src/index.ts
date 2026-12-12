@@ -3,7 +3,7 @@
  *
  * Tools:
  * - setMood: Set the character's facial mood/expression
- * - triggerAction: Trigger actions like wink, talk, shake
+ * - triggerAction: Trigger actions like wink, talk, nod, shake
  * - setHeadPose: Rotate the character's head
  * - setExpression: Patch facial axes on top of the current mood
  * - resetExpression: Hand patched axes back to the current mood
@@ -39,7 +39,7 @@ export const VALID_MOODS = [
   "thinking",
 ] as const;
 
-export const VALID_ACTIONS = ["wink", "talk", "shake"] as const;
+export const VALID_ACTIONS = ["wink", "talk", "nod", "shake"] as const;
 
 export const EXPRESSION_AXES = [
   "smile",
@@ -304,7 +304,7 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
         function: {
           name: "triggerAction",
           description:
-            "Trigger a facial action like wink, talk animation, or shake head",
+            "Trigger a facial action like wink, talk, nod, or shake your head",
           parameters: {
             type: "object",
             properties: {
@@ -468,7 +468,7 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
         function: {
           name: "clearAction",
           description:
-            "Stop the running wink, talk, or shake now instead of waiting for its duration. Does nothing when no action is running.",
+            "Stop the running wink, talk, nod, or shake now instead of waiting for its duration. Does nothing when no action is running.",
           parameters: { type: "object", properties: {} },
         },
       },
@@ -573,7 +573,10 @@ function createRuntime(
   };
 
   return {
-    tools: createCharacterTools(handler),
+    tools: createCharacterTools(handler).map((tool) => ({
+      ...tool,
+      activity: false as const,
+    })),
     dispose: () => {
       unsubscribe();
       for (const settle of [...pendingReads.values()]) {

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ExtensionInfo,
   InstalledExtension,
   UpdateCheckResult,
-} from "../../electron/electron-api";
+} from "../../shared/extensions";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExtensionManagementService } from "../application/extension-management-service";
 
 export interface SettingsNotice {
@@ -11,7 +11,7 @@ export interface SettingsNotice {
   text: string;
 }
 
-type ExtensionOperation = "update" | "uninstall";
+type ExtensionOperation = "retry" | "update" | "uninstall";
 
 type OverviewLoad =
   { status: "loading" | "ready" } | { status: "error"; message: string };
@@ -225,6 +225,19 @@ export function useExtensionSettings(
     uninstall,
     checkUpdates,
     update,
+    async retry(id: string) {
+      if (!beginOperation(id, "retry")) return;
+      setNotice(null);
+      try {
+        const result = await service.retryBuiltIn(id);
+        if (!result.success) setNotice({ tone: "error", text: result.error });
+        else await loadOverview();
+      } catch (error) {
+        setNotice({ tone: "error", text: getErrorMessage(error) });
+      } finally {
+        finishOperation(id);
+      }
+    },
     toggle,
   };
 }

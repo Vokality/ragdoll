@@ -1,3 +1,4 @@
+import type { ToolActivity } from "../../shared/extensions.js";
 import { z } from "zod";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import type { AgentToolResult } from "../domain/source-citation.js";
@@ -40,6 +41,12 @@ export class WebToolService implements AgentToolService {
       throw new Error("Extension tool conflicts with lumen_search_web");
     return [...tools, searchTool];
   }
+  getToolActivity(name: string): ToolActivity | undefined {
+    if (name === searchTool.function.name)
+      return { label: "Searching the web", icon: "globe" };
+    return this.delegate.getToolActivity?.(name);
+  }
+
   getToolsForExtension(extensionId: string): readonly ToolDefinition[] {
     return this.delegate.getToolsForExtension(extensionId);
   }

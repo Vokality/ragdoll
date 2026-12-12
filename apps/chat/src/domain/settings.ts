@@ -1,3 +1,3 @@
-import type { CharacterSettings } from "../../electron/electron-api";
+import type { CharacterSettings } from "../../shared/character";
 
 export type ChatSettings = CharacterSettings;

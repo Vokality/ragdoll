@@ -1,10 +1,10 @@
+import type { ElectronAPI } from "../../shared/ipc";
 import type {
   ChatGateway,
   StreamingHandlers,
 } from "../application/ports/chat-gateway";
 import type { ChatMessage } from "../domain/chat";
 import type { ChatSettings } from "../domain/settings";
-import type { ElectronAPI } from "../../electron/electron-api";
 
 async function requireSuccess(
   operation: ReturnType<

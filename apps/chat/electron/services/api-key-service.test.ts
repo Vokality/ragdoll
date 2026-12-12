@@ -1,4 +1,4 @@
-import { createModelProviders } from "./model-provider.js";
+import { createModelProviders } from "./provider-catalog.js";
 import { describe, expect, it } from "bun:test";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import { storageSchema } from "../infrastructure/storage-repository.js";

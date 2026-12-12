@@ -8,6 +8,10 @@
  * - getPomodoroState: Get the current pomodoro timer state
  */
 
+import {
+  createExtension as defineExtension,
+  type RagdollExtension,
+} from "@vokality/ragdoll-extensions";
 import type {
   ExtensionHostEnvironment,
   ExtensionRuntimeContribution,
@@ -18,6 +22,8 @@ import type {
 } from "@vokality/ragdoll-extensions";
 import {
   PomodoroManager,
+  VALID_BREAK_DURATIONS,
+  VALID_SESSION_DURATIONS,
   type PomodoroState,
   type PomodoroPhase,
   type PomodoroEvent,
@@ -34,9 +40,7 @@ import {
 // Constants
 // =============================================================================
 
-export const VALID_SESSION_DURATIONS = [5, 15, 30, 60, 120] as const;
-export const VALID_BREAK_DURATIONS = [5, 10, 15, 30] as const;
-
+export { VALID_BREAK_DURATIONS, VALID_SESSION_DURATIONS };
 export type SessionDuration = (typeof VALID_SESSION_DURATIONS)[number];
 export type BreakDuration = (typeof VALID_BREAK_DURATIONS)[number];
 
@@ -159,7 +163,8 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
         type: "function",
         function: {
           name: "startPomodoro",
-          description: "Start a pomodoro timer session for focused work",
+          description:
+            "Start or resume a focus timer. To change a running or paused duration, reset first.",
           parameters: {
             type: "object",
             properties: {
@@ -296,7 +301,8 @@ function createRuntime(
           sessionDurationMinutes: manager.getSessionDurationMinutes(),
           breakDurationMinutes: manager.getBreakDurationMinutes(),
         },
-        turnPolicy: "start-turn",
+        replacesPending: true,
+        turnPolicy: event.superseded ? "record-only" : "start-turn",
         deduplicationKey: `${event.type}:${event.timestamp}`,
       })
       .catch((error: unknown) => {
@@ -306,14 +312,28 @@ function createRuntime(
       });
   };
 
+  const reconcile = () => manager.sync();
+  const unsubscribeResume = host.lifecycle
+    ? host.lifecycle.subscribe((current, previous) => {
+        if (current.wakeSequence !== previous.wakeSequence) reconcile();
+      })
+    : timers.onResume?.(reconcile);
   const unsubscribe = manager.onStateChange((event) => {
     const mapped = mapPomodoroState(manager);
     notify(mapped);
     if (event.type === "pomodoro:session-complete") {
-      host.notifications?.({
-        title: "🍅 Focus session complete",
-        body: "Great work! Enjoy your break.",
-      });
+      void host.dailyActivity
+        ?.celebrate?.({ kind: "focus", id: String(event.timestamp) })
+        .catch((error) =>
+          logger.error("Could not record focus session", {
+            error: String(error),
+          }),
+        );
+      if (!event.superseded)
+        host.notifications?.({
+          title: "🍅 Focus session complete",
+          body: "Great work! Enjoy your break.",
+        });
       publishTimerCompleted(event, "focus", "break");
     } else if (event.type === "pomodoro:break-complete") {
       host.notifications?.({
@@ -326,7 +346,17 @@ function createRuntime(
 
   const handler: PomodoroToolHandler = {
     startPomodoro: ({ sessionDuration: sd, breakDuration: bd }) => {
-      manager.start(sd, bd);
+      manager.sync();
+      try {
+        manager.start(sd, bd);
+      } catch (error) {
+        return {
+          success: false,
+          error:
+            error instanceof Error ? error.message : "Unable to start timer",
+          data: mapPomodoroState(manager),
+        };
+      }
       return { success: true, data: mapPomodoroState(manager) };
     },
     pausePomodoro: () => {
@@ -338,6 +368,7 @@ function createRuntime(
       return { success: true, data: mapPomodoroState(manager) };
     },
     getPomodoroState: () => {
+      manager.sync();
       return { success: true, data: mapPomodoroState(manager) };
     },
   };
@@ -403,6 +434,19 @@ function createRuntime(
 
     items.push({
       id: "status",
+      emphasis: "metric",
+      ...(phase === "idle"
+        ? {}
+        : {
+            progress: {
+              current:
+                (isBreak ? state.breakDuration : state.sessionDuration) * 60 -
+                remainingTime,
+              total:
+                (isBreak ? state.breakDuration : state.sessionDuration) * 60,
+              label: isBreak ? "Break elapsed" : "Focus elapsed",
+            },
+          }),
       label:
         phase !== "idle"
           ? formatTime(remainingMs)
@@ -500,22 +544,22 @@ function createRuntime(
         label: "Timer",
         icon: "timer",
         priority: 90,
+        suggestion: {
+          label: "Help me focus",
+          prompt: "Start a 30 minute focus timer for me.",
+        },
         state: slotState,
       },
     ],
     dispose: () => {
       unsubscribe();
+      unsubscribeResume?.();
       unsubscribeSlot();
       stateListeners.clear();
       manager.destroy();
     },
   };
 }
-
-import {
-  createExtension as defineExtension,
-  type RagdollExtension,
-} from "@vokality/ragdoll-extensions";
 
 /**
  * Create the pomodoro extension.
@@ -527,7 +571,7 @@ export function createExtension(): RagdollExtension {
     version: "0.1.0",
     description: "Pomodoro-style focus sessions and notifications",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
-    optionalCapabilities: ["notifications"],
+    optionalCapabilities: ["notifications", "lifecycle", "dailyActivity"],
     createRuntime: (host) => createRuntime(host),
   });
 }

@@ -1,9 +1,11 @@
-import type { AgentToolResult } from "../domain/source-citation.js";
 import {
   citedResponse,
-  type AgentResponse,
-  type SourceCitation,
-} from "../electron-api.js";
+  type AgentToolResult,
+} from "../domain/source-citation.js";
+import type {
+  AgentResponse,
+  SourceCitation,
+} from "../../shared/conversation.js";
 import type {
   ToolDefinition,
   ToolParameterSchema,
@@ -19,6 +21,8 @@ import {
   type AgentConversationEvent,
 } from "../domain/conversation.js";
 
+import type { ToolActivity } from "../../shared/extensions.js";
+import type { ToolActivityService } from "./tool-activity-service.js";
 import type { AgentToolHistory } from "./tool-history-service.js";
 
 export interface AgentModelConfig {
@@ -45,6 +49,7 @@ export interface AgentRunner {
 }
 
 export interface AgentToolService {
+  getToolActivity?(name: string): ToolActivity | undefined;
   getTools(): readonly ToolDefinition[];
   getToolsForExtension(extensionId: string): readonly ToolDefinition[];
   executeTool(
@@ -219,6 +224,7 @@ function toModelInput(
 ): ModelInput[] {
   return conversation.flatMap((entry): ModelInput[] => {
     if (isConversationMessage(entry)) {
+      if (entry.incomplete) return [];
       return [
         entry.role === "assistant"
           ? {
@@ -315,6 +321,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
     private readonly config: AgentModelConfig,
     private readonly responseSessions: AgentResponseSessionFactory,
     private readonly toolHistory: AgentToolHistory,
+    private readonly activity?: ToolActivityService,
   ) {}
 
   async runUserTurn(
@@ -439,9 +446,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
       .filter(isToolExecution)
       .filter(
         (entry) =>
-          entry.origin.type === "event" &&
-          entry.origin.eventId === trigger.id &&
-          entry.call.name === requiredToolName,
+          entry.origin.type === "event" && entry.origin.eventId === trigger.id,
       );
     if (
       previousExecutions.some((entry) => entry.outcome.status === "started")
@@ -450,7 +455,13 @@ export class ToolCallingAgentRunner implements AgentRunner {
         "A required event action has an unknown outcome. Check its state before retrying the event.",
       );
     }
-    const lastExecution = previousExecutions.at(-1);
+    const lastExecution = previousExecutions
+      .filter((entry) => entry.call.name === requiredToolName)
+      .at(-1);
+    const alreadyActed = previousExecutions.some(
+      (entry) =>
+        entry.outcome.status === "completed" && entry.outcome.result.success,
+    );
     const previousResult =
       lastExecution?.outcome.status === "completed"
         ? lastExecution.outcome.result
@@ -468,13 +479,14 @@ export class ToolCallingAgentRunner implements AgentRunner {
 
     for (let round = 0; round <= this.config.maxToolRounds; round += 1) {
       signal?.throwIfAborted();
+      // Recovered event turns can finish their decision without repeating a
+      // completed action, even if the original trigger required no tool.
+      const decisionOnly =
+        requiredToolCompleted && (requiredToolName !== null || alreadyActed);
       const response = await responseSession.respond({
         signal,
         input,
-        tools:
-          requiredToolName && requiredToolCompleted
-            ? EVENT_DECISION_TOOLS
-            : tools,
+        tools: decisionOnly ? EVENT_DECISION_TOOLS : tools,
         toolChoice: retryToolName
           ? {
               type: "function",
@@ -491,6 +503,10 @@ export class ToolCallingAgentRunner implements AgentRunner {
       }
 
       const extensionCalls = calls.filter((call) => !isEventDecisionTool(call));
+      if (decisionOnly && extensionCalls.length)
+        throw new Error(
+          "The event action already completed. Only a decision is allowed.",
+        );
       if (decisions[0] && extensionCalls.length === 0) {
         if (!requiredToolCompleted) {
           throw new Error(
@@ -615,7 +631,18 @@ export class ToolCallingAgentRunner implements AgentRunner {
         });
         signal.throwIfAborted();
       }
-      const executed = await executeToolCall(this.extensions, call, signal);
+      const description =
+        origin.type === "user"
+          ? this.extensions.getToolActivity?.(call.name)
+          : undefined;
+      const end =
+        description && this.activity?.begin(executionId, description, signal);
+      let executed: ExecutedToolCall;
+      try {
+        executed = await executeToolCall(this.extensions, call, signal);
+      } finally {
+        end?.();
+      }
       await this.toolHistory.complete(executionId, executed.result);
       results.push(executed);
     }

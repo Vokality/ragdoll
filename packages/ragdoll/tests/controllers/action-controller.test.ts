@@ -4,11 +4,7 @@ import { RagdollGeometry } from "../../src/models/ragdoll-geometry";
 import { MockHeadPoseController } from "../../src/testing/mocks";
 import { expectValidExpression } from "../support/expression-invariants";
 import type { FacialMood } from "../../src/types";
-import {
-  einsteinVariant,
-  getDefaultVariant,
-  humanVariant,
-} from "../../src/variants";
+import { builtInVariants, getDefaultVariant } from "../../src/variants";
 
 const MOODS: readonly FacialMood[] = [
   "neutral",
@@ -340,7 +336,7 @@ describe("ActionController", () => {
     });
 
     it("should keep all built-in mood and action combinations geometrically valid", () => {
-      for (const variant of [humanVariant, einsteinVariant]) {
+      for (const variant of builtInVariants) {
         const geometry = new RagdollGeometry(variant);
 
         for (const mood of MOODS) {

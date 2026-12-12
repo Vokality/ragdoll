@@ -1,9 +1,9 @@
-import { describe, expect, it } from "bun:test";
 import type {
   ExtensionConfigStatus,
   OAuthState,
-  OperationResult,
-} from "../../electron/electron-api";
+} from "@vokality/ragdoll-extensions";
+import type { OperationResult } from "../../shared/operation";
+import { describe, expect, it } from "bun:test";
 import {
   ExtensionManagementService,
   type ExtensionManagementGateway,
@@ -88,7 +88,7 @@ describe("ExtensionManagementService", () => {
       }),
     );
 
-    const result = await service.saveConfiguration("spotify", {
+    const result = await service.saveConfiguration("example", {
       clientId: "new-client-id",
     });
 
@@ -124,6 +124,7 @@ function createGateway(
     getConfigSchema: async () => null,
     getConfigStatus: async () => null,
     getDisabledExtensions: async () => [],
+    retryBuiltIn: async () => ({ success: true }),
     getDiscoveredExtensions: async () => [],
     getOAuthState: async () => null,
     getUserInstalledExtensions: async () => [],
@@ -158,10 +159,10 @@ it("serializes toggles against persisted state so different extensions do not ov
       },
     }),
   );
-  await Promise.all([service.toggle("spotify"), service.toggle("tasks")]);
-  expect(writes).toEqual([["spotify"], ["spotify", "tasks"]]);
-  await Promise.all([service.toggle("spotify"), service.toggle("spotify")]);
-  expect(disabled).toEqual(["tasks", "spotify"]);
+  await Promise.all([service.toggle("example"), service.toggle("tasks")]);
+  expect(writes).toEqual([["example"], ["example", "tasks"]]);
+  await Promise.all([service.toggle("example"), service.toggle("example")]);
+  expect(disabled).toEqual(["tasks", "example"]);
 });
 
 it("a failed toggle does not poison later operations or overview loading", async () => {
@@ -177,7 +178,7 @@ it("a failed toggle does not poison later operations or overview loading", async
       },
     }),
   );
-  const failed = service.toggle("spotify");
+  const failed = service.toggle("example");
   const successful = service.toggle("tasks");
   const overview = service.loadOverview();
   await expect(failed).rejects.toThrow("failed");
@@ -208,7 +209,7 @@ it("sends a field the user emptied as cleared but leaves untouched empty fields 
   // clientSecret is empty because saved secrets load redacted, not because
   // the user cleared it.
   await service.saveConfiguration(
-    "spotify",
+    "example",
     { clientId: "", clientSecret: "" },
     new Set(["clientId"]),
   );

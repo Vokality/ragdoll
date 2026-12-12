@@ -1,3 +1,4 @@
+import type { AgentResponse } from "../../shared/conversation.js";
 import type { AgentModelConfig } from "./agent-service.js";
 import { expect, it } from "bun:test";
 import type {
@@ -7,10 +8,13 @@ import type {
   ResponseCreateParamsStreaming,
 } from "openai/resources/responses/responses";
 import { ResponsesSession } from "./responses-session.js";
-import type { AgentResponse } from "../electron-api.js";
 
+const replay = {
+  preserveMessagePhases: true,
+  requestEncryptedReasoning: false,
+};
 const config: AgentModelConfig = {
-  model: "gpt-5.6-sol",
+  model: "gpt-6.3-astra",
   reasoningEffort: "low",
   maxOutputTokens: 2048,
   maxToolRounds: 5,
@@ -33,6 +37,7 @@ function message(
 function response(output: Response["output"] = []): Response {
   return {
     id: "resp_test",
+    access_programs: null,
     object: "response",
     created_at: 1,
     status: "completed",
@@ -82,42 +87,46 @@ it("streams and awaits separate message persistence, preserves phases and comple
   const order: string[] = [];
   const messages: AgentResponse[] = [];
   const abort = new AbortController();
-  const session = new ResponsesSession(config, {
-    stream: async (params, signal) => {
-      requests.push(params);
-      if (requests.length > 1)
+  const session = new ResponsesSession(
+    config,
+    {
+      stream: async (params, signal) => {
+        requests.push(params);
+        if (requests.length > 1)
+          return (async function* (): AsyncGenerator<ResponseStreamEvent> {
+            yield {
+              type: "response.completed",
+              response: response([]),
+              sequence_number: 1,
+            };
+          })();
+        expect(signal).toBe(abort.signal);
         return (async function* (): AsyncGenerator<ResponseStreamEvent> {
+          yield delta(first.id, "I'll check.");
+          yield {
+            type: "response.output_item.done",
+            item: first,
+            output_index: 1,
+            sequence_number: 2,
+          };
+          expect(order).toEqual(["I'll check.", "saved:commentary"]);
+          yield delta(final.id, "Done.");
+          yield {
+            type: "response.output_item.done",
+            item: final,
+            output_index: 2,
+            sequence_number: 3,
+          };
           yield {
             type: "response.completed",
-            response: response([]),
-            sequence_number: 1,
+            response: response(output),
+            sequence_number: 4,
           };
         })();
-      expect(signal).toBe(abort.signal);
-      return (async function* (): AsyncGenerator<ResponseStreamEvent> {
-        yield delta(first.id, "I'll check.");
-        yield {
-          type: "response.output_item.done",
-          item: first,
-          output_index: 1,
-          sequence_number: 2,
-        };
-        expect(order).toEqual(["I'll check.", "saved:commentary"]);
-        yield delta(final.id, "Done.");
-        yield {
-          type: "response.output_item.done",
-          item: final,
-          output_index: 2,
-          sequence_number: 3,
-        };
-        yield {
-          type: "response.completed",
-          response: response(output),
-          sequence_number: 4,
-        };
-      })();
+      },
     },
-  });
+    replay,
+  );
   const result = await session.respond({
     input: [{ role: "user", content: "Check" }],
     tools: [],
@@ -167,8 +176,8 @@ it("streams and awaits separate message persistence, preserves phases and comple
     instructions: config.systemPrompt,
     reasoning: { effort: "low" },
     max_output_tokens: 2048,
-    include: ["reasoning.encrypted_content"],
   });
+  expect(requests[0]).not.toHaveProperty("include");
 });
 
 it("rejects incomplete, failed, and disconnected streams without inventing a completed message", async () => {
@@ -200,12 +209,16 @@ it("rejects incomplete, failed, and disconnected streams without inventing a com
   ];
   for (const events of cases) {
     const messages: AgentResponse[] = [];
-    const session = new ResponsesSession(config, {
-      stream: async () =>
-        (async function* () {
-          yield* events;
-        })(),
-    });
+    const session = new ResponsesSession(
+      config,
+      {
+        stream: async () =>
+          (async function* () {
+            yield* events;
+          })(),
+      },
+      replay,
+    );
     await expect(
       session.respond({
         input: [],
@@ -226,18 +239,22 @@ it("rejects incomplete, failed, and disconnected streams without inventing a com
 it("cancels before processing another streamed item", async () => {
   const abort = new AbortController();
   const messages: AgentResponse[] = [];
-  const session = new ResponsesSession(config, {
-    stream: async () =>
-      (async function* (): AsyncGenerator<ResponseStreamEvent> {
-        yield delta("partial", "Partial");
-        yield {
-          type: "response.output_item.done",
-          item: message("partial", "final_answer", "Partial"),
-          output_index: 0,
-          sequence_number: 2,
-        };
-      })(),
-  });
+  const session = new ResponsesSession(
+    config,
+    {
+      stream: async () =>
+        (async function* (): AsyncGenerator<ResponseStreamEvent> {
+          yield delta("partial", "Partial");
+          yield {
+            type: "response.output_item.done",
+            item: message("partial", "final_answer", "Partial"),
+            output_index: 0,
+            sequence_number: 2,
+          };
+        })(),
+    },
+    replay,
+  );
   await expect(
     session.respond({
       input: [],

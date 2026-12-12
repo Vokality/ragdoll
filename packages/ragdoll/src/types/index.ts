@@ -11,7 +11,7 @@ export type FacialMood =
   | "confusion"
   | "thinking";
 
-export type FacialAction = "none" | "wink" | "talk" | "shake";
+export type FacialAction = "none" | "wink" | "talk" | "nod" | "shake";
 
 export type FaceAxis = "smile" | "frown" | "brows" | "eyesOpen" | "jaw";
 export type GazeAxis = "gazeX" | "gazeY";

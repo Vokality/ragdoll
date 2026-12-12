@@ -74,3 +74,31 @@ describe("Weather extension", () => {
     await registry.destroy();
   });
 });
+
+it("keeps each activation's sample card independent and rejects unsupported locations", async () => {
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: (error) => {
+      throw error;
+    },
+  });
+  const extension = createExtension();
+  const host: ExtensionHostEnvironment = { capabilities: new Set() };
+  await registry.register(extension, { host });
+  const lookup = (location: string) =>
+    registry.executeTool("getWeather", { location });
+  await lookup("Tokyo");
+  await lookup("  tokyo ");
+  expect((await lookup("constructor")).success).toBe(false);
+  expect(
+    registry.getSlot("weather.main")?.slot.state.getState().panel,
+  ).toMatchObject({
+    sections: [{ id: "tokyo", items: [{ label: "28°C · humid" }] }],
+  });
+  await registry.unregister("weather");
+  await registry.register(extension, { host });
+  expect(
+    registry.getSlot("weather.main")?.slot.state.getState().panel,
+  ).toMatchObject({ sections: [] });
+  await registry.destroy();
+});

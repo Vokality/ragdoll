@@ -4,12 +4,12 @@ This page takes you from a fresh clone to a first request in Lumen.
 
 ## Requirements
 
-- Git and Bun 1.4.2.
+- Git and Bun 1.4.5.
 - A desktop environment that can run Electron and has an OS credential store.
 - An OpenAI or xAI API key with access to the model Lumen uses.
 - Internet access. Model requests, web search, and remote services all go over the network.
 
-Lumen uses `gpt-5.6-sol` for OpenAI and `grok-4.6` for Grok, both at low reasoning effort. You pick the provider during setup and can change it later in Settings → AI provider.
+Lumen uses `gpt-6.3-astra` for OpenAI and `grok-4.6` for Grok, both at low reasoning effort. You pick the provider during setup and can change it later in Settings → AI provider.
 
 ## Install and launch
 

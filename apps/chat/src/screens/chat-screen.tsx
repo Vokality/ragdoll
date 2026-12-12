@@ -1,3 +1,5 @@
+import type { HostPresentation } from "../../shared/host-presentation";
+import { Wordmark } from "../components/sky";
 import { Icon } from "../components/ui/icons";
 import { Button, IconButton } from "../components/ui/button";
 import type { ExperienceService } from "../application/experience-service";
@@ -16,7 +18,7 @@ import {
   useVisibleSlots,
 } from "@vokality/ragdoll-extensions/ui";
 import { CharacterView } from "../components/character-view";
-import { ChatInput } from "../components/chat-input";
+import { ChatInput, type DraftEditor } from "../components/chat-input";
 import { SettingsModal } from "../components/settings-modal";
 import { SuggestionChips } from "../components/suggestion-chips";
 import { useChatApplication } from "../hooks/use-chat-application";
@@ -25,10 +27,6 @@ import type { ChatService } from "../application/chat-service";
 import type { CharacterCommandService } from "../application/character-command-service";
 import type { ExtensionSlotService } from "../application/extension-slot-service";
 import type { ExtensionManagementService } from "../application/extension-management-service";
-import type {
-  CharacterThemeId,
-  CharacterVariantId,
-} from "../../electron/electron-api";
 import { isApplePlatform } from "../platform";
 
 interface ChatScreenProps {
@@ -52,9 +50,17 @@ export function ChatScreen({
   connections,
   reportError,
 }: ChatScreenProps) {
-  const [controller, setController] = useState<CharacterController | null>(
-    null,
+  // The chat session outlives each portrait. Route commands to the current
+  // controller without restarting onboarding or replacing IPC listeners.
+  const [presentation, setPresentation] = useState<HostPresentation>({
+    offline: false,
+    motion: "full",
+  });
+  useEffect(
+    () => experience.watchPresentation(setPresentation, reportError),
+    [experience, reportError],
   );
+  const portrait = useRef<CharacterController | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
 
@@ -80,16 +86,15 @@ export function ChatScreen({
   );
   const isLoading = isChatLoading || personal?.busy === true;
   useEffect(() => {
-    if (!controller) return;
-    const unsubscribe = experience.reactions((reaction) =>
-      characterCommands.react(controller, reaction),
-    );
+    const unsubscribe = experience.reactions((reaction) => {
+      if (portrait.current) characterCommands.react(portrait.current, reaction);
+    });
     const stop = experience.start(reportError);
     return () => {
       unsubscribe();
       stop();
     };
-  }, [experience, characterCommands, controller, reportError]);
+  }, [experience, characterCommands, reportError]);
 
   // Get extension slots from extensions
   const extensionSlots = useExtensionSlots(extensionSlotService);
@@ -102,28 +107,23 @@ export function ChatScreen({
   const activeSlot =
     visibleSlots.find((slot) => slot.id === activeSlotId) ?? null;
   const setActiveSlotId = extensionSlotService.selectCard;
+  const composer = useRef<DraftEditor>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const closePanel = useCallback(() => {
-    const dock =
-      document.querySelector<HTMLElement>(".extension-slot-dock") ??
-      dockRef.current;
-    const pressed = dock?.querySelector<HTMLButtonElement>(
-      'button[aria-pressed="true"]',
-    );
-    const folder = document.querySelector<HTMLButtonElement>(
-      ".extension-slot-folder",
-    );
+    // The collapsed tray keeps its active button mounted but hidden.
     const target =
-      pressed && pressed.getClientRects().length > 0
-        ? pressed
-        : (folder ?? pressed);
+      document.querySelector<HTMLButtonElement>(".extension-slot-folder") ??
+      dockRef.current?.querySelector<HTMLButtonElement>(
+        'button[aria-pressed="true"]',
+      );
     target?.focus({ preventScroll: true });
     void setActiveSlotId(null);
   }, [setActiveSlotId]);
 
   useEffect(() => {
-    if (!controller) return;
     return subscribeToFunctionCalls((name, args) => {
+      const controller = portrait.current;
+      if (!controller) return;
       try {
         characterCommands.execute(controller, name, args);
       } catch (error) {
@@ -132,10 +132,10 @@ export function ChatScreen({
         reportError(error);
       }
     });
-  }, [characterCommands, controller, reportError, subscribeToFunctionCalls]);
+  }, [characterCommands, reportError, subscribeToFunctionCalls]);
 
   const handleControllerReady = useCallback((ctrl: CharacterController) => {
-    setController(ctrl);
+    portrait.current = ctrl;
     ctrl.setMood("smile", 0.5);
   }, []);
 
@@ -147,7 +147,7 @@ export function ChatScreen({
 
       const result = await sendChatMessage(message);
 
-      return result.success;
+      return result.success || result.saved === true;
     },
     [isLoading, sendChatMessage],
   );
@@ -168,34 +168,25 @@ export function ChatScreen({
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
-  const handleThemeChange = useCallback(
-    async (theme: CharacterThemeId) => {
-      await changeTheme(theme);
-    },
-    [changeTheme],
-  );
-
-  const handleVariantChange = useCallback(
-    async (variant: CharacterVariantId) => {
-      await changeVariant(variant);
-    },
-    [changeVariant],
-  );
-
   const handleClearConversation = useCallback(async () => {
-    if (!(await clearConversation())) return;
+    if (!(await clearConversation())) return false;
     setIsSettingsOpen(false);
-    if (controller) {
-      controller.setMood("smile", 0.3);
-    }
-  }, [clearConversation, controller]);
+    portrait.current?.setMood("smile", 0.3);
+    return true;
+  }, [clearConversation]);
 
-  const visibleError = error && error !== dismissedError ? error : null;
+  const recovery = visibleMessages.at(-1)?.recovery;
+  const visibleError =
+    error && error !== dismissedError && !(recovery && presentation.offline)
+      ? error
+      : null;
 
   return (
-    <div className="chat-screen" style={styles.container}>
-      <div className="app-atmosphere" />
-      <div className="ambient-glow chat-character-glow" aria-hidden="true" />
+    <div
+      className="chat-screen"
+      data-motion={presentation.motion}
+      style={styles.container}
+    >
       <div style={styles.dragRegion} className="drag-region" />
 
       <header className="chat-header" style={styles.header}>
@@ -205,10 +196,15 @@ export function ChatScreen({
           className="spin-hover no-drag"
           aria-label="Open settings"
           title="Settings"
+          aria-keyshortcuts="Meta+, Control+,"
         >
           <Icon name="settings" size={22} />
         </IconButton>
 
+        <span className="network-status" role="status">
+          {presentation.offline ? "Offline" : ""}
+        </span>
+        <Wordmark />
         {extensionSlots.length > 0 && (
           <div
             ref={dockRef}
@@ -241,6 +237,15 @@ export function ChatScreen({
       )}
 
       <CharacterView
+        motion={presentation.motion}
+        recovery={isLoading ? undefined : recovery}
+        onRetry={() => {
+          if (isLoading || recovery?.kind !== "retry") return;
+          setDismissedError(null);
+          composer.current?.focus();
+          void sendChatMessage(recovery.request);
+        }}
+        watchActivity={experience.watchActivity}
         activeSlot={activeSlot}
         onClosePanel={closePanel}
         messages={visibleMessages}
@@ -266,22 +271,28 @@ export function ChatScreen({
       {(visibleMessages.length === 0 || personal?.needsFirstAction) &&
         !activeSlot &&
         !visibleError &&
-        !personal?.error &&
-        !isLoading && (
+        !recovery &&
+        !personal?.error && (
           <SuggestionChips
-            slots={visibleSlots.map((slot) => slot.id)}
-            onPick={(prompt) => void handleSendMessage(prompt)}
+            disabled={isLoading}
+            empty={visibleMessages.length === 0}
+            slots={visibleSlots}
+            onPick={(prompt) => composer.current?.prepare(prompt)}
           />
         )}
 
       <ChatInput
+        ref={composer}
+        activeSlot={activeSlot}
         onSend={handleSendMessage}
         onStop={() => {
           if (isChatLoading) void stopStreaming();
           else void experience.cancel().catch(reportError);
         }}
         isBusy={isLoading}
-        placeholder="Message Lumen…"
+        placeholder={
+          presentation.offline ? "Offline · Write a draft…" : "Message Lumen…"
+        }
       />
 
       <SettingsModal
@@ -292,8 +303,8 @@ export function ChatScreen({
         onClose={() => setIsSettingsOpen(false)}
         currentTheme={settings.theme}
         currentVariant={settings.variant}
-        onThemeChange={handleThemeChange}
-        onVariantChange={handleVariantChange}
+        onThemeChange={changeTheme}
+        onVariantChange={changeVariant}
         onClearConversation={handleClearConversation}
         onConfigureProvider={onConfigureProvider}
       />
@@ -329,7 +340,7 @@ const styles: Record<string, CSSProperties> = {
     gap: "12px",
     flexWrap: "nowrap",
     flexShrink: 0,
-    padding: isApplePlatform() ? "36px 20px 12px" : "16px 20px 12px",
+    padding: isApplePlatform() ? "34px 20px 8px" : "20px 20px 8px",
     position: "relative",
     zIndex: 1,
   },
@@ -343,7 +354,6 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: "flex-end",
     minWidth: 0,
     overflow: "visible",
-    padding: "8px 10px 4px",
-    marginRight: "-4px",
+    padding: "2px",
   },
 };

@@ -1,5 +1,6 @@
+import { citedResponse } from "./source-citation.js";
+import { sourceCitationSchema } from "../../shared/conversation.js";
 import { expect, it } from "bun:test";
-import { citedResponse, sourceCitationSchema } from "../electron-api.js";
 it("separates legacy inline citations and deduplicates structured sources", () => {
   const source = { title: "NASA", url: "https://www.nasa.gov/" };
   expect(

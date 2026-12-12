@@ -1,3 +1,7 @@
+import { SceneSurface } from "./scene-surface.js";
+import { ArrowsOutSimpleIcon } from "@phosphor-icons/react/dist/csr/ArrowsOutSimple";
+import { ArrowsInSimpleIcon } from "@phosphor-icons/react/dist/csr/ArrowsInSimple";
+import { Landscape } from "./panel-scene.js";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { CheckIcon as CheckGlyph } from "@phosphor-icons/react/dist/csr/Check";
 /**
@@ -7,6 +11,8 @@ import { CheckIcon as CheckGlyph } from "@phosphor-icons/react/dist/csr/Check";
  */
 
 import {
+  createContext,
+  useContext,
   useState,
   useRef,
   useEffect,
@@ -16,6 +22,8 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { SLOT_ANSWER_MAX_LENGTH } from "../slot-actions.js";
+import { usePanelChange } from "./use-panel-change.js";
 import { CanvasPanel } from "./canvas-panel.js";
 import { downloadCanvasSvg } from "./download-canvas.js";
 import { usePanelAction } from "./use-panel-action.js";
@@ -59,34 +67,154 @@ export function SlotPanel({ slot, onClose }: SlotPanelProps) {
   return <SlotPanelBase isOpen={true} onClose={onClose} panel={state.panel} />;
 }
 
-/** Panel content for hosts that place extension controls inside their own layout. */
-export function InlineSlotPanel({ slot, onClose }: SlotPanelProps) {
+const SizeControl = createContext<ReactNode>(null);
+
+/** Hosts that opt into resizing style the data-expanded state without moving the card. */
+export function InlineSlotPanel({
+  slot,
+  onClose,
+  resizable = false,
+}: SlotPanelProps & { resizable?: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const sizeButton = useRef<HTMLButtonElement>(null);
+  const dismiss = useCallback(() => {
+    if (resizable && expanded) {
+      setExpanded(false);
+      sizeButton.current?.focus({ preventScroll: true });
+    } else onClose();
+  }, [resizable, expanded, onClose]);
+  const resizeLabel = expanded ? "Restore card size" : "Enlarge card";
+  const sizeControl = resizable ? (
+    <button
+      type="button"
+      style={styles.closeButton}
+      ref={sizeButton}
+      className="slot-panel-resize"
+      title={resizeLabel}
+      aria-label={resizeLabel}
+      onClick={() => setExpanded((value) => !value)}
+    >
+      {expanded ? (
+        <ArrowsInSimpleIcon size={19} aria-hidden="true" />
+      ) : (
+        <ArrowsOutSimpleIcon size={19} aria-hidden="true" />
+      )}
+    </button>
+  ) : null;
   const state = useSlotState(slot);
+  const panelRoot = useRef<HTMLElement>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const previous = lastFocused.current;
+    if (
+      !previous ||
+      previous.isConnected ||
+      document.activeElement !== document.body
+    )
+      return;
+    const panel = panelRoot.current;
+    const next = panel?.querySelector<HTMLElement>(
+      ".slot-panel-document-content, .slot-panel-answer-input, footer button:not(:disabled), .slot-panel-item-clickable, .slot-panel-close",
+    );
+    next?.focus({ preventScroll: true });
+  }, [state.panel]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
         return;
       if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      onClose();
+      dismiss();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [dismiss]);
   return (
     <section
       className="inline-slot-panel"
+      data-expanded={resizable && expanded}
+      ref={panelRoot}
+      onFocusCapture={(event) => {
+        lastFocused.current = event.target;
+      }}
+      onBlurCapture={(event) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          lastFocused.current = null;
+      }}
       aria-label={state.panel.title}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          !event.currentTarget.querySelector("dialog[open]")
+        ) {
           event.stopPropagation();
-          onClose();
+          dismiss();
         }
       }}
     >
       <style>{panelStyles}</style>
-      <PanelContent panel={state.panel} onClose={onClose} />
+      <SizeControl value={sizeControl}>
+        <PanelContent panel={state.panel} onClose={onClose} />
+      </SizeControl>
     </section>
+  );
+}
+
+function CanvasControls({
+  panel,
+}: {
+  panel: Extract<PanelConfig, { type: "canvas" }>;
+}) {
+  const viewer = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <ActionButton
+        action={{
+          id: "export-svg",
+          label: "Export SVG",
+          onClick: () => downloadCanvasSvg(panel.document),
+        }}
+      />
+      <button
+        type="button"
+        className="slot-panel-action"
+        style={styles.actionButton}
+        onClick={() => {
+          viewer.current?.showModal();
+          setExpanded(true);
+        }}
+      >
+        Expand
+      </button>
+      <dialog
+        ref={viewer}
+        className="slot-drawing-viewer"
+        aria-label={panel.title}
+        onClose={() => setExpanded(false)}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <header>
+          <h2 style={styles.title}>{panel.title}</h2>
+          <button
+            type="button"
+            aria-label="Close drawing"
+            style={styles.closeButton}
+            onClick={() => viewer.current?.close()}
+          >
+            <CloseIcon />
+          </button>
+        </header>
+        {expanded && (
+          <CanvasPanel document={panel.document} change={panel.change} />
+        )}
+      </dialog>
+    </>
   );
 }
 
@@ -98,22 +226,22 @@ function PanelContent({
   onClose: () => void;
 }) {
   switch (panel.type) {
+    case "scene": {
+      const frame = { ...panel, actions: undefined };
+      return (
+        <PanelLayout panel={frame} onClose={onClose}>
+          <SceneSurface panel={panel} />
+        </PanelLayout>
+      );
+    }
     case "canvas":
       return (
         <PanelLayout
           panel={panel}
           onClose={onClose}
-          input={
-            <ActionButton
-              action={{
-                id: "export-svg",
-                label: "Export SVG",
-                onClick: () => downloadCanvasSvg(panel.document),
-              }}
-            />
-          }
+          input={<CanvasControls panel={panel} />}
         >
-          <CanvasPanel document={panel.document} />
+          <CanvasPanel document={panel.document} change={panel.change} />
         </PanelLayout>
       );
     case "document":
@@ -147,6 +275,7 @@ function PanelLayout({
   input?: ReactNode;
   pending?: boolean;
 }) {
+  const sizeControl = useContext(SizeControl);
   const progress = panel.progress;
   return (
     <>
@@ -184,6 +313,7 @@ function PanelLayout({
             </div>
           )}
         </div>
+        {sizeControl}
         <button
           type="button"
           onClick={onClose}
@@ -307,6 +437,7 @@ function DocumentPanel({ config, onClose }: DocumentPanelProps) {
   return (
     <PanelLayout panel={config} onClose={onClose}>
       <div
+        tabIndex={0}
         className="slot-panel-body slot-panel-document-content"
         style={styles.content}
       >
@@ -391,7 +522,10 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
                 setDraft(event.currentTarget.value);
               }}
               placeholder={config.answerInput.placeholder ?? "Type your answer"}
-              maxLength={config.answerInput.maxLength}
+              maxLength={Math.min(
+                config.answerInput.maxLength ?? SLOT_ANSWER_MAX_LENGTH,
+                SLOT_ANSWER_MAX_LENGTH,
+              )}
               disabled={!canSubmit}
               style={styles.answerInput}
               className="slot-panel-answer-input"
@@ -481,20 +615,36 @@ interface GridPanelProps {
   onClose: () => void;
 }
 
+function animateMarks(nodes: Element[]) {
+  return nodes.map((node) =>
+    node.animate(
+      [
+        { transform: "scale(.62) rotate(-8deg)" },
+        { transform: "scale(1.12) rotate(3deg)", offset: 0.6 },
+        { transform: "scale(1)" },
+      ],
+      { duration: 300, easing: "ease-out" },
+    ),
+  );
+}
+
 function GridPanel({ config, onClose }: GridPanelProps) {
+  const grid = usePanelChange<HTMLDivElement>(config.change, animateMarks);
   const { emptyMessage, columns, cells, result } = config;
   const hasVisibleGrid = cells.some(
-    (cell) => cell.label.trim().length > 0 || typeof cell.onClick === "function",
+    (cell) =>
+      cell.label.trim().length > 0 || typeof cell.onClick === "function",
   );
 
   return (
     <PanelLayout panel={config} onClose={onClose}>
       <div
+        ref={grid}
         className="slot-panel-body slot-panel-grid-content"
         style={styles.gridContent}
       >
         <div className="slot-panel-grid-viewport" style={styles.gridViewport}>
-          {result ? (
+          {result && !config.retainGridOnResult ? (
             <GridResult result={result} />
           ) : !hasVisibleGrid ? (
             <div className="slot-panel-grid-empty" style={styles.emptyState}>
@@ -505,7 +655,8 @@ function GridPanel({ config, onClose }: GridPanelProps) {
               className="slot-panel-grid"
               style={{
                 ...styles.grid,
-                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${columns}, var(--cell-size))`,
+                gridAutoRows: "var(--cell-size)",
                 ["--slot-panel-grid-columns" as string]: String(columns),
                 ["--slot-panel-grid-rows" as string]: String(
                   Math.max(1, Math.ceil(cells.length / columns)),
@@ -578,12 +729,13 @@ function GridCell({ cell, index }: GridCellProps) {
       style={{
         ...styles.gridCell,
         ...statusStyle,
-        animationDelay: `${index * 30}ms`,
         cursor: clickable ? "pointer" : "default",
       }}
     >
       {interaction.error ? <span role="alert">{interaction.error}</span> : null}
-      <span style={styles.gridCellLabel}>{cell.label || "\u00A0"}</span>
+      <span data-change-id={cell.id} style={styles.gridCellLabel}>
+        {cell.label || "\u00A0"}
+      </span>
       {cell.sublabel && (
         <span style={styles.gridCellSublabel}>{cell.sublabel}</span>
       )}
@@ -600,6 +752,52 @@ interface ListPanelProps {
   onClose: () => void;
 }
 
+function ListEntry({
+  entry,
+  submit,
+}: {
+  entry: NonNullable<ListPanelConfig["entry"]>;
+  submit: ListPanelConfig["onSubmit"];
+}) {
+  const [text, setText] = useState("");
+  const action = usePanelAction();
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <form
+        className="slot-entry"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!submit || !text.trim()) return;
+          void action
+            .run(async () => {
+              await submit(text.trim());
+              setText("");
+            })
+            .then(() => field.current?.focus());
+        }}
+      >
+        <input
+          ref={field}
+          aria-label={entry.placeholder}
+          placeholder={entry.placeholder}
+          value={text}
+          readOnly={action.pending}
+          disabled={!submit}
+          maxLength={entry.maxLength}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button
+          type="submit"
+          disabled={!text.trim() || action.pending || !submit}
+        >
+          {action.pending ? "Working…" : entry.label}
+        </button>
+      </form>
+      {action.error && <p role="alert">{action.error}</p>}
+    </>
+  );
+}
 function ListPanel({ config, onClose }: ListPanelProps) {
   const { emptyMessage, items, sections } = config;
 
@@ -611,7 +809,15 @@ function ListPanel({ config, onClose }: ListPanelProps) {
     <PanelLayout panel={config} onClose={onClose}>
       {/* Content */}
       <div className="slot-panel-body" style={styles.content}>
-        {!hasItems ? (
+        {config.scene && <Landscape scene={config.scene} />}
+        {config.entry && (
+          <ListEntry
+            key={config.entry.id}
+            entry={config.entry}
+            submit={config.onSubmit}
+          />
+        )}
+        {!hasItems && !config.scene && (emptyMessage || !config.entry) ? (
           <div style={styles.emptyState}>
             <p style={styles.emptyText}>{emptyMessage ?? "No items"}</p>
           </div>
@@ -647,7 +853,7 @@ function PanelSection({ section }: PanelSectionProps) {
   );
 
   return (
-    <section style={styles.section}>
+    <section style={styles.section} aria-label={section.title}>
       <div style={styles.sectionHeader}>
         <h3 style={styles.sectionTitle}>
           {section.collapsible ? (
@@ -767,6 +973,15 @@ function PanelItem({ item, index }: PanelItemProps) {
         <span
           style={{
             ...styles.itemLabel,
+            ...(item.emphasis === "metric"
+              ? {
+                  fontFamily: "var(--font-display, inherit)",
+                  fontSize: 32,
+                  lineHeight: 1.05,
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                }
+              : {}),
             ...(item.checked && styles.itemLabelChecked),
           }}
         >
@@ -774,6 +989,19 @@ function PanelItem({ item, index }: PanelItemProps) {
         </span>
         {item.sublabel && (
           <span style={styles.itemSublabel}>{item.sublabel}</span>
+        )}
+        {item.progress && (
+          <progress
+            className="slot-item-progress"
+            aria-label={item.progress.label ?? "Progress"}
+            value={item.progress.current}
+            max={item.progress.total}
+          />
+        )}
+        {item.actionLabel && item.onClick && (
+          <span className="slot-item-action">
+            {interaction.pending ? "Working…" : item.actionLabel}
+          </span>
         )}
         {interaction.error ? (
           <span role="alert">{interaction.error}</span>
@@ -800,16 +1028,18 @@ function ActionButton({
 }: ActionButtonProps) {
   const interaction = usePanelAction();
   const variantStyle = getActionVariantStyle(action.variant);
-  const disabled =
-    action.disabled === true || forceDisabled || interaction.pending;
+  const disabled = action.disabled === true || forceDisabled;
 
   return (
     <>
       <button
         onClick={() => {
-          if (!disabled) void interaction.run(action.onClick);
+          if (!disabled && !interaction.pending)
+            void interaction.run(action.onClick);
         }}
         disabled={disabled}
+        aria-disabled={interaction.pending || undefined}
+        aria-busy={interaction.pending || undefined}
         style={
           appearance === "section"
             ? styles.sectionActionButton
@@ -993,10 +1223,17 @@ const panelStyles = `
   }
 
 
+  .slot-item-progress { width:100%; height:6px; appearance:none;accent-color:var(--accent,#6846c8); margin-top:3px; }
+  .slot-item-progress::-webkit-progress-bar {background:var(--bg-tertiary,#ece6fc); border-radius:6px}
+  .slot-item-progress::-webkit-progress-value {background:var(--accent,#6846c8);border-radius:6px}
+  .slot-item-action { color:var(--accent,#6846c8); font-weight:700; font-size:12px; }
   .slot-panel-heading { min-width: 0; flex: 1; }
   .slot-panel-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slot-panel-header { gap: 12px; }
-  .slot-panel-close { flex-shrink: 0; }
+  .slot-panel-resize,.slot-panel-close { flex-shrink: 0; }
+  .slot-panel-resize { margin-right:-9px; }
+  .slot-panel-resize:hover,.slot-panel-close:hover { background:var(--accent-dim,#8361ed20); }
+  .slot-panel-sheet:has(.scene-surface) {height:min(460px,85dvh)}
   .slot-panel-status { display: block; font-size: 12px; color: var(--text-muted, #94a3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slot-panel-status-success { color: var(--success, #4ade80); }
   .slot-panel-status-warning { color: var(--warning, #fbbf24); }
@@ -1004,16 +1241,37 @@ const panelStyles = `
   .slot-panel-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted, #94a3b8); }
   .slot-panel-progress-track { height: 3px; width: 64px; background: var(--bg-tertiary, #334155); border-radius: 4px; overflow: hidden; }
   .slot-panel-progress-track > span { display: block; height: 100%; background: var(--accent, #5a9bc4); }
+.panel-scene {margin:0 0 10px;display:flex;align-items:center;gap:8px}
+ .panel-landscape {display:block;width:100%;height:auto;border-radius:16px}
+ .panel-scene figcaption {flex:1 1 0;min-width:0;display:grid;gap:5px;overflow-wrap:anywhere}
+ .panel-scene figcaption strong {font:600 19px/1.15 var(--font-display,system-ui)}
+ .panel-scene figcaption span {font-size:13px;color:var(--text-muted,inherit)}
+ .panel-scene figcaption + svg {width:min(34%,108px);flex:none}
+ @media (prefers-reduced-motion:no-preference) {
+ .panel-landscape[data-motion=true] .sky-drift {animation:sky-drift 8s ease-in-out infinite alternate}
+ .panel-landscape[data-motion=true] .sky-fall {animation:sky-fall 1.45s linear infinite}
+ .panel-landscape[data-motion=true] .sky-fly {animation:sky-fly 4s ease-in-out infinite alternate}
+ }
+ @keyframes sky-drift {to{transform:translateX(13px)}}
+ @keyframes sky-fall {from{opacity:0;transform:translateY(-7px)}50%{opacity:1}to{opacity:0;transform:translate(-6px,12px)}}
+ @keyframes sky-fly {50%{transform:translate(15px,8px)}to{transform:translate(31px,-10px)}}
+ .slot-entry{display:flex;gap:8px;margin-bottom:10px;}
+ .slot-entry input,.slot-entry button {min-width:0;font:inherit;font-size:14px;padding:10px 12px;color:inherit;background:var(--bg-glass,transparent);border:1px solid var(--border-strong,currentColor);border-radius:12px}
+ .slot-entry input {flex:1}
+ .slot-entry button {cursor:pointer;font-weight:650;background:var(--bg-tertiary,transparent)}
+ .slot-entry button:disabled{opacity:.6;cursor:default}
+ .slot-entry :focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:1px}
   .slot-panel-body { min-width: 0; overscroll-behavior: contain; }
   .slot-panel-document-content { min-height: 0; }
   .slot-panel-document-body { min-width: 0; }
-  .slot-panel-grid-viewport { min-height: 0; }
+  .slot-panel-grid-viewport { min-height: 0; container-type:size; }
   .slot-panel-grid {
-    width: 168px;
-    height: 168px;
-    max-width: 100%;
-    max-height: 100%;
-    aspect-ratio: var(--slot-panel-grid-columns, 1) / var(--slot-panel-grid-rows, 1);
+    --cell-size: clamp(32px, min(
+      calc((100cqw + 4px) / var(--slot-panel-grid-columns) - 4px),
+      calc((100cqh + 4px) / var(--slot-panel-grid-rows) - 4px)
+    ), 56px);
+    flex:none;
+    margin:auto;
   }
   .slot-panel-grid-cell { min-width: 32px; min-height: 32px; }
   .slot-panel-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border-top: 1px solid var(--border, #334155); overflow-x: auto; }
@@ -1023,6 +1281,15 @@ const panelStyles = `
   .slot-panel-cards-content { overflow: hidden; }
   .slot-panel-cards-result { flex-shrink: 0; max-height: 45%; overflow: auto; }
 
+  .slot-drawing-viewer {
+    box-sizing:border-box; width:96vw; height:92vh; margin:auto;
+    color:var(--text-primary); background:var(--bg-secondary, white);
+    padding:0; border:1px solid var(--border-strong); border-radius:20px;
+  }
+  .slot-drawing-viewer[open] { display:flex; flex-direction:column; }
+  .slot-drawing-viewer header {display:flex;align-items:center;justify-content:space-between;padding:10px 14px}
+  .slot-drawing-viewer h2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .slot-drawing-viewer::backdrop {background:#30284680}
   .slot-panel-sheet::backdrop {
     background-color: rgba(0, 0, 0, 0.6);
     backdrop-filter: blur(4px);
@@ -1135,6 +1402,8 @@ const panelStyles = `
     background: var(--bg-glass, rgba(30, 41, 59, 0.8));
   }
 
+  .slot-panel-action[aria-busy="true"], .slot-panel-section-action[aria-busy="true"] { cursor: progress; }
+
   .slot-panel-section-action:hover {
     color: var(--text-primary, #f1f5f9);
     background: var(--bg-glass, rgba(30, 41, 59, 0.8));
@@ -1159,10 +1428,6 @@ const panelStyles = `
     cursor: not-allowed;
   }
 
-  .slot-panel-grid-cell {
-    animation: slotPanelItemFadeIn 200ms ease-out backwards;
-  }
-
   .slot-panel-grid-cell:hover:not(:disabled) {
     border-color: var(--accent, #5a9bc4);
     background: var(--bg-glass-light, rgba(51, 65, 85, 0.6));
@@ -1174,7 +1439,7 @@ const panelStyles = `
 
   .slot-panel-grid-cell:focus-visible:not(:disabled) {
     outline: 2px solid var(--accent, #5a9bc4);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
   .slot-panel-grid-cell:disabled {
@@ -1278,16 +1543,16 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
-    padding: "var(--slot-panel-content-padding, 16px 20px 20px)",
+    padding: "4px 8px",
   },
   gridViewport: {
     flex: "1 1 0",
     minHeight: 0,
     width: "100%",
     display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
+    alignItems: "safe center",
+    justifyContent: "safe center",
+    overflow: "auto",
   },
   gridResult: {
     width: "100%",
@@ -1382,8 +1647,7 @@ const styles: Record<string, CSSProperties> = {
   },
   grid: {
     display: "grid",
-    gap: "8px",
-    margin: "0 auto",
+    gap: "4px",
   },
   gridCell: {
     display: "flex",

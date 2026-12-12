@@ -1,14 +1,12 @@
 import type { CharacterVariant } from "./types";
-import { humanVariant } from "./human";
-import { einsteinVariant } from "./einstein";
+import { builtInVariants, humanVariant } from "./built-ins";
 
 /**
  * Registry of all available character variants
  */
-const variantRegistry = new Map<string, CharacterVariant>([
-  [humanVariant.id, humanVariant],
-  [einsteinVariant.id, einsteinVariant],
-]);
+const variantRegistry = new Map<string, CharacterVariant>(
+  builtInVariants.map((variant) => [variant.id, variant]),
+);
 
 /**
  * Get a character variant by ID

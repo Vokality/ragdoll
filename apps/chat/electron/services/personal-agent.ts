@@ -14,6 +14,7 @@ import {
   type AgentToolService,
   type AgentTurnEvents,
 } from "./agent-service.js";
+import type { ToolActivityService } from "./tool-activity-service.js";
 import type { AgentToolHistory } from "./tool-history-service.js";
 import type { UserProfileService } from "./user-profile-service.js";
 import { refreshMemorySummary } from "./memory-summary-service.js";
@@ -114,6 +115,10 @@ class PersonalTools implements AgentToolService {
       ? [...tools, MEMORY_TOOL, SEARCH_MEMORY_TOOL]
       : [...tools, SEARCH_MEMORY_TOOL];
   }
+  getToolActivity(name: string) {
+    return this.inner.getToolActivity?.(name);
+  }
+
   getToolsForExtension(id: string): readonly ToolDefinition[] {
     return this.inner.getToolsForExtension(id);
   }
@@ -173,6 +178,7 @@ export class PersonalAgent implements AgentRunner {
     private readonly config: AgentModelConfig,
     private readonly sessions: AgentResponseSessionFactory,
     private readonly history: AgentToolHistory,
+    private readonly activity?: ToolActivityService,
   ) {}
 
   private async runner(
@@ -205,6 +211,7 @@ export class PersonalAgent implements AgentRunner {
       },
       this.sessions,
       this.history,
+      this.activity,
     );
   }
 

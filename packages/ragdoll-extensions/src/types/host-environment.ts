@@ -1,3 +1,5 @@
+import type { HostDailyActivity } from "../daily-activity.js";
+import type { HostSignals } from "../host-context.js";
 /**
  * Host environment capability contracts shared with every extension at runtime.
  */
@@ -12,16 +14,10 @@ import type {
 /**
  * Core capability buckets that a host environment can expose.
  */
-export type ExtensionHostCapability =
-  | "storage"
-  | "notifications"
-  | "conversationEvents"
-  | "timers"
-  | "scheduler"
-  | "ipc"
-  | "logger"
-  | "oauth"
-  | "config";
+export type ExtensionHostCapability = Exclude<
+  keyof ExtensionHostEnvironment,
+  "capabilities"
+>;
 
 /** Persisted conversation events use `domain.event` names. */
 export const CONVERSATION_EVENT_TYPE_PATTERN =
@@ -61,6 +57,8 @@ export interface ConversationEventInput<
   /** Tool owned by this extension that must succeed before the event turn may finish. */
   requiredToolName?: string;
   deduplicationKey?: string;
+  /** Only the latest pending event of this type for this extension remains useful. */
+  replacesPending?: boolean;
 }
 
 export interface PublishedConversationEvent {
@@ -86,6 +84,8 @@ export interface HostStorageCapability {
  * Timers surface for scheduling callbacks.
  */
 export interface HostTimersCapability {
+  /** Reconcile wall-clock deadlines after a suspended host resumes. */
+  onResume?(listener: () => void): () => void;
   setTimeout(callback: () => void, delayMs: number): unknown;
   clearTimeout(handle: unknown): void;
   setInterval(callback: () => void, intervalMs: number): unknown;
@@ -170,8 +170,9 @@ export interface HostConfigCapability {
 /**
  * Environment object delivered to every extension at runtime.
  */
-export interface ExtensionHostEnvironment {
+export interface ExtensionHostEnvironment extends Partial<HostSignals> {
   readonly capabilities: ReadonlySet<ExtensionHostCapability>;
+  readonly dailyActivity?: HostDailyActivity;
   readonly storage?: HostStorageCapability;
   readonly notifications?: NotificationCallback;
   readonly conversationEvents?: HostConversationEventsCapability;
@@ -198,6 +199,11 @@ export interface ExtensionHostEnvironment {
  * A host must both list the capability in `capabilities` and provide this field.
  */
 export const HOST_CAPABILITY_FIELDS = {
+  lifecycle: "lifecycle",
+  appWindow: "appWindow",
+  power: "power",
+  connectivity: "connectivity",
+  dailyActivity: "dailyActivity",
   storage: "storage",
   notifications: "notifications",
   conversationEvents: "conversationEvents",
@@ -207,7 +213,4 @@ export const HOST_CAPABILITY_FIELDS = {
   logger: "logger",
   oauth: "oauth",
   config: "config",
-} as const satisfies Record<
-  ExtensionHostCapability,
-  keyof ExtensionHostEnvironment
->;
+} as const satisfies { [K in ExtensionHostCapability]: K };

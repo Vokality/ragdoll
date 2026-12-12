@@ -19,11 +19,6 @@ if (
   throw new Error("Run browser tests through the test:browser script");
 }
 app.setPath("userData", profile);
-// Linux CI runs fixture pages in an isolated disposable process under Xvfb.
-if (process.platform === "linux") {
-  app.commandLine.appendSwitch("enable-unsafe-swiftshader");
-  app.commandLine.appendSwitch("use-angle", "swiftshader");
-}
 app.on("window-all-closed", () => {});
 
 async function run(): Promise<void> {

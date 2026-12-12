@@ -1,3 +1,4 @@
+import type { ConnectionRecord } from "../../shared/connections.js";
 import { z } from "zod";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -6,7 +7,6 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ConnectionRecord } from "../electron-api.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import type { OAuthRedirectService } from "./oauth-loopback-service.js";
 import {
