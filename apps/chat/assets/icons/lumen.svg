@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1=".28" y1="0" x2=".74" y2="1">
+      <stop stop-color="#a48aff"/>
+      <stop offset=".45" stop-color="#7654ed"/>
+      <stop offset="1" stop-color="#4421b5"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".52"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#240667" stop-opacity=".35"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".4" cy=".19" r=".85">
+      <stop stop-color="#fff9a4"/>
+      <stop offset=".54" stop-color="#ffdb4c"/>
+      <stop offset="1" stop-color="#ffac28"/>
+    </radialGradient>
+    <linearGradient id="edge" x2=".15" y2="1">
+      <stop stop-color="#fffed0"/>
+      <stop offset=".55" stop-color="#ffdc58"/>
+      <stop offset="1" stop-color="#ff991e"/>
+    </linearGradient>
+    <path id="tile" d="M329 100H695C780 100 815 110 851 137Q886 163 905 210C919 246 924 275 924 329V695C924 780 914 815 887 851Q861 886 814 905C778 919 749 924 695 924H329C244 924 209 914 173 887Q138 861 119 814C105 778 100 749 100 695V329C100 244 110 209 137 173Q163 138 210 119C246 105 275 100 329 100Z"/>
+    <path id="star" d="M455 247Q510 145 569 247L638 372 782 398Q892 419 814 506L713 611 733 752Q744 860 645 817L512 754 379 817Q280 860 291 752L311 611 210 506Q132 419 242 398L386 372Z"/>
+    <path id="glint" d="M0-62Q7-8 53 0Q7 8 0 62Q-7 8-53 0Q-7-8 0-62"/>
+  </defs>
+  <use href="#tile" fill="#341092" y="9"/>
+  <use href="#tile" fill="url(#sky)" stroke="url(#rim)" stroke-width="9"/>
+  <g fill="#fff9d6">
+    <use href="#glint" transform="translate(249 287) scale(.87)"/>
+    <use href="#glint" transform="translate(731 223) scale(.68)"/>
+    <use href="#glint" transform="translate(830 649) scale(.82)"/>
+  </g>
+  <g transform="rotate(-9 512 512)" stroke-linejoin="round" stroke-linecap="round">
+    <use href="#star" y="38" stroke="#2d156e" stroke-width="48" opacity=".34"/>
+    <use href="#star" y="15" fill="#ec7313" stroke="#211642" stroke-width="39"/>
+    <use href="#star" stroke="#211642" stroke-width="39"/>
+    <use href="#star" fill="url(#sun)" stroke="url(#edge)" stroke-width="15"/>
+    <g fill="#ff8062">
+      <ellipse cx="366" cy="580" rx="44" ry="24"/>
+      <ellipse cx="658" cy="580" rx="44" ry="24"/>
+    </g>
+    <rect x="367" y="443" width="66" height="106" rx="33" fill="#27193f"/>
+    <circle cx="392" cy="468" r="12" fill="#fff"/>
+    <path d="M580 517Q617 454 662 510" fill="none" stroke="#27193f" stroke-width="36"/>
+    <path d="M457 571Q512 656 568 571" fill="none" stroke="#27193f" stroke-width="33"/>
+    <path d="M480 286L496 258Q505 243 513 243" fill="none" stroke="#fffde2" stroke-width="19"/>
+  </g>
+</svg>
