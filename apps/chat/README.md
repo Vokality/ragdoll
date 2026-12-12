@@ -1,8 +1,8 @@
 # Lumen
 
-Lumen is the Electron desktop assistant in the [Ragdoll monorepo](../../README.md). It combines an animated character, streaming chat, interactive extension cards, web search with source pills, and MCP connections that the agent can use on the user's behalf. The workspace package name is `lumen`; its source directory remains `apps/chat`.
+Lumen is the Electron app in the [Ragdoll monorepo](../../README.md). It hosts five animated characters, streaming chat, eleven interactive cards, web search and MCP connections. The workspace package is `lumen`.
 
-For an overview, example requests, and connection setup, start with the [root README](../../README.md).
+[Download the desktop app](https://github.com/Vokality/ragdoll/releases/latest) or follow the [installation guide](https://vokality.github.io/ragdoll/getting-started.html). For examples of cards, reminders and features you can switch off, see [How to use Lumen](../../docs/site/using-lumen.md).
 
 ## Run locally
 
@@ -25,7 +25,7 @@ On first launch, choose OpenAI or Grok and enter that provider’s API key. No r
 - **Features:** enable or disable supported built-in extensions.
 - **Integrations:** configure installed extensions that require settings or sign-in.
 - **Extension library:** install Ragdoll extensions from GitHub and manage updates.
-- **Data:** clear the conversation and its recorded execution history.
+- **Chat data** clears the conversation and its recorded execution history.
 
 Click the character in chat or focus it and press Space to see it wink or nod. This stays on your device and sends no message. Use **Jump to latest** after scrolling up to read older replies.
 

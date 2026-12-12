@@ -1,27 +1,20 @@
-## Screenshots
+## Interactive cards in Lumen
+
+Use the Cards menu to open any of the eleven built-in cards. You can also ask Lumen to open one while you chat. Enlarge a card with the diagonal arrows or close it to bring your character back to full size.
 
 <div class="product-gallery">
-
 <figure>
-
-![Lumen suggests a morning plan in chat](/screenshots/lumen-chat.png)
-
-<figcaption>Planning a morning in chat.</figcaption>
+<img src="./public/screenshots/lumen-weather.png" alt="Zia shows the Paris forecast and suggests a dry afternoon for the picnic." width="450" height="720">
+<figcaption><strong>Weather</strong> shows the next dry spell in your saved city. Open the hourly forecast to pick a time.</figcaption>
 </figure>
-
 <figure>
-
-![Lumen opens an interactive task card above the conversation](/screenshots/lumen-tasks.png)
-
-<figcaption>The task card open above the conversation.</figcaption>
+<img src="./public/screenshots/lumen-tasks.png" alt="Milo shows a checklist with croissants, a thermos and a blanket." width="450" height="720">
+<figcaption><strong>Tasks</strong> turns a request into a checklist. Select a task to focus on it or tick the box to finish it.</figcaption>
 </figure>
-
+<figure>
+<img src="./public/screenshots/lumen-garden.png" alt="Maple tends two flowers and a violet one step away from blooming." width="450" height="720">
+<figcaption><strong>Virtual garden</strong> grows as you finish tasks and check in on habits. This violet needs one more step to bloom.</figcaption>
+</figure>
 </div>
 
-## What Lumen is
-
-Lumen is a desktop chat assistant built on Electron and the Ragdoll character framework. It talks to OpenAI or Grok, calls tools, opens and closes extension cards, and can take several steps before it replies. An animated character sits next to the conversation the whole time.
-
-These pages describe the current source version in the [Ragdoll repository](https://github.com/Vokality/ragdoll). Lumen runs only as a desktop app; there is no web version.
-
-Start with [Getting started](./getting-started.md), then try the examples in [How to use Lumen](./using-lumen.md).
+[Choose your character](./using-lumen.md#choosing-a-character) or [try a request](./getting-started.md#your-first-conversation). The screenshots use example conversations and data.

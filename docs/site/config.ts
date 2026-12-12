@@ -1,7 +1,7 @@
 export const site = {
   title: "Lumen",
   description:
-    "Documentation for Lumen: setup, everyday use, MCP connections, and extension development.",
+    "Download Lumen for macOS, Windows or Linux. Choose a character, set up chat, connect services and build interactive extensions.",
   base: "/ragdoll/",
   origin: "https://vokality.github.io",
   repository: "https://github.com/Vokality/ragdoll",
@@ -45,45 +45,43 @@ export const navigation = [
   },
 ];
 
+export const characters = [
+  { name: "Pixel", id: "pixel" },
+  { name: "Milo", id: "milo" },
+  { name: "Zia", id: "zia" },
+  { name: "Dr. Pip", id: "pip" },
+  { name: "Maple", id: "maple" },
+] as const;
+
 export const home = {
-  name: "Lumen / Documentation",
-  title: "Lumen documentation",
   tagline:
-    "Lumen is a desktop chat assistant with an animated character, tool cards, and MCP connections. These guides cover setup, daily use, and writing extensions.",
-  actions: [
-    { title: "Get started", path: "getting-started.html", primary: true },
-    {
-      title: "Build an extension",
-      path: "extensions/first-extension.html",
-      primary: false,
-    },
-  ],
+    "Lumen is a desktop AI assistant. Plan a picnic, check the forecast and tick off your packing list in one conversation.",
   features: [
     {
-      title: "Get started",
+      title: "Everyday tools",
       details:
-        "Build Lumen from source, add an OpenAI or xAI key, and send a first request.",
-      path: "getting-started.html",
-      label: "Set up Lumen",
+        "Sketch on Canvas, review flash cards, save notes or start a focus timer. Follow web search results back to their sources.",
+      path: "using-lumen.html#built-in-features",
+      label: "Explore the tools",
     },
     {
-      title: "Use Lumen",
+      title: "Daily companions",
       details:
-        "Tasks, notes, the focus timer, flash cards, the canvas, web search, settings, and where your data goes.",
-      path: "using-lumen.html",
-      label: "Use Lumen",
+        "Track habits, grow a garden and see today’s tasks and weather in your briefing. Choose which companions to keep.",
+      path: "using-lumen.html#optional-companions",
+      label: "Set up companions",
     },
     {
-      title: "Connect through MCP",
+      title: "MCP connections",
       details:
-        "Add a Streamable HTTP MCP server, sign in with OAuth or a token, and turn agent access on or off per connection.",
+        "Connect a service with OAuth or a token. Decide which connections Lumen can use when you ask for help.",
       path: "mcp/",
       label: "Connect a service",
     },
     {
-      title: "Write an extension",
+      title: "Extension development",
       details:
-        "Add tools and cards with the Ragdoll extension framework. Lumen provides storage, configuration, OAuth, and notifications.",
+        "Build a tool or an interactive card with Ragdoll. Use typed signals for connectivity, power and window focus.",
       path: "extensions/",
       label: "Build an extension",
     },

@@ -1,13 +1,13 @@
 # Authentication and access
 
-Lumen's Electron main process handles MCP sign-in and stores the credentials. The model asks for tool calls; it never sees access or refresh tokens.
+Check which sign-in method your MCP server supports. Lumen handles authentication on your computer and keeps access and refresh tokens out of model requests.
 
 ## Supported connections
 
 | Requirement        | Support                                                                                                                                 |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Transport          | Streamable HTTP                                                                                                                         |
-| Server URL         | HTTPS; plain HTTP only for localhost and loopback addresses                                                                             |
+| Server URL         | HTTPS, with plain HTTP allowed only for localhost and loopback addresses                                                                             |
 | Authentication     | None, a bearer access token, or OAuth authorization code with a public client                                                           |
 | OAuth registration | A pre-registered public client ID, dynamic registration if the provider supports it, or an optional hosted client metadata document URL |
 | Callback           | Local loopback, optionally on a fixed port                                                                                              |

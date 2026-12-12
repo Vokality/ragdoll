@@ -1,32 +1,28 @@
+<h1><img src="apps/chat/assets/icons/linux/128x128.png" alt="" width="48" align="absmiddle" /> Lumen</h1>
+
+Lumen is a desktop AI assistant built on Ragdoll. Choose one of five animated characters, chat with OpenAI or Grok, and work with eleven interactive cards. Ask Lumen to plan a picnic, then check the forecast and tick off the packing list without leaving the conversation.
+
+**[Download Lumen for macOS, Windows or Linux](https://github.com/Vokality/ragdoll/releases/latest)** · [Installation guide](https://vokality.github.io/ragdoll/getting-started.html) · [Documentation](https://vokality.github.io/ragdoll/)
+
+On a Mac, choose the signed and notarized `mac-arm64.dmg` for Apple silicon or `mac-x64.dmg` for Intel. Chat requires your own OpenAI or xAI API key.
+
 <p align="center">
-  <img src="apps/chat/assets/icons/ragdoll.png" alt="Lumen" width="180" />
+  <img src="docs/site/public/screenshots/lumen-chat.png" alt="Pixel helps plan a picnic in Paris" width="31%" />
+  <img src="docs/site/public/screenshots/lumen-tasks.png" alt="Milo shows a packing checklist above chat" width="31%" />
+  <img src="docs/site/public/screenshots/lumen-garden.png" alt="Maple shows a violet one step away from blooming in the virtual garden" width="31%" />
 </p>
-
-<h1 align="center">Lumen</h1>
-
-Lumen is a desktop AI assistant with an animated character and tools that act on your requests. Chat with it, manage tasks, save longer notes on a card, start a focus timer, build flash cards, draw on a canvas, or connect services through MCP. Interactive cards open beside the conversation, with the character tucked into the corner so you can keep chatting while you work.
-
-<p align="center">
-  <img src="docs/site/public/screenshots/lumen-chat.png" alt="Lumen suggesting a morning plan in a conversation" width="340" />
-  <img src="docs/site/public/screenshots/lumen-tasks.png" alt="Lumen's task card open above the same conversation" width="340" />
-</p>
-
-The Ragdoll monorepo contains Lumen, its React character and extension frameworks, and first-party extensions.
-
-## Documentation
-
-Lumen’s documentation covers [getting started](docs/site/getting-started.md), [using the app](docs/site/using-lumen.md), [MCP connections](docs/site/mcp/index.md), and [extension development](docs/site/extensions/index.md). Read the published guides at **https://vokality.github.io/ragdoll/**. See [documentation development](docs/README.md) for local preview commands.
 
 ## What you can do
 
-- The agent can make multiple tool calls, open and close cards, and follow up with a result. Quick requests default to a direct response; longer work can include a brief model-generated acknowledgment.
-- Tasks, notes, a focus timer, flash cards, tic-tac-toe, and a drawing canvas are included.
-- Add MCP connections in Settings, sign in with OAuth or supply an access token, then choose which connections the agent may use.
-- Ask for current information or web research. Search citations appear as clickable source pills below the answer.
-- User and assistant messages support Markdown, including lists, code blocks, tables, and task lists, while assistant replies stream.
-- Lumen learns your name through conversation and can remember small preferences in a local profile, separate from chat. Review memory and control occasional check-ins under Settings → About you.
-- Lumen saves conversations and tool execution history between sessions, so the agent can distinguish completed actions from interrupted work. It checks fresh state when needed.
-- Ask the character to smile, wink, or change its pose. Choose a character variant and visual theme in Settings.
+- **Choose a character.** Try a wink, nod or head shake with Pixel, Milo, Zia, Dr. Pip or Maple in [Appearance](docs/site/using-lumen.md#choosing-a-character). Watch the character react as Lumen searches the web and uses tools.
+- **Plan your day.** Bring tasks, habits, weather and garden progress together in a daily briefing. Review the suggested prompt before sending it. Each [companion](docs/site/using-lumen.md#optional-companions) has its own switch.
+- **Work in cards.** Keep notes, manage a working list, run a focus timer, study flash cards or play tic-tac-toe. Enlarge a card for more room. Watch Canvas draw and export the result as SVG.
+- **Research and take action.** Follow web citations back to their sources. Connect [MCP services](docs/site/mcp/index.md) and grant agent access separately for each connection.
+- **Control what Lumen remembers.** Review saved preferences and optional check-ins in Settings → About you. Conversation and tool history are stored separately. [See what goes to your provider](docs/site/using-lumen.md#where-data-goes).
+
+## Documentation
+
+Read the [user guide](https://vokality.github.io/ragdoll/using-lumen.html) or [troubleshooting guide](https://vokality.github.io/ragdoll/troubleshooting.html). This monorepo contains the Electron app, the React character framework, the extension framework and first-party extensions. See [extension development](docs/site/extensions/index.md) and [documentation development](docs/README.md) to contribute.
 
 ## Get started from source
 
@@ -81,7 +77,7 @@ Extensions add capabilities and, when applicable, an interactive card. Included 
 
 Install additional Ragdoll extensions from a GitHub repository URL in **Settings → Extensions → Extension library**. If an extension needs configuration, open **Settings → Extensions → Integrations**. An extension must follow the Ragdoll package contract; an arbitrary GitHub project or MCP server is not an installable extension.
 
-To build an extension, start with [`examples/extension-weather`](examples/extension-weather). The host provides storage, configuration, OAuth, notifications, and other runtime services through typed capabilities.
+To build an extension, start with [`examples/extension-weather`](examples/extension-weather). The host provides storage, configuration, OAuth, notifications and [typed device signals](docs/site/extensions/cards-and-host.md) for sleep and wake, power, focus and connectivity.
 
 ## Development
 

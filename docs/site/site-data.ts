@@ -30,6 +30,9 @@ export function localLink(value: string, path: string): string {
   );
   if (!url.pathname.startsWith(site.base))
     throw new Error(`Link escapes documentation: ${value}`);
+  const assets = `${site.base}public/`;
+  if (url.pathname.startsWith(assets))
+    url.pathname = site.base + url.pathname.slice(assets.length);
   url.pathname = url.pathname
     .replace(/\/index\.md$/, "/")
     .replace(/\.md$/, ".html");
@@ -127,6 +130,18 @@ export async function validateLinks(
         element(element) {
           const id = element.getAttribute("id");
           if (id) ids.add(id);
+        },
+      })
+      .on('input[name="character"][value]', {
+        element(element) {
+          const asset = element.getAttribute("value");
+          if (asset) links.push(asset);
+        },
+      })
+      .on('meta[property="og:image"]', {
+        element(element) {
+          const asset = element.getAttribute("content");
+          if (asset) links.push(asset);
         },
       })
       .on("[href], [src]", {
