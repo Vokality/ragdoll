@@ -1,11 +1,13 @@
+import { Button, IconButton } from "./ui/button";
+import { Icon } from "./ui/icons";
 import { MessageMarkdown } from "./message-markdown";
-import { citedResponse } from "../../electron/electron-api";
 import type { ChatMessage } from "../domain/chat";
 import { SourcePills } from "./source-pills";
 import {
+  memo,
   useCallback,
+  useLayoutEffect,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -14,6 +16,8 @@ import {
 import { useSmoothText } from "../hooks/use-smooth-text";
 
 interface ConversationBubblesProps {
+  recovery?: ChatMessage["recovery"];
+  onRetry?: () => void;
   messages: ChatMessage[];
   isStreaming: boolean;
 }
@@ -24,11 +28,12 @@ const PIN_THRESHOLD = 80;
 export function ConversationBubbles({
   messages,
   isStreaming,
+  recovery,
+  onRetry,
 }: ConversationBubblesProps) {
-  // Messages present on first render (a restored conversation) get a gentle
-  // staggered entrance; everything after animates individually on arrival.
-  const [initialCount] = useState(() => messages.length);
-
+  // Whether the user is at (or near) the bottom. Starts pinned.
+  const pinnedRef = useRef(true);
+  const [away, setAway] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollbarVisible, setScrollbarVisible] = useState(false);
   const hideScrollbarRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -38,6 +43,10 @@ export function ConversationBubbles({
   };
   const automaticScrollRef = useRef<number | null>(null);
   const followBottom = useCallback((container: HTMLDivElement) => {
+    if (!pinnedRef.current) {
+      pinnedRef.current = true;
+      setAway(false);
+    }
     const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
     if (container.scrollTop === bottom) return;
     automaticScrollRef.current = bottom;
@@ -50,35 +59,22 @@ export function ConversationBubbles({
     },
     [],
   );
-  // Whether the user is at (or near) the bottom. Starts pinned.
-  const pinnedRef = useRef(true);
   const viewportRef = useRef({ width: 0, height: 0 });
 
-  const responses = useMemo(
-    () =>
-      messages.map((message) =>
-        message.role === "assistant"
-          ? citedResponse(message.content, message.sources)
-          : { content: message.content },
-      ),
-    [messages],
-  );
   const lastMessage = messages[messages.length - 1];
   const lastContent = lastMessage?.content ?? "";
 
   const { smoothedContent, isRevealing } = useAssistantReveal(
     lastMessage,
-    responses.at(-1),
     isStreaming,
   );
 
   // Follow new content only while the user hasn't scrolled up to read;
   // their own new message always snaps the view back down.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
     if (pinnedRef.current || lastMessage?.role === "user") {
-      pinnedRef.current = true;
       followBottom(container);
     }
   }, [
@@ -88,13 +84,14 @@ export function ConversationBubbles({
     smoothedContent,
     isStreaming,
     lastMessage?.role,
+    recovery,
   ]);
 
-  const hasConversation = messages.length > 0 || isStreaming;
+  const hasConversation = messages.length > 0;
 
   // Resizing the window or opening a card changes the viewport without a new
   // message. Keep the latest reply visible only while the reader is following it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
     const observer = new ResizeObserver(() => {
@@ -102,7 +99,8 @@ export function ConversationBubbles({
         width: container.clientWidth,
         height: container.clientHeight,
       };
-      if (pinnedRef.current) followBottom(container);
+      if (pinnedRef.current || container.scrollHeight <= container.clientHeight)
+        followBottom(container);
     });
     observer.observe(container);
     if (container.firstElementChild)
@@ -121,6 +119,7 @@ export function ConversationBubbles({
     )
       return;
     pinnedRef.current = scrollHeight - scrollTop - clientHeight < PIN_THRESHOLD;
+    setAway(!pinnedRef.current);
     const automatic =
       automaticScrollRef.current !== null &&
       Math.abs(scrollTop - automaticScrollRef.current) < 1;
@@ -136,91 +135,138 @@ export function ConversationBubbles({
     );
   };
 
-  const awaitingReply =
-    isStreaming && (!lastMessage || lastMessage.role === "user");
+  const awaitingReply = isStreaming && lastMessage?.role === "user";
 
-  if (messages.length === 0 && !awaitingReply) return null;
+  if (!hasConversation) return null;
 
   return (
-    <div
-      ref={scrollRef}
-      className={`conversation-scroller${scrollbarVisible ? " is-scrolling" : ""}`}
-      onScroll={handleScroll}
-      onWheel={markScrollInput}
-      onTouchMove={markScrollInput}
-      onPointerDown={markScrollInput}
-      onPointerMove={(event) => {
-        if (event.buttons === 1) markScrollInput();
-      }}
-      onKeyDown={(event) => {
-        if (
-          [
-            "ArrowUp",
-            "ArrowDown",
-            "PageUp",
-            "PageDown",
-            "Home",
-            "End",
-            " ",
-          ].includes(event.key)
-        )
-          markScrollInput();
-      }}
-      style={styles.scroller}
-      aria-live="polite"
-    >
-      <div style={styles.list}>
-        {messages.map((message, index) => {
-          const response = responses[index];
-          if (!response) return null;
-          const isRevealTarget =
-            index === messages.length - 1 && message.role === "assistant";
-          const reveal = isRevealTarget && (isStreaming || isRevealing);
-          const staggerDelay =
-            index < initialCount ? `${Math.min(index * 60, 300)}ms` : undefined;
-
-          return (
-            <div
-              key={message.id}
-              className={`bubble ${
-                message.role === "user" ? "bubble-user" : "bubble-assistant"
-              }`}
-              style={
-                staggerDelay ? { animationDelay: staggerDelay } : undefined
-              }
-            >
-              <MessageMarkdown
-                content={reveal ? smoothedContent : response.content}
+    <>
+      <div
+        tabIndex={0}
+        role="log"
+        aria-label="Conversation"
+        ref={scrollRef}
+        className={`conversation-scroller${scrollbarVisible ? " is-scrolling" : ""}`}
+        onScroll={handleScroll}
+        onWheel={markScrollInput}
+        onTouchMove={markScrollInput}
+        onPointerDown={markScrollInput}
+        onPointerMove={(event) => {
+          if (event.buttons === 1) markScrollInput();
+        }}
+        onKeyDown={(event) => {
+          if (
+            [
+              "ArrowUp",
+              "ArrowDown",
+              "PageUp",
+              "PageDown",
+              "Home",
+              "End",
+              " ",
+            ].includes(event.key)
+          )
+            markScrollInput();
+        }}
+        style={styles.scroller}
+        aria-live="polite"
+      >
+        <div style={styles.list}>
+          {messages.map((message) => {
+            const reveal =
+              message === lastMessage &&
+              message.role === "assistant" &&
+              (isStreaming || isRevealing);
+            return (
+              <Bubble
+                key={message.id}
+                role={message.role}
+                content={reveal ? smoothedContent : message.content}
+                incomplete={message.incomplete}
+                sources={message.sources}
+                typing={reveal && !smoothedContent.trim()}
               />
-              {message.role === "assistant" && (
-                <SourcePills sources={response.sources ?? []} />
+            );
+          })}
+          {recovery && (
+            <div className="reply-recovery">
+              <span>
+                {recovery.kind === "retry"
+                  ? "Reply interrupted. Your message is saved."
+                  : "Reply interrupted. Check what changed before repeating the action."}
+              </span>
+              {recovery.kind === "retry" && onRetry && (
+                <Button
+                  variant="plain"
+                  className="chip"
+                  type="button"
+                  onClick={onRetry}
+                >
+                  Retry reply
+                </Button>
               )}
             </div>
-          );
-        })}
-
-        {awaitingReply && (
-          <div className="bubble bubble-assistant" aria-label="Lumen is typing">
-            <span className="typing-dots">
-              <span />
-              <span />
-              <span />
-            </span>
-          </div>
-        )}
+          )}
+          {awaitingReply && <Bubble role="assistant" content="" typing />}
+        </div>
       </div>
-    </div>
+      {away && (
+        <IconButton
+          aria-label="Jump to latest"
+          title="Jump to latest"
+          className="jump-latest"
+          onClick={() => {
+            const container = scrollRef.current;
+            if (!container) return;
+            followBottom(container);
+            container.focus({ preventScroll: true });
+          }}
+        >
+          <Icon name="latest" />
+        </IconButton>
+      )}
+    </>
   );
 }
+
+const Bubble = memo(function Bubble({
+  role,
+  content,
+  sources,
+  incomplete,
+  typing,
+}: Pick<ChatMessage, "role" | "content" | "sources" | "incomplete"> & {
+  typing: boolean;
+}) {
+  return (
+    <div
+      className={`bubble bubble-${role}`}
+      aria-label={typing ? "Lumen is typing" : undefined}
+    >
+      {typing ? (
+        <span className="typing-dots">
+          <span />
+          <span />
+          <span />
+        </span>
+      ) : (
+        <MessageMarkdown content={content} />
+      )}
+      {incomplete && <small className="incomplete-reply">Partial reply</small>}
+      {role === "assistant" && sources?.length ? (
+        <SourcePills sources={sources} />
+      ) : null}
+    </div>
+  );
+});
 
 /** Reveal state belongs to a message ID, including when the visible history window shifts. */
 function useAssistantReveal(
   message: ChatMessage | undefined,
-  response: ReturnType<typeof citedResponse> | undefined,
   streaming: boolean,
 ) {
   const assistant = message?.role === "assistant" ? message : null;
-  const content = assistant ? (response?.content ?? "") : "";
+  const content = assistant?.content ?? "";
   const smoothedContent = useSmoothText(
     content,
     assistant?.id ?? "",

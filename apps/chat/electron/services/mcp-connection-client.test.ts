@@ -1,3 +1,4 @@
+import type { ConnectionRecord } from "../../shared/connections.js";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -6,7 +7,6 @@ import { ConnectionCredentialRepository } from "../infrastructure/connection-cre
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { OAuthLoopbackService } from "./oauth-loopback-service.js";
 import { createHostTimersCapability } from "./host-timers-capability.js";
-import type { ConnectionRecord } from "../electron-api.js";
 
 async function fixture(
   options: {

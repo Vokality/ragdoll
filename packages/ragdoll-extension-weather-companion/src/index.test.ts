@@ -1,0 +1,115 @@
+import { expect, it, setSystemTime } from "bun:test";
+import { companionHost } from "../../ragdoll-extensions/tests/companion-host.js";
+import { createExtension } from "./index.js";
+
+function forecast() {
+  const dates = Array.from({ length: 7 }, (_, i) => "2026-12-0" + (i + 1));
+  const hours = Array.from(
+    { length: 24 },
+    (_, i) => dates[0] + "T" + String(i).padStart(2, "0") + ":00",
+  );
+  return {
+    current: { time: hours[0], temperature_2m: 20, is_day: 0, weather_code: 0 },
+    hourly: {
+      time: hours,
+      temperature_2m: hours.map(() => 20),
+      precipitation_probability: hours.map(() => 10),
+      weather_code: hours.map((_, i) => (i === 1 ? 95 : 0)),
+    },
+    daily: {
+      time: dates,
+      temperature_2m_min: dates.map(() => 16),
+      temperature_2m_max: dates.map(() => 26),
+      sunrise: dates.map((d) => d + "T06:00"),
+      sunset: dates.map((d) => d + "T18:00"),
+      weather_code: dates.map(() => 3),
+    },
+  };
+}
+it("waits for a city, keeps the last good forecast offline, and respects power and connection changes", async () => {
+  setSystemTime(new Date(2026, 11, 1, 0));
+  try {
+    const host = companionHost();
+    const requests: string[] = [];
+    let malformed = false;
+    const extension = createExtension({
+      request: async (url) => {
+        requests.push(url);
+        return Response.json(
+          url.includes("geocoding-api")
+            ? {
+                results: [
+                  {
+                    name: "Paris",
+                    country: "France",
+                    id: 1,
+                    latitude: 48.86,
+                    longitude: 2.35,
+                  },
+                ],
+              }
+            : malformed
+              ? {}
+              : forecast(),
+        );
+      },
+    });
+    const { panel, stop } = await host.start(extension);
+    expect(requests).toEqual([]);
+    await panel().onSubmit?.("Paris");
+    await panel().items?.[0]?.onClick?.();
+    expect(panel().scene?.caption?.label).toContain("20°C");
+    expect(panel().items?.[1]?.label).toContain("Storms");
+    expect(host.notifications).toEqual([]);
+    await panel()
+      .actions?.find((a) => a.id === "units")
+      ?.onClick();
+    expect(panel().scene?.caption?.label).toContain("68°F");
+    await panel()
+      .actions?.find((a) => a.id === "places")
+      ?.onClick();
+    await panel()
+      .items?.find((i) => i.id === "alerts")
+      ?.onClick?.();
+    await panel()
+      .actions?.find((a) => a.id === "back")
+      ?.onClick();
+    malformed = true;
+    await expect(
+      panel()
+        .actions?.find((a) => a.id === "refresh")
+        ?.onClick(),
+    ).rejects.toThrow("unchanged");
+    host.context.update({ connectivity: { link: "offline", cost: "unknown" } });
+    await stop?.();
+    const restored = await host.start(extension);
+    expect(restored.panel().scene?.caption?.label).toContain("68°F");
+    expect(restored.panel().status?.label).toContain("Offline");
+    setSystemTime(new Date(2026, 11, 1, 2));
+    host.context.update({
+      appWindow: { focused: true, visibility: "visible" },
+      power: { source: "battery", saver: "on" },
+    });
+    host.context.update({
+      connectivity: { link: "available", cost: "metered" },
+    });
+    host.context.update({ power: { source: "external", saver: "off" } });
+    expect(requests).toHaveLength(3);
+    malformed = false;
+    host.context.update({
+      connectivity: { link: "available", cost: "unmetered" },
+    });
+    expect(requests).toHaveLength(4);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.notifications).toEqual(["Paris, France"]);
+    await restored
+      .panel()
+      .actions?.find((a) => a.id === "refresh")
+      ?.onClick();
+    expect(host.notifications).toEqual(["Paris, France"]);
+    await restored.stop?.();
+    expect(host.scheduled.size).toBe(0);
+  } finally {
+    setSystemTime();
+  }
+});

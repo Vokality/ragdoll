@@ -1,3 +1,19 @@
+import { CalendarCheckIcon } from "@phosphor-icons/react/dist/csr/CalendarCheck";
+import { TimerIcon } from "@phosphor-icons/react/dist/csr/Timer";
+import { LightbulbIcon } from "@phosphor-icons/react/dist/csr/Lightbulb";
+import { SmileyIcon } from "@phosphor-icons/react/dist/csr/Smiley";
+import { PaletteIcon } from "@phosphor-icons/react/dist/csr/Palette";
+import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/csr/PuzzlePiece";
+import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected";
+import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { ChatsCircleIcon } from "@phosphor-icons/react/dist/csr/ChatsCircle";
+import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
+import { PlugIcon } from "@phosphor-icons/react/dist/csr/Plug";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { InfoIcon } from "@phosphor-icons/react/dist/csr/Info";
 import { XCircleIcon } from "@phosphor-icons/react/dist/csr/XCircle";
@@ -14,6 +30,23 @@ import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/dist/csr/GlobeHem
 import { KeyIcon } from "@phosphor-icons/react/dist/csr/Key";
 
 const glyphs = {
+  plan: CalendarCheckIcon,
+  timer: TimerIcon,
+  think: LightbulbIcon,
+  profile: SmileyIcon,
+  appearance: PaletteIcon,
+  extensions: PuzzlePieceIcon,
+  connections: PlugsConnectedIcon,
+  provider: SparkleIcon,
+  data: ChatsCircleIcon,
+  library: BooksIcon,
+  integrations: PlugIcon,
+  features: SlidersHorizontalIcon,
+  back: ArrowLeftIcon,
+  next: CaretRightIcon,
+  retry: ArrowClockwiseIcon,
+  latest: ArrowDownIcon,
+
   settings: GearSixIcon,
   info: InfoIcon,
   error: XCircleIcon,

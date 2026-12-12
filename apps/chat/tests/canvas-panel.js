@@ -149,18 +149,101 @@ try {
       "SVG export is invalid",
     );
   }
+  const svg = document.querySelector(".slot-panel-canvas svg");
+  const expand = [...document.querySelectorAll("footer button")].find(
+    (b) => b.textContent === "Expand",
+  );
+  expand.focus();
+  await act(async () => expand.click());
+  const viewer = document.querySelector("dialog[open]");
+  check(
+    viewer.querySelector("svg[role=img]").getBoundingClientRect().height >
+      svg.getBoundingClientRect().height,
+    "Expanded view is not larger",
+  );
+  await act(async () => {
+    const closed = new Promise((resolve) =>
+      viewer.addEventListener("close", resolve, { once: true }),
+    );
+    viewer.querySelector("button").click();
+    await closed;
+  });
+  check(
+    !viewer.querySelector("svg[role=img]"),
+    "Closed viewer kept its drawing",
+  );
+  check(
+    !viewer.open && document.activeElement === expand,
+    "Closing expanded view lost focus",
+  );
+  const playback = () => svg.getAnimations({ subtree: true });
+  check(playback().length === 0, "Opening Canvas replayed a saved edit");
   const serialized = structuredClone(serializeSlotState(slot.state.getState()));
   check(
     serialized.panel.document.elements.length === 4,
     "Drawing lost across IPC",
   );
+  const [, sun, arrow] = serialized.panel.document.elements;
+  await act(async () => {
+    const result = await registry.executeTool("canvas_draw", {
+      expectedRevision: 1,
+      elements: [
+        { ...arrow, d: "M40 80 Q320 380 560 80" },
+        { ...sun, cx: 520 },
+      ],
+      removeIds: [],
+    });
+    check(result.success, "Edit failed");
+  });
+  const edit = serializeSlotState(slot.state.getState()).panel;
+  check(
+    edit.change.revision === 2 && edit.change.ids.join(",") === "arrow,sun",
+    "Lost edit order during serialization",
+  );
+  check(
+    serializeCanvasSvg(edit.document).includes("Q320 380") &&
+      !serializeCanvasSvg(edit.document).includes("pencil"),
+    "Export waited for or included animation",
+  );
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const stroke = svg
+      .querySelector("[data-change-id=arrow]")
+      .getAnimations()[0];
+    const fill = svg.querySelector("[data-change-id=sun]").getAnimations()[0];
+    check(
+      stroke &&
+        fill &&
+        stroke.effect.getTiming().delay < fill.effect.getTiming().delay &&
+        playback().length === 3,
+      "Expected a pencil and two edits in tool order",
+    );
+    stroke.pause();
+    stroke.currentTime = 220;
+    const offset = parseFloat(
+      getComputedStyle(stroke.effect.target).strokeDashoffset,
+    );
+    check(offset > 0 && offset < 1, "Stroke did not trace");
+    await act(async () =>
+      slot.state.replaceState({
+        ...slot.state.getState(),
+        panel: {
+          ...slot.state.getState().panel,
+          change: structuredClone(edit.change),
+        },
+      }),
+    );
+    check(
+      playback().includes(stroke),
+      "Updating the same revision restarted playback",
+    );
+  }
   await act(async () =>
     [...document.querySelectorAll("footer button")]
       .find((button) => button.textContent === "Clear")
       .click(),
   );
   check(
-    document.querySelectorAll(".slot-panel-canvas text").length === 0,
+    svg.querySelectorAll("text").length === 0,
     "Clear did not update canvas",
   );
   await act(async () =>
@@ -169,9 +252,28 @@ try {
       .click(),
   );
   check(
-    document.querySelectorAll(".slot-panel-canvas text").length === 1,
+    svg.querySelectorAll("text").length === 1,
     "Undo did not restore drawing",
   );
+  check(playback().length === 0, "Undo replayed the drawing");
+  const originalMedia = window.matchMedia;
+  try {
+    window.matchMedia = () => ({ matches: true });
+    await act(async () => {
+      await registry.executeTool("canvas_draw", {
+        expectedRevision: 4,
+        elements: [arrow],
+        removeIds: [],
+      });
+    });
+    check(
+      svg.querySelector("path").getAttribute("d") === arrow.d &&
+        playback().length === 0,
+      "Reduced motion delayed the edit",
+    );
+  } finally {
+    window.matchMedia = originalMedia;
+  }
   await act(async () => root.unmount());
   await registry.destroy();
   document.getElementById("result").textContent =

@@ -16,7 +16,7 @@ Lumen needs a working OS credential store. In Cursor Cloud, launch with the [hea
 
 ## The key was accepted but chat fails
 
-Setup checks that the API key is valid, not that it can use Lumen's model. Read the error shown in chat and check Settings → AI provider. The models Lumen uses are listed under [Requirements](./getting-started.md#requirements) and defined in `apps/chat/electron/services/model-provider.ts`.
+Setup checks that the API key is valid, not that it can use Lumen's model. Read the error shown in chat and check Settings → AI provider. The models Lumen uses are listed under [Requirements](./getting-started.md#requirements) and defined in `apps/chat/electron/services/provider-catalog.ts`.
 
 ## A connection won't connect
 
@@ -42,4 +42,4 @@ If the extension is in the catalog but fails to activate, read the error in the 
 
 ## A card closed but its activity kept going
 
-Closing a card hides it; the extension keeps running. Ask Lumen to stop the timer, the music, or whatever else is running.
+Closing a card hides it while the extension keeps running. To end a focus session, ask Lumen to stop the timer.

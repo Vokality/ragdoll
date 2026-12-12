@@ -1,3 +1,4 @@
+import type { InstalledExtension } from "../../shared/extensions.js";
 import { expect, test } from "bun:test";
 import {
   mkdtemp,
@@ -13,7 +14,6 @@ import {
   ExtensionInstaller,
   type ExtensionInstallerConfig,
 } from "./extension-installer.js";
-import type { InstalledExtension } from "../electron-api.js";
 
 async function fixture(
   releaseId = "example",

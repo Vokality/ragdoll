@@ -44,37 +44,32 @@ function response(): WebSearchResponse {
 it("uses Responses live web search and extracts source annotations", async () => {
   const requests: ResponseCreateParamsNonStreaming[] = [];
   const service = new ResponsesWebSearchService(
-    "test-key",
-    { model: "gpt-5.6-sol", reasoningEffort: "low" },
+    { model: "gpt-6.3-astra", reasoningEffort: "low" },
     {
-      create: async (key, request) => {
-        expect(key).toBe("test-key");
+      create: async (request) => {
         requests.push(request);
         return response();
       },
     },
-    { type: "web_search", external_web_access: true },
   );
   expect(await service.search("NASA news")).toEqual({
     text: "News from NASA.",
     sources: [{ title: "NASA", url: "https://www.nasa.gov/" }],
   });
   expect(requests[0]).toMatchObject({
-    model: "gpt-5.6-sol",
+    model: "gpt-6.3-astra",
     reasoning: { effort: "low" },
     store: false,
     tool_choice: "required",
-    tools: [{ type: "web_search", external_web_access: true }],
+    tools: [{ type: "web_search" }],
     input: "NASA news",
   });
 });
 it("rejects incomplete and uncited searches and respects cancellation", async () => {
   let result = response();
   const service = new ResponsesWebSearchService(
-    "key",
-    { model: "gpt-5.6-sol", reasoningEffort: "low" },
+    { model: "gpt-6.3-astra", reasoningEffort: "low" },
     { create: async () => result },
-    { type: "web_search", external_web_access: true },
   );
   result = {
     ...response(),

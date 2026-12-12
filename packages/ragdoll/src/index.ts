@@ -47,8 +47,11 @@ export {
   getVariantIds,
   registerVariant,
 } from "./variants";
-export { humanVariant } from "./variants/human";
-export { einsteinVariant } from "./variants/einstein";
+export {
+  humanVariant,
+  einsteinVariant,
+  builtInVariants,
+} from "./variants/built-ins";
 export type {
   CharacterVariant,
   DimensionOverrides,

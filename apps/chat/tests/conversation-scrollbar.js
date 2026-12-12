@@ -94,6 +94,19 @@ try {
     scroller.classList.contains("is-scrolling"),
     "Keyboard scrolling does not reveal the scrollbar",
   );
+  const latest = document.querySelector('[aria-label="Jump to latest"]');
+  check(latest, "No way back to the latest reply");
+  await act(async () => latest.click());
+  check(
+    !latest.isConnected && document.activeElement === scroller,
+    "Jump did not return focus to the conversation",
+  );
+  check(
+    Math.abs(
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+    ) < 1,
+    "Jump missed the latest reply",
+  );
   await act(async () => root.unmount());
   document.getElementById("result").textContent =
     "PASS: automatic scrolling stays hidden, user scrolling reveals, idle hides, keyboard scrolling and timer cleanup";

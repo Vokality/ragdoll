@@ -1,4 +1,4 @@
-import type { ElectronAPI } from "../../electron/electron-api";
+import type { ElectronAPI } from "../../shared/ipc";
 
 export type AppGateway = Pick<ElectronAPI, "hasApiKey">;
 

@@ -1,3 +1,4 @@
+import type { ToolActivity } from "../../shared/extensions.js";
 import { z } from "zod";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import type { AgentToolResult } from "../domain/source-citation.js";
@@ -72,6 +73,12 @@ export class ConnectionToolService implements AgentToolService {
       throw new Error("Connection tool name conflict");
     return [...existing, ...tools];
   }
+  getToolActivity(name: string): ToolActivity | undefined {
+    if (name === "lumen_call_connection_tool")
+      return { label: "Using a connection", icon: "star" };
+    return this.delegate.getToolActivity?.(name);
+  }
+
   getToolsForExtension(id: string): readonly ToolDefinition[] {
     return this.delegate.getToolsForExtension(id);
   }

@@ -76,7 +76,7 @@ describe("computeRenderData", () => {
     );
     const einsteinData = computeRenderData(einstein);
     expect(einsteinData.currentTheme.id).toBe("alien");
-    expect(einsteinData.appearance.mustacheStyle).not.toBe("none");
+    expect(einsteinData.appearance.outfit).toBe("lab-coat");
     expect(einsteinData.appearance.hairStyle).not.toBe(
       smile.appearance.hairStyle,
     );
@@ -128,5 +128,35 @@ describe("computeRenderData", () => {
     expect(data.pitch).toBeCloseTo(drift.pitch);
     expect(data.headRoll).toBeCloseTo(drift.roll);
     expect(controller.getState().headPose.yaw).toBeCloseTo(0.2);
+  });
+
+  it("shows a shake in both directions after the head spring is applied", () => {
+    const controller = tracked(createController());
+    controller.setIdleEnabled(false);
+    controller.triggerAction("shake");
+    const turns = Array.from({ length: 36 }, () => {
+      controller.update(1 / 60);
+      return computeRenderData(controller).yaw;
+    });
+    expect(Math.min(...turns)).toBeLessThan(-0.1);
+    expect(Math.max(...turns)).toBeGreaterThan(0.1);
+  });
+
+  it("nods over the commanded pose, then returns to it even if interrupted", () => {
+    const controller = tracked(createController());
+    controller.setIdleEnabled(false);
+    controller.setHeadPose({ pitch: -0.1, yaw: 0.2 }, 0.1);
+    for (let i = 0; i < 40; i++) controller.update(0.05);
+    for (const interrupt of [false, true]) {
+      controller.triggerAction("nod", 1);
+      controller.update(0.5);
+      expect(computeRenderData(controller).pitch).toBeGreaterThan(0.15);
+      expect(controller.getState().headPose.pitch).toBeCloseTo(-0.1);
+      if (interrupt) controller.clearAction();
+      controller.update(0.5);
+      expect(computeRenderData(controller).pitch).toBeCloseTo(-0.1);
+      expect(computeRenderData(controller).yaw).toBeCloseTo(0.2);
+      expect(controller.getState().action).toBeNull();
+    }
   });
 });

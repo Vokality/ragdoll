@@ -44,7 +44,7 @@ const CARD_TOOLS: ToolDefinition[] = [
     function: {
       name: "lumen_close_card",
       description:
-        "Close, hide, or dismiss the currently open extension card and restore the full character. Call this whenever the user asks to close the card, including a bare close command. This action is idempotent: call it even if earlier messages say the card was closed, because the user can reopen cards manually. Does not stop timers, games, music, or other extension activity.",
+        "Close, hide, or dismiss the currently open extension card and restore the full character. Call this whenever the user asks to close the card, including a bare close command. This action is idempotent: call it even if earlier messages say the card was closed, because the user can reopen cards manually. Does not stop timers, games, or other extension activity.",
       parameters: {
         type: "object",
         properties: {},
@@ -93,6 +93,10 @@ export class AppToolService implements AgentToolService {
       };
     });
     return [...extensionTools, ...hostTools];
+  }
+
+  getToolActivity(name: string) {
+    return this.extensions.getToolActivity?.(name);
   }
 
   getToolsForExtension(extensionId: string): readonly ToolDefinition[] {

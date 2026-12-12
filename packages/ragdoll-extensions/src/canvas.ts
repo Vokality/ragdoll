@@ -1,3 +1,4 @@
+import { validPath } from "./svg-path.js";
 import { z } from "zod";
 
 /** A bounded vector document. Coordinates use the document's viewBox units. */
@@ -11,7 +12,7 @@ const base = {
   strokeWidth: z.number().finite().min(0).max(100),
   opacity: z.number().finite().min(0).max(1),
 };
-export const canvasElementSchema = z.discriminatedUnion("type", [
+const storedElementSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     type: z.literal("rect"),
@@ -48,14 +49,25 @@ export const canvasElementSchema = z.discriminatedUnion("type", [
     anchor: z.enum(["start", "middle", "end"]),
   }),
 ]);
+export const canvasElementSchema = storedElementSchema.superRefine(
+  (element, ctx) => {
+    if (element.type === "path" && !validPath(element.d)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["d"],
+        message: `Invalid SVG path in element '${element.id}'. Supply complete commands beginning with M.`,
+      });
+    }
+  },
+);
 export type CanvasElement = z.infer<typeof canvasElementSchema>;
-export const canvasDocumentSchema = z
+const storedDocumentSchema = z
   .strictObject({
     title: z.string().trim().min(1).max(120),
     width: size,
     height: size,
     background: paint,
-    elements: z.array(canvasElementSchema).max(500),
+    elements: z.array(storedElementSchema).max(500),
   })
   .refine(
     (document) =>
@@ -63,6 +75,20 @@ export const canvasDocumentSchema = z
       document.elements.length,
     "Canvas element IDs must be unique",
   );
+export const canvasDocumentSchema = storedDocumentSchema.safeExtend({
+  elements: z.array(canvasElementSchema).max(500),
+});
+/** Only old path syntax is recoverable. Reject other invalid data unchanged. */
+export function recoverCanvasDocument(value: unknown) {
+  const document = storedDocumentSchema.parse(value);
+  const elements = document.elements.filter(
+    (element) => element.type !== "path" || validPath(element.d),
+  );
+  return {
+    document: { ...document, elements },
+    skipped: document.elements.length - elements.length,
+  };
+}
 export type CanvasDocument = z.infer<typeof canvasDocumentSchema>;
 
 function escapeXml(value: string | number): string {

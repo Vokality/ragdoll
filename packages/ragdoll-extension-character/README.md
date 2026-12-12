@@ -8,7 +8,7 @@ uses to drive the character's face and head:
 | `setMood`           | Set a named mood                                              |
 | `setExpression`     | Patch facial axes on top of the mood                          |
 | `resetExpression`   | Hand patched axes back to the mood                            |
-| `triggerAction`     | Play a wink, talk, or shake                                   |
+| `triggerAction`     | Play a wink, talk, nod, or shake                                   |
 | `clearAction`       | Stop the running action early                                 |
 | `setHeadPose`       | Rotate the head                                               |
 | `getCharacterState` | Read the mood, action, head pose in degrees, and patched axes |

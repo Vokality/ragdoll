@@ -9,12 +9,16 @@ interface ApiKeyInputProps {
   keyPlaceholder: string;
   onSubmit: (key: string) => void;
   isLoading?: boolean;
+  disabled?: boolean;
+  hasSavedKey?: boolean;
   error?: string | null;
 }
 
 export function ApiKeyInput({
   onSubmit,
   isLoading,
+  disabled = false,
+  hasSavedKey = false,
   error,
   providerName,
   keyPlaceholder,
@@ -27,7 +31,7 @@ export function ApiKeyInput({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (isValid && !isLoading) {
+    if (isValid && !disabled && !isLoading) {
       onSubmit(normalizedKey);
     }
   };
@@ -37,9 +41,9 @@ export function ApiKeyInput({
       <Field
         label={`${providerName} API key`}
         labelStyle={styles.label}
-        style={{ gap: 12 }}
+        style={{ gap: 7 }}
         error={error}
-        description="Your key is encrypted and stored locally on your device."
+        description="Your key stays encrypted on this device."
         descriptionStyle={styles.hint}
       >
         {(control) => (
@@ -57,7 +61,7 @@ export function ApiKeyInput({
                 onChange={(e) => setKey(e.target.value)}
                 placeholder={keyPlaceholder}
                 style={styles.input}
-                disabled={isLoading}
+                disabled={disabled || isLoading}
               />
               <IconButton
                 variant="plain"
@@ -80,14 +84,14 @@ export function ApiKeyInput({
       </Field>
 
       <Button
-        variant="primary"
+        variant={hasSavedKey ? "secondary" : "primary"}
         type="submit"
         style={styles.submitButton}
-        disabled={!isValid}
+        disabled={disabled || !isValid}
         loading={isLoading}
         loadingLabel="Validating…"
       >
-        Get Started
+        {hasSavedKey ? "Replace key" : "Start chatting"}
         <Icon name="arrow-right" size={16} />
       </Button>
     </form>
@@ -100,7 +104,7 @@ function prefixFromPlaceholder(placeholder: string): string {
 }
 
 const styles: Record<string, CSSProperties> = {
-  label: { fontSize: "13px", fontWeight: "500", marginBottom: "-4px" },
+  label: { fontSize: "13px", fontWeight: "750" },
   form: {
     display: "flex",
     flexDirection: "column",
@@ -118,7 +122,7 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "14px",
     fontFamily: "var(--font-mono)",
     letterSpacing: "0.5px",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
   },
   toggleButton: {
     position: "absolute",
@@ -132,8 +136,8 @@ const styles: Record<string, CSSProperties> = {
     cursor: "pointer",
   },
   hint: {
-    color: "var(--text-dim)",
-    fontSize: "13px",
+    color: "var(--text-muted)",
+    fontSize: "12px",
     margin: "0",
   },
   submitButton: {

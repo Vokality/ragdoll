@@ -66,6 +66,7 @@ export type {
   CardsPanelRevealed,
 
   // Panel configuration types
+  ScenePanelConfig,
   ListPanelConfig,
   GridPanelConfig,
   CardsPanelConfig,
@@ -144,3 +145,5 @@ export type { IconProps } from "./icons.js";
 export { CanvasPanel } from "./canvas-panel.js";
 export type { CanvasPanelConfig } from "./types.js";
 export type { CanvasDocument, CanvasElement } from "../canvas.js";
+
+export { PanelMotion } from "./use-panel-change.js";

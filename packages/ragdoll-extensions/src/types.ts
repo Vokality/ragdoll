@@ -142,6 +142,8 @@ export interface ToolExecutionContext {
  * A single tool provided by an extension
  */
 export interface ExtensionTool<TArgs = Record<string, unknown>> {
+  /** Static foreground description. Omit for the owner default, false for silent tools. */
+  activity?: false | { label: string; slotId?: string };
   /** Tool definition in OpenAI format */
   definition: ToolDefinition;
   /** Handler function to execute the tool */

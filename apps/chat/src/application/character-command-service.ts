@@ -1,4 +1,4 @@
-import type { CharacterReaction } from "../../electron/electron-api";
+import type { CharacterReaction } from "../../shared/profile";
 import type { CharacterController } from "@vokality/ragdoll";
 import {
   parseCharacterCommand,

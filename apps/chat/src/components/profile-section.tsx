@@ -1,13 +1,13 @@
+import {
+  memoryTierSchema,
+  type ProfileEdit,
+  type UserProfile,
+} from "../../shared/profile";
 import { Field } from "./ui/field";
 import { Button } from "./ui/button";
 import { TextInput, Textarea, Select, Checkbox } from "./ui/input";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import type { ExperienceService } from "../application/experience-service";
-import {
-  memoryTierSchema,
-  type ProfileEdit,
-  type UserProfile,
-} from "../../electron/electron-api";
 import "./profile-section.css";
 
 export function ProfileSection({ service }: { service: ExperienceService }) {

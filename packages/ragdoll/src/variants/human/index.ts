@@ -1,2 +1,0 @@
-export { humanVariant } from "./variant";
-

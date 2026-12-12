@@ -1,3 +1,5 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
+import type { OperationResult } from "../../shared/operation.js";
 import { z } from "zod";
 import {
   CHARACTER_STATE_TOPIC,
@@ -6,7 +8,6 @@ import {
   VALID_MOODS,
   type CharacterStateSnapshot,
 } from "@vokality/ragdoll-extension-character";
-import { IPC_CHANNELS, type OperationResult } from "../electron-api.js";
 import type { ExtensionMessageBus } from "../services/extension-message-bus.js";
 import type { IpcRegistrar } from "./registrar.js";
 
@@ -28,7 +29,7 @@ export function registerCharacterIpc(
   messageBus: Pick<ExtensionMessageBus, "deliver">,
 ): void {
   ipc.handle(
-    IPC_CHANNELS.character.stateReply,
+    IPC_CHANNELS.replyCharacterState,
     (_event, requestId: unknown, state: unknown): OperationResult => {
       messageBus.deliver(CHARACTER_STATE_TOPIC, {
         requestId: requestIdSchema.parse(requestId),

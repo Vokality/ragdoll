@@ -1,9 +1,8 @@
+import { IPC_CHANNELS } from "../../shared/ipc.js";
+import { slotActionRequestSchema } from "@vokality/ragdoll-extensions/slots";
+import { slotTargetSchema } from "../../shared/extensions.js";
+import type { OperationResult } from "../../shared/operation.js";
 import { z } from "zod";
-import {
-  IPC_CHANNELS,
-  SLOT_ANSWER_MAX_LENGTH,
-  type OperationResult,
-} from "../electron-api.js";
 import type { ExtensionManager } from "../services/extension-manager.js";
 import type { ExtensionOperationsService } from "../services/extension-operations-service.js";
 import type { IpcRegistrar } from "./registrar.js";
@@ -12,24 +11,6 @@ const idSchema = z.string().min(1);
 const idsSchema = z.array(idSchema);
 const configValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 const configValuesSchema = z.record(z.string(), configValueSchema);
-const voidSlotActionSchema = z.enum([
-  "panel-action",
-  "section-action",
-  "item-click",
-  "item-toggle",
-  "cell-click",
-]);
-const slotActionRequestSchema = z.discriminatedUnion("actionType", [
-  z.object({
-    actionType: voidSlotActionSchema,
-    actionId: idSchema,
-  }),
-  z.object({
-    actionType: z.literal("answer-submit"),
-    actionId: idSchema,
-    payload: z.string().min(1).max(SLOT_ANSWER_MAX_LENGTH),
-  }),
-]);
 
 async function operation(
   callback: () => Promise<void>,
@@ -50,61 +31,58 @@ export function registerExtensionIpc(
   manager: ExtensionManager,
   operations: ExtensionOperationsService,
 ): void {
-  ipc.handle(IPC_CHANNELS.extensions.getDiscovered, () =>
+  ipc.handle(IPC_CHANNELS.retryBuiltIn, (_event, id: unknown) =>
+    operation(() => manager.retryBuiltIn(idSchema.parse(id))),
+  );
+  ipc.handle(IPC_CHANNELS.getDiscoveredExtensions, () =>
     manager.getDiscoveredExtensions(),
   );
-  ipc.handle(IPC_CHANNELS.extensions.getDisabled, () =>
+  ipc.handle(IPC_CHANNELS.getDisabledExtensions, () =>
     operations.getDisabled(),
   );
   ipc.handle(
-    IPC_CHANNELS.extensions.setDisabled,
+    IPC_CHANNELS.setDisabledExtensions,
     (_event, extensionIds: unknown) =>
       operations.setDisabled(idsSchema.parse(extensionIds)),
   );
 
-  ipc.handle(IPC_CHANNELS.extensions.getSlots, () => manager.getAllSlots());
-  ipc.handle(IPC_CHANNELS.extensions.getSlotState, (_event, slotId: unknown) =>
-    manager.getSlotState(idSchema.parse(slotId)),
+  ipc.handle(IPC_CHANNELS.getExtensionSlots, () => manager.getAllSlots());
+  ipc.handle(IPC_CHANNELS.getSlotState, (_event, target: unknown) =>
+    manager.getSlotState(slotTargetSchema.parse(target)),
   );
   ipc.handle(
-    IPC_CHANNELS.extensions.executeSlotAction,
-    (_event, slotId: unknown, request: unknown) =>
+    IPC_CHANNELS.executeSlotAction,
+    (_event, target: unknown, request: unknown) =>
       manager.executeSlotAction(
-        idSchema.parse(slotId),
+        slotTargetSchema.parse(target),
         slotActionRequestSchema.parse(request),
       ),
   );
 
   ipc.handle(
-    IPC_CHANNELS.extensions.oauthGetState,
+    IPC_CHANNELS.getOAuthState,
     (_event, extensionId: unknown) =>
       manager.getOAuthState(idSchema.parse(extensionId)) ?? null,
   );
-  ipc.handle(
-    IPC_CHANNELS.extensions.oauthStartFlow,
-    (_event, extensionId: unknown) =>
-      operation(async () => {
-        await manager.startOAuthFlow(idSchema.parse(extensionId));
-      }),
+  ipc.handle(IPC_CHANNELS.startOAuthFlow, (_event, extensionId: unknown) =>
+    operation(async () => {
+      await manager.startOAuthFlow(idSchema.parse(extensionId));
+    }),
   );
-  ipc.handle(
-    IPC_CHANNELS.extensions.oauthDisconnect,
-    (_event, extensionId: unknown) =>
-      operation(() => manager.disconnectOAuth(idSchema.parse(extensionId))),
+  ipc.handle(IPC_CHANNELS.disconnectOAuth, (_event, extensionId: unknown) =>
+    operation(() => manager.disconnectOAuth(idSchema.parse(extensionId))),
   );
 
   ipc.handle(
-    IPC_CHANNELS.extensions.configGetStatus,
+    IPC_CHANNELS.getConfigStatus,
     (_event, extensionId: unknown) =>
       manager.getConfigStatus(idSchema.parse(extensionId)) ?? null,
   );
-  ipc.handle(
-    IPC_CHANNELS.extensions.configGetSchema,
-    (_event, extensionId: unknown) =>
-      manager.getConfigSchema(idSchema.parse(extensionId)),
+  ipc.handle(IPC_CHANNELS.getConfigSchema, (_event, extensionId: unknown) =>
+    manager.getConfigSchema(idSchema.parse(extensionId)),
   );
   ipc.handle(
-    IPC_CHANNELS.extensions.configSetValues,
+    IPC_CHANNELS.setConfigValues,
     (_event, extensionId: unknown, values: unknown) =>
       operation(() =>
         manager.setConfigValues(
@@ -115,22 +93,20 @@ export function registerExtensionIpc(
   );
 
   ipc.handle(
-    IPC_CHANNELS.extensions.installFromGitHub,
+    IPC_CHANNELS.installExtensionFromGitHub,
     (_event, repoUrl: unknown) =>
       operations.install(z.string().url().parse(repoUrl)),
   );
-  ipc.handle(
-    IPC_CHANNELS.extensions.uninstall,
-    (_event, extensionId: unknown) =>
-      operations.uninstall(idSchema.parse(extensionId)),
+  ipc.handle(IPC_CHANNELS.uninstallExtension, (_event, extensionId: unknown) =>
+    operations.uninstall(idSchema.parse(extensionId)),
   );
-  ipc.handle(IPC_CHANNELS.extensions.getUserInstalled, () =>
+  ipc.handle(IPC_CHANNELS.getUserInstalledExtensions, () =>
     operations.getInstalled(),
   );
-  ipc.handle(IPC_CHANNELS.extensions.checkUpdates, () =>
+  ipc.handle(IPC_CHANNELS.checkExtensionUpdates, () =>
     operations.checkUpdates(),
   );
-  ipc.handle(IPC_CHANNELS.extensions.update, (_event, extensionId: unknown) =>
+  ipc.handle(IPC_CHANNELS.updateExtension, (_event, extensionId: unknown) =>
     operations.update(idSchema.parse(extensionId)),
   );
 }

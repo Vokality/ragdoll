@@ -1,9 +1,6 @@
 # Extension host configuration and OAuth
 
-## Status
-
-Lumen's Electron host implements extension configuration and OAuth. Spotify is
-the first extension to use them; Spotify-specific behavior stays in the extension.
+Lumen's Electron host handles configuration and OAuth for extensions that declare these capabilities in their package manifests.
 
 ## Goals
 
@@ -26,7 +23,6 @@ the first extension to use them; Spotify-specific behavior stays in the extensio
 - Provider-specific OAuth adapters without a demonstrated provider need.
 - Compatibility with the previous custom-scheme callback or plaintext host
   credential storage.
-- Background Spotify playback polling.
 
 ## Package contract
 
@@ -102,11 +98,3 @@ Refresh tokens remain private to the host.
 - Tokens and secret config values are absent from plaintext application and
   extension storage.
 - Concurrent access-token requests share one refresh.
-- Spotify can be configured, authenticated, and controlled through the generic
-  host capabilities.
-- Spotify search resolution remains inside the extension service. The current
-  playback tool exposes only track title and artist names, or episode title and
-  show; IDs, URIs, artwork, album, device, progress, and raw provider payloads
-  do not enter agent tool results.
-- Spotify correctly distinguishes idle playback from API failure and treats
-  undocumented provider payloads as contract violations.

@@ -262,3 +262,17 @@ it("answers a state read in degrees without counting as a reaction", () => {
   ]);
   expect(moods).toEqual(["thinking", "smile"]);
 });
+
+it("forwards the nod gesture and its duration through the extension parser", () => {
+  const calls: Array<[string, number | undefined]> = [];
+  const controller = fakeController({
+    triggerAction: (name, duration) => {
+      calls.push([name, duration]);
+    },
+  });
+  createService().execute(controller, "triggerAction", {
+    action: "nod",
+    duration: 0.8,
+  });
+  expect(calls).toEqual([["nod", 0.8]]);
+});

@@ -1,19 +1,18 @@
-import { sourceCitationSchema } from "../electron-api.js";
+import { citedResponse } from "./source-citation.js";
+import {
+  chatMessageSchema,
+  sourceCitationSchema,
+  VISIBLE_MESSAGE_LIMIT,
+} from "../../shared/conversation.js";
 import {
   CONVERSATION_EVENT_TYPE_PATTERN,
   REQUIRED_TOOL_NAME_PATTERN,
 } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 
-export const conversationMessageSchema = z.strictObject({
-  id: z
-    .string()
-    .min(1)
-    .default(() => globalThis.crypto.randomUUID()),
-  role: z.enum(["user", "assistant"]),
-  content: z.string(),
-  phase: z.enum(["commentary", "final_answer"]).nullable().optional(),
-  sources: z.array(sourceCitationSchema).optional(),
+// Assign IDs once when loading history written before message identities existed.
+export const conversationMessageSchema = chatMessageSchema.extend({
+  id: chatMessageSchema.shape.id.default(() => globalThis.crypto.randomUUID()),
 });
 
 export const conversationEventInputSchema = z.strictObject({
@@ -27,6 +26,7 @@ export const conversationEventInputSchema = z.strictObject({
     .regex(REQUIRED_TOOL_NAME_PATTERN)
     .optional(),
   deduplicationKey: z.string().min(1).max(200).optional(),
+  replacesPending: z.boolean().optional(),
 });
 
 export const extensionConversationEventSchema = z.strictObject({
@@ -140,7 +140,22 @@ export function isExtensionConversationEvent(
 export function projectVisibleConversation(
   entries: readonly ConversationEntry[],
 ): ConversationMessage[] {
-  return entries.filter(isConversationMessage);
+  // Walk backward so tool history and extension events never displace messages.
+  const visible: ConversationMessage[] = [];
+  for (
+    let i = entries.length - 1;
+    i >= 0 && visible.length < VISIBLE_MESSAGE_LIMIT;
+    i--
+  ) {
+    const entry = entries[i];
+    if (!entry || !isConversationMessage(entry)) continue;
+    visible.push(
+      entry.role === "assistant"
+        ? { ...entry, ...citedResponse(entry.content, entry.sources) }
+        : entry,
+    );
+  }
+  return visible.reverse();
 }
 
 export function isToolExecution(

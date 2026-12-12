@@ -88,7 +88,10 @@ export class TaskManager {
     for (const task of state.tasks) {
       this.tasks.set(task.id, { ...task });
     }
-    this.activeTaskId = state.activeTaskId;
+    const active = state.activeTaskId
+      ? this.tasks.get(state.activeTaskId)
+      : undefined;
+    this.activeTaskId = active && active.status !== "done" ? active.id : null;
     this.isExpanded = state.isExpanded;
     this.emit("state:changed");
   }
@@ -188,7 +191,7 @@ export class TaskManager {
    */
   setActiveTask(taskId: string): Task | null {
     const task = this.tasks.get(taskId);
-    if (!task) return null;
+    if (!task || task.status === "done") return null;
 
     // Also set status to in_progress if it was todo
     if (task.status === "todo") {
@@ -251,6 +254,7 @@ export class TaskManager {
 
     for (const id of completedIds) {
       this.tasks.delete(id);
+      if (this.activeTaskId === id) this.activeTaskId = null;
     }
 
     if (completedIds.length > 0) {
@@ -294,7 +298,7 @@ export class TaskManager {
   findOrCreateAndStart(text: string): Task {
     let task = this.findTaskByText(text);
 
-    if (!task) {
+    if (!task || task.status === "done") {
       task = this.addTask(text, "in_progress");
     }
 

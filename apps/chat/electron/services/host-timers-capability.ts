@@ -1,6 +1,8 @@
 import type { HostTimersCapability } from "@vokality/ragdoll-extensions";
 
-export function createHostTimersCapability(): HostTimersCapability {
+export function createHostTimersCapability(
+  onResume?: HostTimersCapability["onResume"],
+): HostTimersCapability {
   const timers = new Map<symbol, ReturnType<typeof setTimeout>>();
   const clear = (handle: unknown): void => {
     if (typeof handle !== "symbol") return;
@@ -10,6 +12,7 @@ export function createHostTimersCapability(): HostTimersCapability {
     timers.delete(handle);
   };
   return {
+    onResume,
     setTimeout(callback, delayMs) {
       const handle = Symbol("timeout");
       const timer = setTimeout(() => {

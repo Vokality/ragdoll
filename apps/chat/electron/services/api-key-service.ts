@@ -2,12 +2,10 @@ import type {
   ModelProviderId,
   ModelProviderInfo,
   ProviderKey,
-} from "../domain/model-provider.js";
-import type { ModelProvider } from "./model-provider.js";
-import type {
   ApiKeyValidationResult,
-  OperationResult,
-} from "../electron-api.js";
+} from "../../shared/model-provider.js";
+import type { OperationResult } from "../../shared/operation.js";
+import type { ModelProvider } from "./model-provider.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { EncryptionService } from "../infrastructure/encryption-service.js";
 

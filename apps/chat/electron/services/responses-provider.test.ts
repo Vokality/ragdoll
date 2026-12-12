@@ -5,8 +5,7 @@ import {
   serializeSlotState,
 } from "@vokality/ragdoll-extensions";
 import { createExtension as createCanvasExtension } from "@vokality/ragdoll-extension-canvas";
-import { createResponsesProvider } from "./responses-provider.js";
-import { createModelProviders } from "./model-provider.js";
+import { createModelProviders } from "./provider-catalog.js";
 import {
   ToolCallingAgentRunner,
   type AgentModelConfig,
@@ -16,8 +15,6 @@ import { createInMemoryStorageRepository } from "../test-support/in-memory-stora
 
 for (const id of ["openai", "grok"] as const) {
   it(`${id}: sends drawable canvas variants and preserves returned shapes through execution and slot serialization`, async () => {
-    const catalog = createModelProviders().get(id);
-    if (!catalog) throw new Error("Provider missing");
     const registry = createRegistry({
       now: Date.now,
       onListenerError: (error) => {
@@ -51,87 +48,79 @@ for (const id of ["openai", "grok"] as const) {
     const args = { expectedRevision: 0, elements: [circle], removeIds: [] };
     const storage = createInMemoryStorageRepository();
     let rounds = 0;
-    const provider = createResponsesProvider(
-      {
-        ...catalog.info,
-        baseURL:
-          id === "grok" ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
-        messagePhases: id === "openai",
-        searchTool: { type: "web_search" },
-      },
-      async (_url, init) => {
-        if (typeof init?.body !== "string")
-          throw new Error("Expected JSON request");
-        const body = z
-          .object({
-            tools: z.array(
-              z.object({
-                name: z.string(),
-                parameters: z.record(z.string(), z.unknown()),
-              }),
-            ),
-          })
-          .parse(JSON.parse(init.body));
-        const draw = body.tools.find((tool) => tool.name === "canvas_draw");
-        const schema = z
-          .object({
-            properties: z.object({
-              elements: z.object({
-                items: z.object({
-                  type: z.never().optional(),
-                  anyOf: z.array(
-                    z.object({
-                      type: z.literal("object"),
-                      properties: z.object({
-                        type: z.object({ enum: z.array(z.string()) }),
-                      }),
+    const provider = createModelProviders(async (_url, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("Expected JSON request");
+      const body = z
+        .object({
+          tools: z.array(
+            z.object({
+              name: z.string(),
+              parameters: z.record(z.string(), z.unknown()),
+            }),
+          ),
+        })
+        .parse(JSON.parse(init.body));
+      const draw = body.tools.find((tool) => tool.name === "canvas_draw");
+      const schema = z
+        .object({
+          properties: z.object({
+            elements: z.object({
+              items: z.object({
+                type: z.never().optional(),
+                anyOf: z.array(
+                  z.object({
+                    type: z.literal("object"),
+                    properties: z.object({
+                      type: z.object({ enum: z.array(z.string()) }),
                     }),
-                  ),
-                }),
+                  }),
+                ),
               }),
             }),
-          })
-          .parse(draw?.parameters);
-        expect(
-          schema.properties.elements.items.anyOf.map(
-            (branch) => branch.properties.type.enum,
-          ),
-        ).toEqual([["rect"], ["ellipse"], ["path"], ["text"]]);
-        rounds += 1;
-        const output =
-          rounds === 1
-            ? [
-                {
-                  type: "function_call",
-                  call_id: "draw_circle",
-                  name: "canvas_draw",
-                  arguments: JSON.stringify(args),
-                },
-              ]
-            : [
-                {
-                  type: "message",
-                  id: "drawn",
-                  role: "assistant",
-                  status: "completed",
-                  content: [
-                    {
-                      type: "output_text",
-                      text: "Drew a circle.",
-                      annotations: [],
-                    },
-                  ],
-                },
-              ];
-        return new Response(
-          `event: response.completed\ndata: ${JSON.stringify({
-            type: "response.completed",
-            response: { output },
-          })}\n\n`,
-          { headers: { "content-type": "text/event-stream" } },
-        );
-      },
-    );
+          }),
+        })
+        .parse(draw?.parameters);
+      expect(
+        schema.properties.elements.items.anyOf.map(
+          (branch) => branch.properties.type.enum,
+        ),
+      ).toEqual([["rect"], ["ellipse"], ["path"], ["text"]]);
+      rounds += 1;
+      const output =
+        rounds === 1
+          ? [
+              {
+                type: "function_call",
+                call_id: "draw_circle",
+                name: "canvas_draw",
+                arguments: JSON.stringify(args),
+              },
+            ]
+          : [
+              {
+                type: "message",
+                id: "drawn",
+                role: "assistant",
+                status: "completed",
+                content: [
+                  {
+                    type: "output_text",
+                    text: "Drew a circle.",
+                    annotations: [],
+                  },
+                ],
+              },
+            ];
+      return new Response(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: { output },
+        })}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }).get(id);
+    if (!provider) throw new Error("Provider missing");
     try {
       const runner = new ToolCallingAgentRunner(
         {
@@ -141,7 +130,7 @@ for (const id of ["openai", "grok"] as const) {
           executeTool: (name, input) => registry.executeTool(name, input),
         },
         {
-          model: catalog.info.model,
+          model: provider.info.model,
           reasoningEffort: "low",
           maxOutputTokens: 2048,
           maxToolRounds: 2,
@@ -186,8 +175,6 @@ for (const id of ["openai", "grok"] as const) {
     }
   });
   it(`${id}: uses its endpoint and key for validation, tool streaming, replay and cited search`, async () => {
-    const catalog = createModelProviders().get(id);
-    if (!catalog) throw new Error("Provider missing");
     const baseURL =
       id === "openai" ? "https://api.openai.com/v1" : "https://api.x.ai/v1";
     const requests: Array<Record<string, unknown>> = [];
@@ -212,88 +199,78 @@ for (const id of ["openai", "grok"] as const) {
       status: "completed",
       content: [{ type: "output_text", text: "Done.", annotations: [] }],
     };
-    const provider = createResponsesProvider(
-      {
-        ...catalog.info,
-        baseURL,
-        messagePhases: id === "openai",
-        searchTool:
-          id === "openai"
-            ? { type: "web_search", external_web_access: true }
-            : { type: "web_search" },
-      },
-      async (url, init) => {
-        urls.push(String(url));
-        expect(new Headers(init?.headers).get("authorization")).toBe(
-          `Bearer ${id}-secret`,
+    const provider = createModelProviders(async (url, init) => {
+      urls.push(String(url));
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        `Bearer ${id}-secret`,
+      );
+      if (String(url).endsWith("/models"))
+        return Response.json({ object: "list", data: [] });
+      if (typeof init?.body !== "string")
+        throw new Error("Expected JSON request");
+      const body = z
+        .record(z.string(), z.unknown())
+        .parse(JSON.parse(init.body));
+      requests.push(body);
+      if (body.stream) {
+        rounds += 1;
+        const output =
+          rounds === 1 || rounds === 3
+            ? [reasoning, { ...call, parsed_arguments: { value: "ok" } }]
+            : rounds === 4
+              ? [
+                  {
+                    type: "function_call",
+                    call_id: "decision",
+                    name: "lumen_event_silent",
+                    arguments: "{}",
+                  },
+                ]
+              : [message];
+        const events: Array<Record<string, unknown>> =
+          rounds === 1
+            ? []
+            : [
+                { type: "response.output_text.delta", delta: "Done." },
+                { type: "response.output_item.done", item: message },
+              ];
+        events.push({ type: "response.completed", response: { output } });
+        return new Response(
+          events
+            .map(
+              (event) =>
+                `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+            )
+            .join(""),
+          {
+            headers: { "content-type": "text/event-stream" },
+          },
         );
-        if (String(url).endsWith("/models"))
-          return Response.json({ object: "list", data: [] });
-        if (typeof init?.body !== "string")
-          throw new Error("Expected JSON request");
-        const body = z
-          .record(z.string(), z.unknown())
-          .parse(JSON.parse(init.body));
-        requests.push(body);
-        if (body.stream) {
-          rounds += 1;
-          const output =
-            rounds === 1 || rounds === 3
-              ? [reasoning, call]
-              : rounds === 4
-                ? [
-                    {
-                      type: "function_call",
-                      call_id: "decision",
-                      name: "lumen_event_silent",
-                      arguments: "{}",
-                    },
-                  ]
-                : [message];
-          const events: Array<Record<string, unknown>> =
-            rounds === 1
-              ? []
-              : [
-                  { type: "response.output_text.delta", delta: "Done." },
-                  { type: "response.output_item.done", item: message },
-                ];
-          events.push({ type: "response.completed", response: { output } });
-          return new Response(
-            events
-              .map(
-                (event) =>
-                  `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-              )
-              .join(""),
-            {
-              headers: { "content-type": "text/event-stream" },
-            },
-          );
-        }
-        return Response.json({
-          status: "completed",
-          output: [
-            { type: "web_search_call", status: "completed", id: "search_1" },
-            {
-              ...message,
-              content: [
-                {
-                  type: "output_text",
-                  text: "A sourced answer.",
-                  annotations: [
-                    {
-                      type: "url_citation",
-                      url: "https://example.com/report",
-                      title: id === "grok" ? "1" : "Report",
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        });
-      },
-    );
+      }
+      return Response.json({
+        status: "completed",
+        output: [
+          { type: "web_search_call", status: "completed", id: "search_1" },
+          {
+            ...message,
+            content: [
+              {
+                type: "output_text",
+                text: "A sourced answer.",
+                annotations: [
+                  {
+                    type: "url_citation",
+                    url: "https://example.com/report",
+                    title: id === "grok" ? "1" : "Report",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }).get(id);
+    if (!provider) throw new Error("Provider missing");
     const config: AgentModelConfig = {
       model: provider.info.model,
       reasoningEffort: "low",
@@ -422,16 +399,18 @@ for (const id of ["openai", "grok"] as const) {
       config.model,
       config.model,
     ]);
-    expect(requests[2]?.tools).toEqual(
-      id === "openai"
-        ? [{ type: "web_search", external_web_access: true }]
-        : [{ type: "web_search" }],
-    );
-    expect(requests[0]).toMatchObject({
-      store: false,
-      reasoning: { effort: "low" },
-      include: ["reasoning.encrypted_content"],
-    });
+    expect(requests[2]?.tools).toEqual([{ type: "web_search" }]);
+    for (const request of requests) {
+      expect(request).toMatchObject({
+        store: false,
+        reasoning: { effort: "low" },
+      });
+      if (id === "grok" && request.stream) {
+        expect(request.include).toEqual(["reasoning.encrypted_content"]);
+      } else {
+        expect(request).not.toHaveProperty("include");
+      }
+    }
   });
 }
 
@@ -447,24 +426,17 @@ for (const event of [
   },
 ]) {
   it(`rejects malformed provider data at ${event.type} before passing it to the agent`, async () => {
-    const info = createModelProviders().get("grok")?.info;
-    if (!info) throw new Error("Missing Grok");
-    const provider = createResponsesProvider(
-      {
-        ...info,
-        baseURL: "https://api.x.ai/v1",
-        messagePhases: false,
-        searchTool: { type: "web_search" },
-      },
+    const provider = createModelProviders(
       async () =>
         new Response(
           `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
           { headers: { "content-type": "text/event-stream" } },
         ),
-    );
+    ).get("grok");
+    if (!provider) throw new Error("Missing Grok");
     const texts: string[] = [];
     const session = provider.sessions.create("fake", {
-      model: info.model,
+      model: provider.info.model,
       reasoningEffort: "low",
       maxOutputTokens: 100,
       maxToolRounds: 1,

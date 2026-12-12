@@ -8,6 +8,8 @@
 | Repository | `github.com/Vokality/ragdoll` |
 | Primary packages | `@vokality/ragdoll`, `@vokality/ragdoll-extension-character`, `lumen` (`apps/chat`) |
 
+> This design record describes the original 3D adapter. The mixer now feeds [the Canvas 2D renderer](../packages/ragdoll/README.md), which supports nodding alongside the original gestures.
+
 ## Overview
 
 Lumen’s character is catalog-shaped at the public API (`FacialMood` × `FacialAction` × yaw/pitch) while the runtime is already continuous: `ExpressionController` interpolates an `ExpressionConfig` of ~25 scalars, and `AnatomicalHead` drives a 52-target ARKit-named morph rig, mapping only ~22 of those targets from `ExpressionConfig`. Adding more named moods would not make the framework generic, and the agent cannot currently request a half-smile, a brow raise, a jaw drop, or eye-only gaze.
@@ -87,7 +89,7 @@ Lumen’s agent reaches those commands only through `@vokality/ragdoll-extension
 
 6. **v1 overlay animation is a visual `ExpressionConfig` lerp, not a sparse axis lerp.** Newly owned keys have no well-defined numeric start (`smile: 0` on a smile mood is not “start at 0”). On `setExpression`, snapshot the current mixed face and lerp it toward `applyAxes(moodExpr, overlayTarget)` with the same `easeInOutCubic` as mood. Sparse `overlayTarget` is the settled ownership mask, updated on write, applied as `applyAxes` once `overlayProgress === 1` and on later settled frames.
 
-7. **v1 gaze overlay is sticky.** `setMood` does not drop `gazeX`/`gazeY`. Omit cannot un-own a key. Explicit `gazeX: 0` / `gazeY: 0` is look-center, not “inherit thinking/sad baked `pupilOffset`.” Mood-baked glance is only the never-patched default. `RagdollCharacter` remounts on variant change (`key={props.variant}`), not on conversation switch, so a gaze patch lasts until the next gaze write or a variant remount. `resetExpression` (added after this slice) is the only way to un-own a key.
+7. **v1 gaze overlay is sticky.** `setMood` does not drop `gazeX`/`gazeY`. Omit cannot un-own a key. Explicit `gazeX: 0` / `gazeY: 0` is look-center, not “inherit thinking/sad baked `pupilOffset`.” Mood-baked glance is only the never-patched default. A variant change remounts the controller inside `RagdollCharacter` while keeping the canvas. A gaze patch survives a conversation switch until the next gaze write or variant change. `resetExpression` (added after this slice) is the only way to un-own a key.
 
 8. **v1 is an `ExpressionConfig` adapter; v2 is a `MorphName` mixer.** Do not grow `ExpressionConfig`. Keep adapter constants (gaze pixels, brow Y scale) inside `@vokality/ragdoll`.
 
@@ -303,7 +305,7 @@ Under the mix rules those calls are ordinary `setMood`s:
 
 This spec does **not** change `ExperienceService` or skip `setMood("thinking")`. The prompt tells the model to re-apply intensity each turn if it should persist.
 
-`RagdollCharacter` uses `key={props.variant}` (`ragdoll-character.tsx`). Theme changes reuse the controller; conversation clear does not remount. Overlay state (including sticky gaze) survives conversation switches and auto-thinking.
+`RagdollCharacter` applies `key={props.variant}` to the controller lifecycle in `ragdoll-character.tsx`. The canvas stays mounted. Theme changes reuse the controller; conversation clear does not remount. Overlay state (including sticky gaze) survives conversation switches and auto-thinking.
 
 ### `setExpression` write path
 

@@ -1,14 +1,11 @@
-import type { ChatMessage } from "../domain/chat";
-import { getVisibleMessages } from "../domain/chat";
-import type { ChatSettings } from "../domain/settings";
-import type { ChatGateway, ChatSendResult } from "./ports/chat-gateway";
+import type { ChatRequest } from "../../shared/conversation";
 import type {
   CharacterThemeId,
   CharacterVariantId,
-} from "../../electron/electron-api";
-
-/** How much history the conversation view keeps scrollable. */
-const VISIBLE_MESSAGE_LIMIT = 100;
+} from "../../shared/character";
+import { getVisibleMessages, type ChatMessage } from "../domain/chat";
+import type { ChatSettings } from "../domain/settings";
+import type { ChatGateway, ChatSendResult } from "./ports/chat-gateway";
 
 export interface ChatSnapshot {
   settings: ChatSettings;
@@ -101,8 +98,10 @@ export class ChatService {
     this.startPromise = null;
   }
 
-  readonly sendMessage = async (message: string): Promise<ChatSendResult> => {
-    const trimmed = message.trim();
+  readonly sendMessage = async (
+    message: ChatRequest,
+  ): Promise<ChatSendResult> => {
+    const trimmed = typeof message === "string" ? message.trim() : message;
     if (!trimmed) return { success: false, error: "Message is empty" };
     if (this.snapshot.isLoading) {
       return { success: false, error: "Already processing" };
@@ -204,6 +203,7 @@ export class ChatService {
   readonly clearConversation = async (): Promise<boolean> => {
     try {
       await this.gateway.clearConversation();
+      this.conversationVersion += 1;
       this.messages = [];
       this.streamingMessage = null;
       this.publish({ error: null });
@@ -270,11 +270,7 @@ export class ChatService {
     this.snapshot = {
       ...this.snapshot,
       ...update,
-      visibleMessages: getVisibleMessages(
-        this.messages,
-        this.streamingMessage,
-        VISIBLE_MESSAGE_LIMIT,
-      ),
+      visibleMessages: getVisibleMessages(this.messages, this.streamingMessage),
     };
     for (const listener of this.listeners) listener();
   }

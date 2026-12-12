@@ -11,6 +11,7 @@
 
 import {
   createExtension as defineExtension,
+  createOperationQueue,
   z,
   type ExtensionHostEnvironment,
   type ExtensionRuntimeContribution,
@@ -74,8 +75,8 @@ async function createRuntime(
   const saved = await storage.read(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY);
   let state: NotesState = loadNotesState(saved);
   let selectedNoteId: string | null = null;
-  let queue = Promise.resolve();
-  let disposed = false;
+  let deleted: Note | undefined;
+  const { enqueue, close } = createOperationQueue();
 
   const slotState = createSlotState(project(), (error) => {
     logger.error("Notes slot listener failed", {
@@ -103,6 +104,10 @@ async function createRuntime(
         panel: {
           type: "document",
           title: selected.title,
+          draft: {
+            label: "Edit note",
+            prompt: `Update my note “${selected.title.replace(/[\r\n]+/g, " ")}” with this change: `,
+          },
           body: selected.body,
           status: { label: countLabel },
           actions: [
@@ -126,12 +131,14 @@ async function createRuntime(
         },
       };
     }
+    const undo = deleted;
     return {
       badge: state.notes.length || null,
       visible: true,
       panel: {
         type: "list",
         title: "Notes",
+        draft: { label: "New note", prompt: "Save this note: " },
         emptyMessage:
           "Ask Lumen to save a longer note here instead of filling the chat.",
         items: sortedNotes(state.notes).map((note) => ({
@@ -140,21 +147,40 @@ async function createRuntime(
           sublabel: excerpt(note.body),
           onClick: () => selectNote(note.id),
         })),
-        ...(state.notes.length > 0 ? { status: { label: countLabel } } : {}),
+        ...(undo
+          ? {
+              status: { label: `Deleted “${undo.title}”` },
+              actions: [
+                {
+                  id: `restore:${undo.id}`,
+                  label: "Undo delete",
+                  variant: "primary",
+                  onClick: () =>
+                    enqueue(async () => {
+                      if (
+                        deleted !== undo ||
+                        state.notes.some((note) => note.id === undo.id)
+                      )
+                        throw new Error(
+                          "The note has changed. Open All notes to check it.",
+                        );
+                      if (state.notes.length >= MAX_NOTES)
+                        throw new Error(
+                          "Notes is full. Free a space before restoring.",
+                        );
+                      await persist([...state.notes, undo]);
+                      selectedNoteId = undo.id;
+                      deleted = undefined;
+                      slotState.replaceState(project());
+                    }),
+                },
+              ],
+            }
+          : state.notes.length > 0
+            ? { status: { label: countLabel } }
+            : {}),
       },
     };
-  }
-
-  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const pending = queue.then(() => {
-      if (disposed) throw new Error("Notes extension is unloaded");
-      return operation();
-    });
-    queue = pending.then(
-      () => undefined,
-      () => undefined,
-    );
-    return pending;
   }
 
   async function persist(notes: Note[]): Promise<void> {
@@ -181,10 +207,12 @@ async function createRuntime(
 
   function removeNote(noteId: string): Promise<ToolResult> {
     return enqueue(async () => {
-      if (!state.notes.some((note) => note.id === noteId)) {
+      const removed = state.notes.find((note) => note.id === noteId);
+      if (!removed) {
         return { success: false, error: `Note not found: ${noteId}` };
       }
       await persist(state.notes.filter((note) => note.id !== noteId));
+      deleted = removed;
       if (selectedNoteId === noteId) selectedNoteId = null;
       slotState.replaceState(project());
       return { success: true, data: snapshot() };
@@ -262,6 +290,7 @@ async function createRuntime(
                 )
               : [...state.notes, note];
             await persist(notes);
+            if (deleted?.id === note.id) deleted = undefined;
             selectedNoteId = note.id;
             slotState.replaceState(project());
             return { success: true, data: summarizeNote(note) };
@@ -318,9 +347,7 @@ async function createRuntime(
         state: slotState,
       },
     ],
-    dispose: () => {
-      disposed = true;
-    },
+    dispose: close,
   };
 }
 

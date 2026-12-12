@@ -11,7 +11,7 @@ let providers = [
   {
     id: "openai",
     name: "OpenAI",
-    model: "gpt-5.6-sol",
+    model: "gpt-6.3-astra",
     apiKeyUrl: "https://platform.openai.com/api-keys",
     keyPlaceholder: "sk-...",
     selected: true,
@@ -32,8 +32,9 @@ const configured = [],
   removed = [],
   opened = [];
 let completed = 0;
+let available = false;
 const service = {
-  listProviders: async () => structuredClone(providers),
+  listProviders: async () => (available ? structuredClone(providers) : []),
   configureApiKey: async (provider, key) => {
     configured.push({ provider, key });
     return { success: false, error: "Invalid API key" };
@@ -73,6 +74,12 @@ try {
       }),
     ),
   );
+  check(
+    document.querySelector('[role="alert"]'),
+    "Empty provider list left setup loading",
+  );
+  available = true;
+  await click("Try again");
   const input = document.querySelector("input");
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -139,6 +146,10 @@ try {
   check(
     completed === 0 && document.querySelector('[role="alert"]'),
     "Failed validation left setup",
+  );
+  check(
+    grokInput.value === configured[0].key,
+    "Failed validation discarded the key",
   );
   await click("Use saved Grok key");
   check(

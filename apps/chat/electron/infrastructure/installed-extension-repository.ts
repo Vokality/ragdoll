@@ -1,8 +1,8 @@
+import type { InstalledExtension } from "../../shared/extensions.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivateFile } from "./write-private-file.js";
 import { z } from "zod";
-import type { InstalledExtension } from "../electron-api.js";
 
 const installedExtensionSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),

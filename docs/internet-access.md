@@ -1,6 +1,6 @@
 # Agent internet access
 
-Lumen exposes `lumen_search_web({ query })` alongside its app and extension tools. It uses the selected model provider’s API key and model through a separate Responses API request with `web_search` and required tool use. OpenAI enables `external_web_access`; Grok uses xAI’s supported web-search parameters. The main conversation uses the shared provider-neutral tool loop.
+Lumen exposes `lumen_search_web({ query })` alongside its app and extension tools. It uses the selected model provider’s API key and model through a separate Responses API request with `web_search` and required tool use. Both providers use the hosted `web_search` tool. OpenAI defaults to live access with medium search context. The main conversation uses the shared provider-neutral tool loop.
 
 The tool can search current information and inspect public pages by URL. It is hosted web access, not an unrestricted browser or filesystem/network shell. No additional search-provider key is required.
 
@@ -10,8 +10,8 @@ The agent runner returns structured `{ content, sources }` responses. Sources co
 
 Search calls, answers, and source metadata use the same durable tool history as other actions. Search requests set `store: false`; Lumen stores execution history locally.
 
-Based on OpenAI's [web-search guide](https://developers.openai.com/api/docs/guides/tools-web-search) and [GPT-5.6 Sol model documentation](https://developers.openai.com/api/docs/models/gpt-5.6-sol). The Responses web-search path supports live-access control; Chat Completions web search requires specialized search models. Web-grounded results must display visible, clickable citations.
+Based on OpenAI's [web-search guide](https://developers.openai.com/api/docs/guides/tools-web-search) and [GPT-6.3 Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6.3-astra). The Responses web-search path supports live-access control; Chat Completions web search requires specialized search models. Web-grounded results must display visible, clickable citations.
 
 Source pills use Google’s favicon lookup, sending only the source hostname and no referrer. Missing icons fall back to a globe; icon requests do not delay the answer. The renderer image policy permits that service and its gstatic image redirects.
 
-The main agent and web search use the same provider snapshot for each turn: `gpt-5.6-sol` for OpenAI or `grok-4.6` for Grok, with low reasoning. See [Model providers](model-providers.md) and [xAI web search](https://docs.x.ai/developers/tools/web-search).
+The main agent and web search use the same provider snapshot for each turn: `gpt-6.3-astra` for OpenAI or `grok-4.6` for Grok, with low reasoning. See [Model providers](model-providers.md) and [xAI web search](https://docs.x.ai/developers/tools/web-search).

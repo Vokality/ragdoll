@@ -1,3 +1,5 @@
+import { DailyActivityService } from "./daily-activity-service.js";
+import type { HostSignals } from "@vokality/ragdoll-extensions";
 /**
  * Extension Manager - Orchestrates the extension system in the Electron main process.
  *
@@ -9,6 +11,17 @@
  * - Syncs state changes to the renderer via IPC
  */
 
+import type {
+  SlotTarget,
+  SlotChangeEvent,
+  SlotInfo,
+  ExtensionInfo,
+} from "../../shared/extensions.js";
+import type { OperationResult } from "../../shared/operation.js";
+import {
+  dispatchSlotAction,
+  type SlotActionRequest,
+} from "@vokality/ragdoll-extensions/slots";
 import { pathToFileURL } from "node:url";
 import {
   createRegistry,
@@ -46,24 +59,10 @@ import type { ExtensionConversationEventPublisher } from "./conversation-event-s
 import type { ExtensionHostDataStore } from "../infrastructure/extension-host-data-repository.js";
 import type { OAuthRedirectService } from "./oauth-loopback-service.js";
 import type { ServiceLogger } from "./service-logger.js";
-import {
-  SLOT_ANSWER_MAX_LENGTH,
-  type SlotActionRequest,
-} from "../electron-api.js";
 
 // =============================================================================
 // Types
 // =============================================================================
-
-export interface ExtensionInfo {
-  packageName: string;
-  id: string;
-  name: string;
-  description: string;
-  canDisable: boolean;
-  hasConfigSchema: boolean;
-  hasOAuth: boolean;
-}
 
 export interface ExtensionManagerConfig {
   events: ExtensionManagerEventSink;
@@ -77,11 +76,13 @@ export interface ExtensionManagerConfig {
   oauthRedirects: OAuthRedirectService;
   hostData: ExtensionHostDataStore;
   builtInExtensions: readonly BuiltInExtensionDefinition[];
+  retiredExtensionIds: ReadonlySet<string>;
   fileSystem: ExtensionLoaderConfig["fileSystem"];
   storage: ExtensionStorage;
   messageBus: ExtensionMessageBus;
   conversationEvents: ExtensionConversationEventPublisher;
   logger: ServiceLogger;
+  signals?: HostSignals;
   timers: HostTimersCapability;
   scheduler: HostSchedulerCapability;
   request: typeof fetch;
@@ -89,11 +90,7 @@ export interface ExtensionManagerConfig {
 }
 
 export interface ExtensionManagerEventSink {
-  slotStateChanged(
-    extensionId: string,
-    slotId: string,
-    state: SerializedSlotState,
-  ): void;
+  slotStateChanged(event: SlotChangeEvent): void;
   slotsChanged(): void;
   oauthConnected(extensionId: string): void;
   oauthFailed(extensionId: string, error: string): void;
@@ -134,6 +131,29 @@ export class ExtensionManager {
   private configManagers = new Map<string, ConfigManager>();
   private packageInfoCache = new Map<string, ExtensionPackageDescriptor>();
   private loadedExtensions: ExtensionInfo[] = [];
+  private readonly daily = new DailyActivityService();
+  private readonly failedBuiltIns = new Set<string>();
+
+  retryBuiltIn(id: string): Promise<void> {
+    return this.enqueueLifecycle(async () => {
+      const info = this.packageInfoCache.get(id);
+      if (
+        !info ||
+        !this.failedBuiltIns.has(id) ||
+        this.isExtensionDisabled(id)
+      ) {
+        throw new Error("This feature is not awaiting recovery.");
+      }
+      const result = await this.loadPackageRuntime(info.packageName);
+      if (!result.success) {
+        this.reportPackageFailure(info.packageName, result.error);
+        throw new Error(
+          "Still unavailable. Your saved data has been kept. Try again after checking storage.",
+        );
+      }
+    });
+  }
+
   private disabledExtensions: Set<string>;
 
   initialize(): Promise<void> {
@@ -217,7 +237,11 @@ export class ExtensionManager {
 
   constructor(config: ExtensionManagerConfig) {
     this.config = config;
-    this.disabledExtensions = new Set(config.disabledExtensions);
+    this.disabledExtensions = new Set(
+      config.disabledExtensions.filter(
+        (id) => !config.retiredExtensionIds.has(id),
+      ),
+    );
     this.registry = createRegistry({
       now: config.now,
       onListenerError: (error) =>
@@ -251,6 +275,7 @@ export class ExtensionManager {
 
   private createHostEnvironment(
     manifest: ExtensionManifest,
+    builtIn = false,
   ): ExtensionHostEnvironment {
     const extensionId = manifest.id;
     const packageInfo = this.packageInfoCache.get(extensionId);
@@ -309,6 +334,19 @@ export class ExtensionManager {
     const scheduler = requestedCapabilities.has("scheduler")
       ? this.config.scheduler
       : undefined;
+    const grant = <K extends keyof HostSignals>(
+      key: K,
+    ): HostSignals[K] | undefined => {
+      if (!requestedCapabilities.has(key) || !this.config.signals)
+        return undefined;
+      capabilities.add(key);
+      return this.config.signals[key];
+    };
+    const dailyActivity =
+      builtIn && requestedCapabilities.has("dailyActivity")
+        ? this.daily.grant(extensionId)
+        : undefined;
+    if (dailyActivity) capabilities.add("dailyActivity");
     if (storage) capabilities.add("storage");
     if (ipc) capabilities.add("ipc");
     if (timers) capabilities.add("timers");
@@ -337,6 +375,11 @@ export class ExtensionManager {
 
     return {
       capabilities,
+      dailyActivity,
+      lifecycle: grant("lifecycle"),
+      appWindow: grant("appWindow"),
+      power: grant("power"),
+      connectivity: grant("connectivity"),
       storage,
       notifications,
       conversationEvents,
@@ -544,9 +587,9 @@ export class ExtensionManager {
         // eslint-disable-next-line react-doctor/async-await-in-loop -- Initialization can refresh and persist OAuth tokens; finish each lifecycle before advancing to the next.
         await this.initializePackageInfo(descriptor);
       } catch (error) {
-        // A broken user package must not keep the app from starting.
-        if (this.isBuiltIn(descriptor.packageName)) throw error;
-        this.evictPackage(descriptor.extensionId);
+        if (this.isBuiltIn(descriptor.packageName))
+          this.failedBuiltIns.add(descriptor.extensionId);
+        else this.evictPackage(descriptor.extensionId);
         this.reportPackageFailure(descriptor.packageName, error);
       }
     }
@@ -554,14 +597,18 @@ export class ExtensionManager {
     for (const definition of this.config.builtInExtensions) {
       const descriptor = definition.descriptor;
       if (
+        this.failedBuiltIns.has(descriptor.extensionId) ||
         this.isExtensionDisabled(descriptor.extensionId) ||
         !this.isConfigured(descriptor)
       ) {
         continue;
       }
-      // eslint-disable-next-line react-doctor/async-await-in-loop -- Registration order determines slot order and startup must stop at the first failed built-in.
+      // eslint-disable-next-line react-doctor/async-await-in-loop -- Registration order determines slot order.
       const result = await this.loadBuiltInExtension(definition);
-      if (!result.success) throw new Error(result.error);
+      if (!result.success) {
+        this.failedBuiltIns.add(descriptor.extensionId);
+        this.reportPackageFailure(descriptor.packageName, result.error);
+      }
     }
 
     await this.discoverAndLoadPackagesRuntime();
@@ -595,7 +642,7 @@ export class ExtensionManager {
       });
 
       await this.registry.register(extension, {
-        host: this.createHostEnvironment(extension.manifest),
+        host: this.createHostEnvironment(extension.manifest, true),
       });
       const actual = this.registry.getContributionMetadata(
         extension.manifest.id,
@@ -632,6 +679,7 @@ export class ExtensionManager {
         packageInfo: descriptor,
       };
     } catch (error) {
+      this.daily.release(descriptor.extensionId);
       if (this.registry.has(descriptor.extensionId)) {
         await this.registry.unregister(descriptor.extensionId);
       }
@@ -714,12 +762,14 @@ export class ExtensionManager {
       const entry = this.registry.getSlot(event.capabilityId);
       if (!entry) return;
       const unsubscribe = entry.slot.state.subscribe(() => {
-        const state = entry.slot.state.getState();
-        this.config.events.slotStateChanged(
-          entry.extensionId,
-          entry.slot.id,
-          serializeSlotState(state),
-        );
+        const { extensionId, instanceId, slot } = entry;
+        const state = this.getSlotState({ slotId: slot.id, instanceId });
+        this.config.events.slotStateChanged({
+          extensionId,
+          instanceId,
+          slotId: slot.id,
+          state,
+        });
       });
       this.slotStateUnsubscribers.set(event.capabilityId, unsubscribe);
       this.config.events.slotsChanged();
@@ -741,6 +791,10 @@ export class ExtensionManager {
 
   getTools(): ToolDefinition[] {
     return this.registry.getAllTools();
+  }
+
+  getToolActivity(name: string) {
+    return this.registry.getToolActivity(name);
   }
 
   getToolsForExtension(extensionId: string): ToolDefinition[] {
@@ -798,6 +852,9 @@ export class ExtensionManager {
           name: info.name,
           description: info.description ?? "",
           canDisable: info.canDisable,
+          ...(this.failedBuiltIns.has(extensionId)
+            ? { activationFailed: true }
+            : {}),
           hasConfigSchema: !!info.configSchema,
           hasOAuth: !!info.oauth,
         });
@@ -998,6 +1055,7 @@ export class ExtensionManager {
       ? await this.registry.unregister(extension.id)
       : await this.loader.unloadPackage(packageName);
     if (success) {
+      if (builtIn) this.daily.release(extension.id);
       this.loadedExtensions = this.loadedExtensions.filter(
         (ext) => ext.packageName !== packageName,
       );
@@ -1018,133 +1076,44 @@ export class ExtensionManager {
   // Public API - Slots
   // ===========================================================================
 
-  getAllSlots() {
-    return this.registry.getSlots().map(({ extensionId, slot }) => ({
-      extensionId,
-      slotId: slot.id,
-      label: slot.label,
-      icon: slot.icon,
-      priority: slot.priority,
-    }));
+  getAllSlots(): SlotInfo[] {
+    return this.registry
+      .getSlots()
+      .map(({ extensionId, instanceId, slot }) => ({
+        instanceId,
+        extensionId,
+        slotId: slot.id,
+        label: slot.label,
+        icon: slot.icon,
+        priority: slot.priority,
+        ...(slot.suggestion ? { suggestion: slot.suggestion } : {}),
+      }));
   }
 
-  getSlotState(slotId: string) {
-    const slotEntry = this.registry.getSlot(slotId);
-    if (!slotEntry) return null;
-    return serializeSlotState(slotEntry.slot.state.getState());
-  }
-
-  async executeSlotAction(slotId: string, request: SlotActionRequest) {
-    const slotEntry = this.registry.getSlot(slotId);
-    if (!slotEntry) {
-      return { success: false, error: `Slot not found: ${slotId}` };
-    }
-
+  getSlotState({ slotId, instanceId }: SlotTarget): SerializedSlotState | null {
+    const entry = this.registry.getSlot(slotId);
+    if (!entry || entry.instanceId !== instanceId) return null;
     try {
-      const panel = slotEntry.slot.state.getState().panel;
-      const { actionType, actionId } = request;
+      return serializeSlotState(entry.slot.state.getState());
+    } catch (error) {
+      this.config.logger.error("Cannot read extension card", slotId, error);
+      return null;
+    }
+  }
 
-      if (actionType === "answer-submit") {
-        if (panel.type !== "cards" || panel.card.face !== "front") {
-          return {
-            success: false,
-            error: `Action not found: ${actionType}:${actionId}`,
-          };
-        }
-        const answerInput = panel.answerInput;
-        if (
-          !answerInput ||
-          answerInput.id !== actionId ||
-          answerInput.id !== panel.card.attemptId ||
-          answerInput.disabled === true ||
-          typeof panel.onSubmitAnswer !== "function"
-        ) {
-          return {
-            success: false,
-            error: `Action not found: ${actionType}:${actionId}`,
-          };
-        }
-        const maxLength = Math.min(
-          answerInput.maxLength ?? SLOT_ANSWER_MAX_LENGTH,
-          SLOT_ANSWER_MAX_LENGTH,
-        );
-        if (request.payload.length > maxLength) {
-          return {
-            success: false,
-            error: `Answer exceeds max length (${maxLength})`,
-          };
-        }
-        await panel.onSubmitAnswer(request.payload);
-        return { success: true };
-      }
-
-      if (actionType === "panel-action") {
-        const action = panel.actions?.find(
-          (candidate) => candidate.id === actionId,
-        );
-        if (action?.onClick && !action.disabled) {
-          await action.onClick();
-          return { success: true };
-        }
+  async executeSlotAction(
+    { slotId, instanceId }: SlotTarget,
+    request: SlotActionRequest,
+  ): Promise<OperationResult> {
+    try {
+      const entry = this.registry.getSlot(slotId);
+      if (!entry || entry.instanceId !== instanceId)
         return {
           success: false,
-          error: `Action not found: ${actionType}:${actionId}`,
+          error: "This card has changed. Reopen it and try again.",
         };
-      }
-
-      if (panel.type === "grid") {
-        if (actionType === "cell-click") {
-          const cell = panel.cells.find(
-            (candidate) => candidate.id === actionId,
-          );
-          if (cell?.onClick && !cell.disabled) {
-            await cell.onClick();
-            return { success: true };
-          }
-        }
-        return {
-          success: false,
-          error: `Action not found: ${actionType}:${actionId}`,
-        };
-      }
-
-      if (panel.type !== "list") {
-        return {
-          success: false,
-          error: `Action not found: ${actionType}:${actionId}`,
-        };
-      }
-
-      const items = [
-        ...(panel.items ?? []),
-        ...(panel.sections?.flatMap((section) => section.items) ?? []),
-      ];
-      const action =
-        actionType === "section-action"
-          ? panel.sections
-              ?.flatMap((section) => section.actions ?? [])
-              .find((candidate) => candidate.id === actionId)
-          : undefined;
-      const item =
-        actionType === "item-click" || actionType === "item-toggle"
-          ? items.find((candidate) => candidate.id === actionId)
-          : undefined;
-      const callback =
-        actionType === "item-click"
-          ? item?.onClick
-          : actionType === "item-toggle"
-            ? item?.onToggle
-            : action?.onClick;
-
-      if (callback) {
-        await callback();
-        return { success: true };
-      }
-
-      return {
-        success: false,
-        error: `Action not found: ${actionType}:${actionId}`,
-      };
+      await dispatchSlotAction(entry.slot.state.getState(), request);
+      return { success: true };
     } catch (error) {
       return {
         success: false,
@@ -1188,6 +1157,7 @@ export class ExtensionManager {
     this.loadedExtensions = [];
     this.config.messageBus.clear();
 
+    this.daily.destroy();
     await this.registry.destroy();
     this.initialized = false;
   }
@@ -1226,6 +1196,7 @@ export class ExtensionManager {
     packageName: string,
     info: ExtensionPackageDescriptor,
   ): void {
+    this.failedBuiltIns.delete(info.extensionId);
     const extension: ExtensionInfo = {
       packageName,
       id: info.extensionId,
@@ -1267,6 +1238,11 @@ export class ExtensionManager {
   }
 
   private cachePackageDescriptor(descriptor: ExtensionPackageDescriptor): void {
+    if (this.config.retiredExtensionIds.has(descriptor.extensionId)) {
+      throw new Error(
+        `Extension id '${descriptor.extensionId}' is reserved for a retired built-in`,
+      );
+    }
     const existingId = this.packageInfoCache.get(descriptor.extensionId);
     if (existingId && existingId.packageName !== descriptor.packageName) {
       throw new Error(

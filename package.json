@@ -2,9 +2,9 @@
   "name": "ragdoll-monorepo",
   "version": "0.1.1",
   "private": true,
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "bun": "1.4.2"
+    "bun": "1.4.5"
   },
   "description": "Ragdoll monorepo - animated character framework and apps",
   "type": "module",
@@ -21,12 +21,12 @@
       "examples/*"
     ],
     "catalog": {
-      "@types/react": "^19.3.0",
+      "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
-      "react": "^19.3.0",
-      "react-dom": "^19.3.0",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1",
       "typescript": "^7.0.2",
-      "zod": "^4.6.2"
+      "zod": "^4.6.7"
     }
   },
   "scripts": {
@@ -48,7 +48,7 @@
     "verify:packages": "bun run build:libraries && bun run build:examples && bun run scripts/verify-packages.ts",
     "verify:architecture": "bun run scripts/verify-architecture.ts",
     "format": "bun run scripts/run-js-bin.ts prettier --write .",
-    "clean": "bun run scripts/clean.ts packages/ragdoll/dist packages/ragdoll-extensions/dist packages/ragdoll-extension-character/dist packages/ragdoll-extension-canvas/dist packages/ragdoll-extension-flash-cards/dist packages/ragdoll-extension-notes/dist packages/ragdoll-extension-pomodoro/dist packages/ragdoll-extension-spotify/dist packages/ragdoll-extension-tasks/dist packages/ragdoll-extension-tic-tac-toe/dist packages/ragdoll-extension-working-list/dist apps/chat/dist apps/chat/release examples/extension-weather/dist",
+    "clean": "bun run scripts/clean.ts packages/ragdoll/dist packages/ragdoll-extensions/dist packages/ragdoll-extension-character/dist packages/ragdoll-extension-weather-companion/dist packages/ragdoll-extension-habits/dist packages/ragdoll-extension-garden/dist packages/ragdoll-extension-daily-briefing/dist packages/ragdoll-extension-canvas/dist packages/ragdoll-extension-flash-cards/dist packages/ragdoll-extension-notes/dist packages/ragdoll-extension-pomodoro/dist packages/ragdoll-extension-tasks/dist packages/ragdoll-extension-tic-tac-toe/dist packages/ragdoll-extension-working-list/dist apps/chat/dist apps/chat/release examples/extension-weather/dist",
     "test:browser": "bun run --filter lumen test:browser",
     "docs:dev": "bun --watch docs/site/serve.ts",
     "docs:build": "bun run docs/site/build.ts",
@@ -57,9 +57,9 @@
     "dev:character": "bun run scripts/serve-fixtures.ts"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.2",
-    "oxlint": "^1.82.0",
-    "prettier": "^3.9.6",
+    "@types/bun": "^1.4.5",
+    "oxlint": "^1.97.0",
+    "prettier": "^3.10.2",
     "typescript": "~7.0.2"
   }
 }

@@ -15,6 +15,7 @@ export const browserPages = [
   "apps/chat/tests/provider-setup.html",
   "apps/chat/tests/character-card.html",
   "apps/chat/tests/canvas-panel.html",
+  "apps/chat/tests/weather-card.html",
   "apps/chat/tests/agent-card-controls.html",
   "apps/chat/tests/visible-slots.html",
   "apps/chat/tests/panel-actions.html",

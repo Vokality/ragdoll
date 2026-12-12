@@ -84,6 +84,10 @@ try {
       .getAttribute("aria-expanded") === "true" && dockOpen(),
     "Clicking the folder did not expand the icons",
   );
+  check(
+    document.activeElement === tasks,
+    "Opening the folder did not focus a card",
+  );
   const backdrop = document.querySelector(".extension-slot-folder-backdrop");
   check(
     backdrop.parentElement === document.body,
@@ -121,6 +125,10 @@ try {
       .getAttribute("aria-expanded") === "false" && !dockOpen(),
     "Escape did not collapse the folder",
   );
+  check(
+    document.activeElement === folder,
+    "Escape did not return focus to Cards",
+  );
   await act(async () =>
     document.querySelector(".extension-slot-folder").click(),
   );
@@ -136,7 +144,13 @@ try {
   await act(async () =>
     document.querySelector(".extension-slot-folder").click(),
   );
+  check(document.activeElement === tasks, "Reopening Cards lost focus");
   await act(async () => tasks.click());
+  const dialog = document.querySelector("dialog[open]");
+  check(
+    dialog?.contains(document.activeElement),
+    "Opening a card did not focus the panel",
+  );
   check(
     folder.getAttribute("aria-expanded") === "false",
     "Choosing a card left the folder open",
@@ -144,6 +158,11 @@ try {
   check(
     tasks.getAttribute("aria-pressed") === "true",
     "Choosing a card did not select it",
+  );
+  await act(async () => dialog.requestClose());
+  check(
+    document.activeElement === folder,
+    "Closing the panel left focus hidden",
   );
   await act(async () =>
     root.render(React.createElement(SlotBar, { slots: slots.slice(0, 1) })),

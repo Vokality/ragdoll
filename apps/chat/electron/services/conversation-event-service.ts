@@ -73,6 +73,24 @@ export class ConversationEventService implements ExtensionConversationEventPubli
         deduplicationKey: validated.deduplicationKey,
         occurredAt: this.dependencies.now(),
       };
+      if (validated.replacesPending) {
+        const pendingIds = new Set(
+          draft.pendingAgentTurns.map((job) => job.triggerEventId),
+        );
+        for (const prior of conversation) {
+          if (
+            "kind" in prior &&
+            prior.kind === "extension-event" &&
+            prior.extensionId === extensionId &&
+            prior.type === event.type
+          ) {
+            pendingIds.delete(prior.id);
+          }
+        }
+        draft.pendingAgentTurns = draft.pendingAgentTurns.filter((job) =>
+          pendingIds.has(job.triggerEventId),
+        );
+      }
       conversation.push(event);
 
       if (event.turnPolicy === "start-turn") {

@@ -1,0 +1,56 @@
+{
+  "name": "@vokality/ragdoll-extension-habits",
+  "version": "0.1.0",
+  "description": "Build routines with check-ins, streaks and optional reminders",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./manifest": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "prebuild": "bun run clean",
+    "build": "bun run ../../scripts/run-typescript.ts -p tsconfig.json",
+    "test": "bun test ./src",
+    "dev": "bun run ../../scripts/run-typescript.ts -w -p tsconfig.json",
+    "typecheck": "bun run ../../scripts/run-typescript.ts --noEmit -p tsconfig.json",
+    "clean": "bun run ../../scripts/clean.ts dist"
+  },
+  "dependencies": {
+    "@vokality/ragdoll-extensions": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  },
+  "ragdollExtension": {
+    "id": "habits",
+    "name": "Habit companion",
+    "description": "Build routines with check-ins, streaks and optional reminders",
+    "capabilities": [
+      "tools",
+      "slots"
+    ],
+    "requiredCapabilities": [
+      "storage",
+      "logger",
+      "timers"
+    ],
+    "optionalCapabilities": [
+      "dailyActivity",
+      "lifecycle",
+      "notifications"
+    ],
+    "entry": "./dist/index.js",
+    "canDisable": true
+  }
+}

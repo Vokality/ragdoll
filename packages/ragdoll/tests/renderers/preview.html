@@ -2,83 +2,113 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Character model review</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ragdoll characters</title>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
-        background: #e9e7e3;
-        color: #35322e;
-        font: 14px system-ui;
+        background: #faf9f7;
+        color: #29223b;
+        font: 15px system-ui;
+      }
+      main {
+        width: min(1430px, 94%);
+        margin: 5vw auto;
+      }
+      h1 {
+        letter-spacing: -0.045em;
+        font-size: clamp(28px, 3vw, 44px);
+        margin: 0;
+      }
+      header,
+      .controls,
+      label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
       }
       header {
-        padding: 20px;
-        display: flex;
-        gap: 20px;
-        align-items: center;
-        flex-wrap: wrap;
+        justify-content: space-between;
+        margin-bottom: 28px;
       }
       select,
       button {
+        border: 1px solid #d8d4df;
+        padding: 10px 15px;
+        border-radius: 12px;
         font: inherit;
-        padding: 6px;
+        background: white;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #eeeaf7;
       }
       #views {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
       }
       article {
         text-align: center;
+        border-radius: 28px;
+        padding: 24px 4px;
+        background: #d8f3ef;
       }
-      canvas {
-        width: 100%;
-        height: 420px;
-        display: block;
+      article:nth-child(2) {
+        background: #ffedc9;
+      }
+      article:nth-child(3) {
+        background: #ffe0df;
+      }
+      article:nth-child(4) {
+        background: #e9e1fc;
+      }
+      article:nth-child(5) {
+        background: #ffdfc6;
+      }
+      h2 {
+        font-size: 21px;
+        margin: 12px 0 0;
+        letter-spacing: -0.03em;
+      }
+      .stage {
+        aspect-ratio: 13 / 14;
+        display: flex;
+        justify-content: center;
+      }
+      footer {
+        margin-top: 30px;
+        justify-content: center;
+      }
+      button {
+        min-width: 94px;
+        font-weight: 550;
       }
     </style>
   </head>
   <body>
-    <header>
-      <strong>Character model review</strong>
-      <label
-        >Variant
-        <select id="variant">
-          <option>human</option>
-          <option>einstein</option>
-        </select></label
-      >
-      <label
-        >Theme
-        <select id="theme">
-          <option>default</option>
-          <option>monochrome</option>
-          <option>robot</option>
-        </select></label
-      >
-      <label
-        >Mood
-        <select id="mood">
-          <option>neutral</option>
-          <option>smile</option>
-          <option>laugh</option>
-          <option>sad</option>
-          <option>angry</option>
-          <option>surprise</option>
-          <option>frown</option>
-          <option>confusion</option>
-          <option>thinking</option>
-        </select></label
-      >
-      <label
-        >Pitch <input id="pitch" type="range" min="-40" max="40" value="0"
-      /></label>
-      <label
-        >Held for
-        <input id="held" type="range" min="0" max="12" step="0.1" value="0" />
-        <output id="heldValue">0s</output></label
-      >
-      <label><input id="blink" type="checkbox" />Closed eyes</label>
-    </header>
-    <div id="views"></div>
+    <main>
+      <header>
+        <h1>Ragdoll characters</h1>
+        <div class="controls">
+          <label
+            >Theme
+            <select id="theme"></select
+          ></label>
+          <label
+            >Mood
+            <select id="mood"></select
+          ></label>
+        </div>
+      </header>
+      <div id="views"></div>
+      <footer class="controls"></footer>
+    </main>
     <script type="module" src="./preview.js"></script>
   </body>
 </html>

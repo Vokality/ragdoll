@@ -39,7 +39,7 @@ test("the configured Bun dev server permits hot-update scripts", async () => {
     const response = await fetch(output.trim());
     expect(response.ok).toBe(true);
     const html = await response.text();
-    expect(html).toContain("script-src 'self' blob: https://sdk.scdn.co;");
+    expect(html).toContain("script-src 'self' blob:;");
     expect(html).toContain("data-bun-dev-server-script");
   } finally {
     child?.kill();

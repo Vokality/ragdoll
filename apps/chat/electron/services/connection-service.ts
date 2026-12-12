@@ -1,4 +1,11 @@
-import { ConnectionToolInputError } from "./mcp-connection-client.js";
+import {
+  connectionSaveSchema,
+  isLoopbackHost,
+  type ConnectionInfo,
+  type ConnectionSave,
+  type ConnectionRecord,
+} from "../../shared/connections.js";
+import type { OperationResult } from "../../shared/operation.js";
 import { randomUUID } from "node:crypto";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import {
@@ -7,18 +14,12 @@ import {
   type Tool,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import {
-  connectionSaveSchema,
-  type ConnectionInfo,
-  type ConnectionSave,
-  type ConnectionRecord,
-  type OperationResult,
-} from "../electron-api.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
-import type {
-  McpConnectionClient,
-  McpConnectionFactory,
+import {
+  ConnectionToolInputError,
+  type McpConnectionClient,
+  type McpConnectionFactory,
 } from "./mcp-connection-client.js";
 import {
   ConnectionAuthorizationRequired,
@@ -42,6 +43,7 @@ export class ConnectionService {
     private readonly credentials: ConnectionCredentialRepository,
     private readonly factory: McpConnectionFactory,
     private readonly changed: () => void,
+    private readonly backgroundReady: () => boolean = () => true,
   ) {}
 
   async initialize(): Promise<void> {
@@ -51,8 +53,20 @@ export class ConnectionService {
       });
     }
     // Network/provider outages must not block app startup. Connected is set only after MCP initialization and tool discovery.
-    for (const entry of this.entries.values())
-      if (entry.info.enabled) void this.connect(entry.info.id, false);
+    this.resumeDeferredConnections();
+  }
+
+  resumeDeferredConnections() {
+    for (const { info } of this.entries.values()) {
+      if (
+        info.enabled &&
+        info.status === "disconnected" &&
+        (this.backgroundReady() ||
+          isLoopbackHost(new URL(info.serverUrl).hostname))
+      ) {
+        void this.connect(info.id, false).catch(console.error);
+      }
+    }
   }
   list(): ConnectionInfo[] {
     return [...this.entries.values()].map(({ info }) => structuredClone(info));
@@ -108,7 +122,9 @@ export class ConnectionService {
     await this.mutations;
     if (this.stopped)
       return { success: false, error: "Connections service is stopped" };
-    const entry = this.require(id);
+    const entry = this.entries.get(id);
+    if (!entry || (!interactive && !entry.info.enabled))
+      return { success: false, error: "Connection is unavailable" };
     if (entry.pending) return entry.pending;
     if (entry.client) return { success: true };
     const controller = new AbortController();
@@ -247,9 +263,12 @@ export class ConnectionService {
       ) {
         throw new Error("The remote server reported that the call failed.");
       }
+      // A disconnected client may finish after a reconnect. Only the current
+      // client owns the connection's status and teardown.
       if (
-        error instanceof ConnectionAuthorizationRequired ||
-        error instanceof UnauthorizedError
+        entry.client === client &&
+        (error instanceof ConnectionAuthorizationRequired ||
+          error instanceof UnauthorizedError)
       ) {
         entry.info = {
           ...entry.info,
@@ -257,8 +276,7 @@ export class ConnectionService {
           toolCount: 0,
           error: "Sign in again from Settings",
         };
-        // A newer client may have replaced this one while the call ran.
-        if (entry.client === client) entry.client = undefined;
+        entry.client = undefined;
         await client.close();
         this.changed();
       } else if (!signal?.aborted && entry.client === client) {

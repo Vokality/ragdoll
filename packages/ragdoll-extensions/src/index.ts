@@ -1,3 +1,14 @@
+export * from "./daily-activity.js";
+export {
+  createHostContext,
+  type HostContext,
+  type HostSignals,
+  type HostSignal,
+  type HostLifecycle,
+  type HostConnectivity,
+  type HostAppWindow,
+  type HostPower,
+} from "./host-context.js";
 /**
  * @vokality/ragdoll-extensions
  *
@@ -131,12 +142,15 @@ export type {
   ListPanelItem,
   PanelAction,
   ListPanelSection,
+  ScenePanelConfig,
+  SceneSubject,
   ListPanelConfig,
   GridPanelCell,
   GridPanelConfig,
   GridPanelResult,
   PanelProgress,
   PanelFrame,
+  PanelChange,
   PanelStatus,
   CardsPanelResult,
   CardsPanelCardBase,
@@ -155,6 +169,7 @@ export type {
   SerializedPanelAction,
   SerializedListPanelItem,
   SerializedListPanelSection,
+  SerializedScenePanelConfig,
   SerializedListPanelConfig,
   SerializedGridPanelCell,
   SerializedGridPanelConfig,
@@ -187,6 +202,7 @@ export { createExtension } from "./create-extension.js";
 export { ExtensionRegistry, createRegistry } from "./registry.js";
 
 export {
+  recoverCanvasDocument,
   canvasDocumentSchema,
   canvasElementSchema,
   serializeCanvasSvg,
@@ -196,3 +212,6 @@ export type {
   CanvasPanelConfig,
   SerializedCanvasPanelConfig,
 } from "./slots.js";
+
+export { createOperationQueue } from "./operation-queue.js";
+export * from "./local-state.js";

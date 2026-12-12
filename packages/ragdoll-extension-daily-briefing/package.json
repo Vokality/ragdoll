@@ -1,0 +1,56 @@
+{
+  "name": "@vokality/ragdoll-extension-daily-briefing",
+  "version": "0.1.0",
+  "description": "See your weather, priorities and routines in one place",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./manifest": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "prebuild": "bun run clean",
+    "build": "bun run ../../scripts/run-typescript.ts -p tsconfig.json",
+    "test": "bun test ./src",
+    "dev": "bun run ../../scripts/run-typescript.ts -w -p tsconfig.json",
+    "typecheck": "bun run ../../scripts/run-typescript.ts --noEmit -p tsconfig.json",
+    "clean": "bun run ../../scripts/clean.ts dist"
+  },
+  "dependencies": {
+    "@vokality/ragdoll-extensions": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  },
+  "ragdollExtension": {
+    "id": "daily-briefing",
+    "name": "Daily briefing",
+    "description": "See your weather, priorities and routines in one place",
+    "capabilities": [
+      "tools",
+      "slots"
+    ],
+    "requiredCapabilities": [
+      "logger",
+      "timers",
+      "storage"
+    ],
+    "optionalCapabilities": [
+      "dailyActivity",
+      "lifecycle",
+      "notifications"
+    ],
+    "entry": "./dist/index.js",
+    "canDisable": true
+  }
+}

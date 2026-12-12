@@ -1,3 +1,5 @@
+import type { ModelProviderInfo } from "../../shared/model-provider";
+import { Sky } from "../components/sky";
 import { Icon } from "../components/ui/icons";
 import { Field } from "../components/ui/field";
 import { Button } from "../components/ui/button";
@@ -14,7 +16,6 @@ import {
   CharacterController,
   getDefaultTheme,
 } from "@vokality/ragdoll";
-import type { ModelProviderInfo } from "../../electron/electron-api";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import { ApiKeyInput } from "../components/api-key-input";
 import type { SetupService } from "../application/setup-service";
@@ -32,7 +33,11 @@ export function SetupScreen({
   reportError,
 }: SetupScreenProps) {
   const controller = useRef<CharacterController | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [pending, setPending] = useState<
+    "validate" | "remove" | "select" | null
+  >(null);
+  const isLoading = pending !== null;
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const [providers, setProviders] = useState<ModelProviderInfo[]>([]);
@@ -43,6 +48,7 @@ export function SetupScreen({
       .listProviders()
       .then((items) => {
         if (!active) return;
+        if (!items.length) throw new Error("No providers available.");
         setProviders(items);
         setProvider(items.find((item) => item.selected) ?? items[0] ?? null);
       })
@@ -55,7 +61,7 @@ export function SetupScreen({
     return () => {
       active = false;
     };
-  }, [service]);
+  }, [service, attempt]);
 
   const removeConfirm = useTimedConfirm();
   const theme = getDefaultTheme();
@@ -67,7 +73,7 @@ export function SetupScreen({
 
   const handleSubmit = async (key: string) => {
     if (!provider) return;
-    setIsLoading(true);
+    setPending("validate");
     setError(null);
 
     controller.current?.setMood("thinking", 0.3);
@@ -88,7 +94,7 @@ export function SetupScreen({
       setError(error instanceof Error ? error.message : "API key setup failed");
       controller.current?.setMood("sad", 0.3);
     } finally {
-      setIsLoading(false);
+      setPending(null);
     }
   };
 
@@ -99,7 +105,7 @@ export function SetupScreen({
       return;
     }
     removeConfirm.disarm();
-    setIsLoading(true);
+    setPending("remove");
     setError(null);
     try {
       const result = await service.clearKey(provider.id);
@@ -113,13 +119,13 @@ export function SetupScreen({
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not remove key");
     } finally {
-      setIsLoading(false);
+      setPending(null);
     }
   };
 
   const handleSelectSaved = async () => {
     if (!provider) return;
-    setIsLoading(true);
+    setPending("select");
     setError(null);
     try {
       const result = await service.selectProvider(provider.id);
@@ -130,7 +136,7 @@ export function SetupScreen({
         error instanceof Error ? error.message : "Could not select provider",
       );
     } finally {
-      setIsLoading(false);
+      setPending(null);
     }
   };
 
@@ -149,16 +155,13 @@ export function SetupScreen({
   };
 
   return (
-    <div style={styles.container}>
+    <div className="setup-screen" style={styles.container}>
       {/* Drag region for window */}
       <div style={styles.dragRegion} className="drag-region" />
 
-      {/* Ambient background effects */}
-      <div className="app-atmosphere" />
-      <div className="ambient-glow" />
-
       {/* Character */}
-      <div style={styles.characterContainer} className="enter-1">
+      <div style={styles.characterContainer} className="setup-character">
+        <Sky />
         <RagdollCharacter
           onControllerReady={handleControllerReady}
           onEventSubscriberError={reportError}
@@ -171,13 +174,12 @@ export function SetupScreen({
       <div style={styles.card} className="card enter-2">
         <h1 style={styles.title}>Meet Lumen</h1>
         <p style={styles.subtitle}>
-          Your expressive assistant. Choose a provider to get started.
+          {provider?.configured
+            ? "Use your saved key or enter a new one."
+            : "Choose a provider and add your API key."}
         </p>
 
-        <Field
-          label="Provider"
-          style={{ display: "grid", gap: 8, marginBottom: 16 }}
-        >
+        <Field label="Provider" style={{ marginBottom: 14 }}>
           {(control) => (
             <Select
               {...control}
@@ -208,6 +210,8 @@ export function SetupScreen({
             variant="primary"
             style={{ width: "100%", marginBottom: 16 }}
             disabled={isLoading}
+            loading={pending === "select"}
+            loadingLabel="Opening chat…"
             onClick={handleSelectSaved}
           >
             Use saved {provider.name} key
@@ -219,19 +223,33 @@ export function SetupScreen({
             providerName={provider.name}
             keyPlaceholder={provider.keyPlaceholder}
             onSubmit={handleSubmit}
-            isLoading={isLoading}
+            isLoading={pending === "validate"}
+            disabled={isLoading}
+            hasSavedKey={provider.configured}
             error={error}
           />
+        ) : error ? (
+          <div role="alert">
+            <p>{error}</p>
+            <Button
+              onClick={() => {
+                setError(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              <Icon name="retry" /> Try again
+            </Button>
+          </div>
         ) : (
-          <p role={error ? "alert" : "status"}>
-            {error ?? "Loading providers…"}
-          </p>
+          <p role="status">Loading providers…</p>
         )}
         {provider?.configured && (
           <Button
             variant={removeConfirm.isArmed ? "danger" : "ghost"}
             style={{ width: "100%", marginTop: 12 }}
             disabled={isLoading}
+            loading={pending === "remove"}
+            loadingLabel="Removing…"
             onClick={handleRemoveKey}
           >
             {removeConfirm.isArmed
@@ -254,6 +272,7 @@ export function SetupScreen({
       {/* Help link */}
       <Button
         variant="ghost"
+        disabled={!provider || isLoading}
         onClick={handleOpenPlatform}
         style={styles.helpLink}
         className="no-drag enter-3"
@@ -288,26 +307,28 @@ const styles: Record<string, CSSProperties> = {
     height: "32px",
   },
   characterContainer: {
-    width: "240px",
-    height: "clamp(140px, 26vh, 220px)",
+    width: "min(100%, 280px)",
+    height: "clamp(110px, calc(56vh - 230px), 240px)",
     flexShrink: 0,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: "12px",
+    marginBottom: "6px",
     position: "relative",
     zIndex: 1,
   },
   card: {
     width: "100%",
-    maxWidth: "360px",
+    maxWidth: "382px",
     padding: "22px",
     flexShrink: 0,
     position: "relative",
     zIndex: 1,
   },
   title: {
-    fontSize: "22px",
+    fontFamily: "var(--font-display)",
+    lineHeight: 1.15,
+    fontSize: "30px",
     fontWeight: "600",
     letterSpacing: "-0.02em",
     color: "var(--text-primary)",
@@ -321,7 +342,7 @@ const styles: Record<string, CSSProperties> = {
     textAlign: "center",
   },
   helpLink: {
-    marginTop: "16px",
+    marginTop: "10px",
     fontSize: "13px",
     position: "relative",
     zIndex: 1,

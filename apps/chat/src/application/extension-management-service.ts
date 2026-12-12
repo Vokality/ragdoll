@@ -1,16 +1,18 @@
+import type { ElectronAPI } from "../../shared/ipc";
 import type {
-  ElectronAPI,
-  ExtensionConfigStatus,
   ExtensionInfo,
   InstalledExtension,
   InstallResult,
   OAuthConnectedEvent,
   OAuthFailedEvent,
-  OAuthState,
-  OperationResult,
   UpdateCheckResult,
-} from "../../electron/electron-api";
-import type { ConfigSchema } from "@vokality/ragdoll-extensions";
+} from "../../shared/extensions";
+import type { OperationResult } from "../../shared/operation";
+import type {
+  ExtensionConfigStatus,
+  OAuthState,
+  ConfigSchema,
+} from "@vokality/ragdoll-extensions";
 
 export interface ExtensionOverview {
   available: ExtensionInfo[];
@@ -36,6 +38,7 @@ export type ExtensionManagementGateway = Pick<
   | "getConfigStatus"
   | "getDisabledExtensions"
   | "getDiscoveredExtensions"
+  | "retryBuiltIn"
   | "getOAuthState"
   | "getUserInstalledExtensions"
   | "installExtensionFromGitHub"
@@ -65,6 +68,10 @@ export class ExtensionManagementService {
       ({ hasConfigSchema, hasOAuth }) => hasConfigSchema || hasOAuth,
     );
     return { available, builtIn, configurable, disabled, installed };
+  }
+
+  retryBuiltIn(id: string) {
+    return this.api.retryBuiltIn(id);
   }
 
   install(repoUrl: string): Promise<InstallResult> {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import {
   createRegistry,
   type ConversationEventInput,
@@ -20,6 +20,7 @@ const REQUIRED_CAPABILITIES = [
   "storage",
   "logger",
   "conversationEvents",
+  "timers",
 ] as const;
 
 function createHost(
@@ -33,6 +34,19 @@ function createHost(
       write: async () => undefined,
       delete: async () => undefined,
       list: async () => [],
+    },
+    timers: {
+      setTimeout: (fn, delay) => {
+        const id = setTimeout(fn, delay);
+        return () => clearTimeout(id);
+      },
+      clearTimeout: (cancel) => {
+        if (typeof cancel === "function") cancel();
+      },
+      setInterval: () => {
+        throw new Error("Unexpected interval");
+      },
+      clearInterval() {},
     },
     logger: {
       debug: () => undefined,
@@ -69,12 +83,20 @@ describe("Flash cards package boundaries", () => {
       parseExtensionPackageJson(JSON.stringify(packageJson)),
     );
 
-    expect(descriptor?.requiredCapabilities).toEqual([...REQUIRED_CAPABILITIES]);
+    expect(descriptor?.requiredCapabilities).toEqual([
+      ...REQUIRED_CAPABILITIES,
+    ]);
     expect(createExtension().manifest.requiredCapabilities).toEqual([
       ...REQUIRED_CAPABILITIES,
     ]);
-    expect(descriptor?.optionalCapabilities).toEqual([]);
-    expect(createExtension().manifest.optionalCapabilities).toEqual([]);
+    expect(descriptor?.optionalCapabilities).toEqual([
+      "lifecycle",
+      "dailyActivity",
+    ]);
+    expect(createExtension().manifest.optionalCapabilities).toEqual([
+      "lifecycle",
+      "dailyActivity",
+    ]);
     expect(descriptor?.capabilities).toEqual(["tools", "slots"]);
   });
 
@@ -165,7 +187,15 @@ describe("Flash cards package boundaries", () => {
       { extensionId: "flash-cards" },
     );
     expect(deckResult.success).toBe(true);
-    const deckId = (deckResult.data as { id: string }).id;
+    const data = deckResult.data;
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("id" in data) ||
+      typeof data.id !== "string"
+    )
+      throw new Error("Expected a deck ID");
+    const deckId = data.id;
     await addCard.handler(
       { deckId, front: "hola", back: "hello" },
       { extensionId: "flash-cards" },
@@ -173,7 +203,11 @@ describe("Flash cards package boundaries", () => {
     await startReview.handler({ deckId }, { extensionId: "flash-cards" });
 
     const panel = slot.state.getState().panel;
-    if (panel.type !== "cards" || panel.card.face !== "front") {
+    if (
+      panel.type !== "cards" ||
+      panel.card.face !== "front" ||
+      !panel.onSubmitAnswer
+    ) {
       throw new Error("Expected front review panel");
     }
     await panel.onSubmitAnswer("hello");
@@ -182,7 +216,7 @@ describe("Flash cards package boundaries", () => {
     if (revealed.type !== "cards" || revealed.card.face !== "back") {
       throw new Error("Expected revealed review panel");
     }
-    const easy = revealed.actions.find((action) => action.label === "Easy");
+    const easy = revealed.actions?.find((action) => action.label === "Easy");
     if (!easy) throw new Error("Easy rating action missing");
     await easy.onClick();
 
@@ -230,7 +264,15 @@ describe("Flash cards package boundaries", () => {
       { name: "Spanish" },
       { extensionId: "flash-cards" },
     );
-    const deckId = (deckResult.data as { id: string }).id;
+    const data = deckResult.data;
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("id" in data) ||
+      typeof data.id !== "string"
+    )
+      throw new Error("Expected a deck ID");
+    const deckId = data.id;
     await addCard.handler(
       { deckId, front: "hola", back: "hello" },
       { extensionId: "flash-cards" },
@@ -238,7 +280,11 @@ describe("Flash cards package boundaries", () => {
     await startReview.handler({ deckId }, { extensionId: "flash-cards" });
 
     const panel = slot.state.getState().panel;
-    if (panel.type !== "cards" || panel.card.face !== "front") {
+    if (
+      panel.type !== "cards" ||
+      panel.card.face !== "front" ||
+      !panel.onSubmitAnswer
+    ) {
       throw new Error("Expected front review panel");
     }
     await panel.onSubmitAnswer("nope");
@@ -367,10 +413,8 @@ describe("FlashCardManager", () => {
   });
 
   it("serializes overlapping mutations through the extension queue", async () => {
-    let releaseWrite: (() => void) | null = null;
-    const writeGate = new Promise<void>((resolve) => {
-      releaseWrite = resolve;
-    });
+    const writeGate = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
     let writeCount = 0;
 
     const host = createHost({
@@ -378,7 +422,10 @@ describe("FlashCardManager", () => {
         read: async () => undefined,
         write: async () => {
           writeCount += 1;
-          if (writeCount === 1) await writeGate;
+          if (writeCount === 1) {
+            writing.resolve();
+            await writeGate.promise;
+          }
         },
         delete: async () => undefined,
         list: async () => [],
@@ -403,13 +450,16 @@ describe("FlashCardManager", () => {
       { extensionId: "flash-cards" },
     );
 
-    releaseWrite?.();
+    await writing.promise;
+    expect(writeCount).toBe(1);
+    writeGate.resolve();
     await Promise.all([first, second]);
 
     const listDecks = runtime.tools?.find(
       (tool) => tool.definition.function.name === "listDecks",
     );
-    const listed = await listDecks!.handler({}, { extensionId: "flash-cards" });
+    if (!listDecks) throw new Error("listDecks missing");
+    const listed = await listDecks.handler({}, { extensionId: "flash-cards" });
     expect(listed).toMatchObject({
       success: true,
       data: {
@@ -418,4 +468,89 @@ describe("FlashCardManager", () => {
     });
     await runtime.dispose?.();
   });
+});
+
+it("refreshes the due badge and review button at the next deadline and cancels on dispose", async () => {
+  jest.useFakeTimers({ now: 1000 });
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: console.error,
+  });
+  try {
+    const deck = {
+      id: "d",
+      name: "French",
+      createdAt: 0,
+      cards: [
+        {
+          id: "c",
+          front: "cat",
+          back: "chat",
+          intervalMs: 600000,
+          ease: 2.5,
+          dueAt: 601000,
+        },
+      ],
+    };
+    const host = createHost();
+    if (!host.storage) throw new Error("Missing test storage");
+    if (!host.timers) throw new Error("Missing test timers");
+    let unsubscribed = false;
+    let resume = () => {};
+    host.timers.onResume = (listener) => {
+      resume = listener;
+      return () => {
+        unsubscribed = true;
+      };
+    };
+    host.storage.read = async () => ({ version: 1, decks: [deck] });
+    await registry.register(createExtension(), { host });
+    const state = () =>
+      registry.getSlot("flash-cards.main")?.slot.state.getState();
+    expect(state()?.panel.actions?.[0]?.disabled).toBe(true);
+    jest.advanceTimersByTime(601000);
+    expect(state()).toMatchObject({
+      badge: 1,
+      panel: { actions: [{ disabled: false }] },
+    });
+    expect((await registry.executeTool("listDueCards", {})).data).toMatchObject(
+      { cards: [{ id: "c" }] },
+    );
+    await state()?.panel.actions?.[0]?.onClick();
+    const front = state()?.panel;
+    if (front?.type !== "cards" || !front.onSubmitAnswer)
+      throw new Error("Missing prompt");
+    await front.onSubmitAnswer("chat");
+    await state()
+      ?.panel.actions?.find((a) => a.label === "Hard")
+      ?.onClick();
+    expect(state()?.panel.actions?.[0]?.disabled).toBe(true);
+    expect(jest.getTimerCount()).toBe(1);
+    resume();
+    expect(jest.getTimerCount()).toBe(1);
+    await registry.unregister("flash-cards");
+    expect(unsubscribed).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+    resume();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    await registry.destroy();
+    jest.useRealTimers();
+  }
+});
+
+it("rejects impossible new answers and can split legacy answers without losing content", () => {
+  const manager = createManager();
+  const deck = manager.addDeck("Long answers");
+  const back = "a".repeat(2001);
+  expect(() => manager.addCard(deck.id, "Question", back)).toThrow("2000");
+  const card = manager.addCard(deck.id, "Question", "x");
+  manager.loadDurable({
+    version: 1,
+    decks: [{ ...deck, cards: [{ ...card, back }] }],
+  });
+  manager.splitLongAnswers();
+  const cards = manager.listDueCards();
+  expect(cards.map((c) => c.back.length)).toEqual([2000, 1]);
+  expect(cards.map((c) => c.back).join("")).toBe(back);
 });

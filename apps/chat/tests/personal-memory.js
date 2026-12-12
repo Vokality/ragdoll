@@ -33,7 +33,16 @@ let changed;
 let beginCount = 0;
 let selected = "";
 let failSave = false;
+let notifyActivity;
+const initialActivity = Promise.withResolvers();
 const service = new ExperienceService({
+  getToolActivity: () => initialActivity.promise,
+  onToolActivityChanged: (listener) => {
+    notifyActivity = listener;
+    return () => {
+      notifyActivity = undefined;
+    };
+  },
   getExperience: async () => structuredClone(snapshot),
   beginExperience: async () => {
     beginCount++;
@@ -60,6 +69,21 @@ const service = new ExperienceService({
 const root = createRoot(document.getElementById("root"));
 let stop;
 try {
+  const seen = [];
+  const stopWatching = service.watchActivity(
+    (next) => seen.push(next),
+    (error) => {
+      throw error;
+    },
+  );
+  notifyActivity(null);
+  initialActivity.resolve({ label: "Stale lookup", icon: "globe" });
+  await initialActivity.promise;
+  stopWatching();
+  check(
+    seen.length === 1 && seen[0] === null && !notifyActivity,
+    "A late activity snapshot restored a finished tool or leaked its subscription",
+  );
   await act(async () => {
     stop = service.start((error) => {
       throw error;
@@ -69,7 +93,21 @@ try {
   await act(async () =>
     root.render(
       React.createElement(SuggestionChips, {
-        slots: ["tasks.main", "pomodoro.main"],
+        slots: [
+          {
+            id: "one",
+            icon: "checklist",
+            suggestion: { label: "Plan my day", prompt: "Plan tomorrow." },
+          },
+          {
+            id: "two",
+            icon: "timer",
+            suggestion: {
+              label: "Help me focus",
+              prompt: "Start a 30 minute timer.",
+            },
+          },
+        ],
         onPick: (prompt) => {
           selected = prompt;
         },

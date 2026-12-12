@@ -1,63 +1,62 @@
-import { CharacterScene } from "../../src/renderers/three/character-scene.ts";
-import { CharacterController } from "../../src/controllers/character-controller.ts";
-import { computeRenderData } from "../../src/components/render-data.ts";
-const controls = Object.fromEntries(
-  ["variant", "theme", "mood", "pitch", "held", "blink"].map((id) => [
-    id,
-    document.getElementById(id),
-  ]),
-);
-let controller;
-const views = [-90, -35, 0, 35, 90, 180].map((yaw) => {
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  RagdollCharacter,
+  builtInVariants,
+  getAllThemes,
+  getTheme,
+} from "../../src/index.ts";
+
+const theme = document.getElementById("theme");
+const mood = document.getElementById("mood");
+const controllers = new Map();
+for (const item of getAllThemes()) theme.add(new Option(item.name, item.id));
+for (const name of [
+  "smile",
+  "neutral",
+  "laugh",
+  "thinking",
+  "surprise",
+  "confusion",
+  "sad",
+  "angry",
+  "frown",
+]) {
+  mood.add(new Option(name[0].toUpperCase() + name.slice(1), name));
+}
+const views = builtInVariants.map(({ id, name }) => {
   const article = document.createElement("article");
-  const label = document.createElement("p");
-  label.textContent = `${yaw}°`;
-  const canvas = document.createElement("canvas");
-  article.append(label, canvas);
+  const stage = document.createElement("div");
+  stage.className = "stage";
+  const label = document.createElement("h2");
+  label.textContent = name;
+  article.append(stage, label);
   document.getElementById("views").append(article);
-  return {
-    canvas,
-    yaw: (yaw * Math.PI) / 180,
-    scene: new CharacterScene(canvas),
+  const root = createRoot(stage);
+  const ready = (controller) => {
+    controllers.set(id, controller);
+    controller.setMood(mood.value, 0.2);
   };
+  return () =>
+    root.render(
+      createElement(RagdollCharacter, {
+        theme: getTheme(theme.value),
+        variant: id,
+        onControllerReady: ready,
+        onEventSubscriberError: console.error,
+      }),
+    );
 });
-function draw() {
-  const data = computeRenderData(controller);
-  if (controls.blink.checked) {
-    data.expression.leftEye.openness = 0;
-    data.expression.rightEye.openness = 0;
-  }
-  for (const { scene, canvas, yaw } of views) {
-    scene.setSize(canvas.clientWidth, canvas.clientHeight);
-    scene.setData({
-      ...data,
-      // Keep what the mood adds to the head on top of the review angle.
-      yaw: yaw + data.yaw,
-      pitch: (Number(controls.pitch.value) * Math.PI) / 180 + data.pitch,
-    });
-  }
+theme.onchange = () => views.forEach((render) => render());
+theme.onchange();
+mood.onchange = () =>
+  controllers.forEach((controller) => controller.setMood(mood.value, 0.3));
+for (const action of ["wink", "talk", "nod", "shake"]) {
+  const button = document.createElement("button");
+  button.textContent = action[0].toUpperCase() + action.slice(1);
+  button.onclick = () =>
+    controllers.forEach((controller) =>
+      controller.triggerAction(action, action === "talk" ? 2 : 0.8),
+    );
+  document.querySelector("footer").append(button);
 }
-function reset() {
-  controller?.destroy();
-  controller = new CharacterController({
-    variantId: controls.variant.value,
-    themeId: controls.theme.value,
-    onEventSubscriberError: console.error,
-  });
-  controller.setIdleEnabled(false);
-  controller.setMood(controls.mood.value, 0.05);
-  for (let i = 0; i < 20; i++) controller.update(0.05);
-  // Scrub a mood that moves through poses, such as thinking.
-  const held = Number(controls.held.value);
-  for (let t = 0; t < held; t += 0.05) controller.update(0.05);
-  document.getElementById("heldValue").textContent = `${held.toFixed(1)}s`;
-  draw();
-}
-for (const control of Object.values(controls))
-  control.addEventListener("input", reset);
-window.addEventListener("resize", draw);
-window.addEventListener("pagehide", () => {
-  controller.destroy();
-  views.forEach(({ scene }) => scene.dispose());
-});
-reset();

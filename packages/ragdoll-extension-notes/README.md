@@ -33,10 +33,11 @@ State is a Zod-validated list of notes. Mutations write storage first, then
 update the slot. Which note is open is session view state and is not persisted.
 The list shows titles and excerpts; opening a row shows the full plain-text body.
 
-The card starts on the list after activation. **All notes** returns to that list;
-**Delete** removes the current note with no undo operation. Its action ID includes
-the note ID so a delayed click cannot delete a newly selected note. Closing the
-card or clearing conversation history does not remove saved notes.
+The card starts on the list. **New note** and **Edit note** prepare an editable
+chat message. **All notes** returns to the list. **Delete** targets the note ID
+so a delayed click cannot delete a newly selected note. **Undo delete** restores
+the most recently deleted note during this session if its ID is still available
+and there is space. Closing the card or clearing chat history keeps saved notes.
 
 For local development, restart `bun run dev:chat` after changing extension code.
 It builds the packages and Electron bundle before launching. See the public

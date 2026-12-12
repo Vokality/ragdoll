@@ -4,8 +4,7 @@ import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
 import { TextInput, Select } from "./ui/input";
 import type { CSSProperties } from "react";
-import type { ConfigField } from "@vokality/ragdoll-extensions";
-import type { OAuthState } from "../../electron/electron-api";
+import type { ConfigField, OAuthState } from "@vokality/ragdoll-extensions";
 import type { ExtensionManagementService } from "../application/extension-management-service";
 import { useExtensionConfiguration } from "../hooks/use-extension-configuration";
 import { ModalShell } from "./modal-shell";
@@ -339,11 +338,10 @@ const styles: Record<string, CSSProperties> = {
     marginBottom: "24px",
   },
   sectionTitle: {
-    fontSize: "12px",
+    fontSize: "17px",
     fontWeight: "600",
     color: "var(--text-dim)",
-    textTransform: "uppercase",
-    letterSpacing: "0.5px",
+    fontFamily: "var(--font-display)",
     margin: "0 0 12px 0",
   },
   errorBanner: {
@@ -370,7 +368,7 @@ const styles: Record<string, CSSProperties> = {
   },
   fieldLabel: {
     fontSize: "14px",
-    fontWeight: "500",
+    fontWeight: "750",
     color: "var(--text-primary)",
   },
   fieldDescription: {
@@ -382,7 +380,7 @@ const styles: Record<string, CSSProperties> = {
     padding: "10px 14px",
     fontSize: "14px",
     color: "var(--text-primary)",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderWidth: "1px",
     borderStyle: "solid",
     borderRadius: "var(--radius-md)",
@@ -395,7 +393,7 @@ const styles: Record<string, CSSProperties> = {
     padding: "10px 14px",
     fontSize: "14px",
     color: "var(--text-primary)",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderWidth: "1px",
     borderStyle: "solid",
     borderRadius: "var(--radius-md)",
@@ -410,7 +408,7 @@ const styles: Record<string, CSSProperties> = {
   },
   oauthCard: {
     padding: "12px",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderRadius: "var(--radius-md)",
     border: "1px solid var(--border)",
   },
@@ -427,7 +425,7 @@ const styles: Record<string, CSSProperties> = {
   },
   statusLabel: {
     fontSize: "14px",
-    fontWeight: "500",
+    fontWeight: "750",
     color: "var(--text-primary)",
   },
   oauthError: {
@@ -451,7 +449,7 @@ const styles: Record<string, CSSProperties> = {
     alignItems: "center",
     gap: "10px",
     padding: "10px 12px",
-    background: "var(--bg-secondary)",
+    background: "var(--field-bg)",
     borderRadius: "var(--radius-md)",
   },
   statusText: {

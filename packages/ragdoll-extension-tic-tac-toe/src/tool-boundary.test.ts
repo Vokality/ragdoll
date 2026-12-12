@@ -25,6 +25,7 @@ it("rejects malformed game arguments without reaching game handlers and preserve
     expect((await start.handler(args, {})).success).toBe(false);
   }
   for (const args of [
+    { row: 1, col: 2 },
     { row: NaN, col: 0 },
     { row: 0.5, col: 1 },
     { row: 3, col: 0 },
@@ -40,9 +41,9 @@ it("rejects malformed game arguments without reaching game handlers and preserve
   }
   expect(calls).toEqual([]);
   await start.handler({ userMark: "O", firstPlayer: "agent" }, {});
-  await place.handler({ row: 1, col: 2 }, {});
+  await place.handler({ row: 1, col: 2, gameId: "g", moveIndex: 0 }, {});
   expect(calls).toEqual([
     { userMark: "O", firstPlayer: "agent" },
-    { row: 1, col: 2 },
+    { row: 1, col: 2, gameId: "g", moveIndex: 0 },
   ]);
 });

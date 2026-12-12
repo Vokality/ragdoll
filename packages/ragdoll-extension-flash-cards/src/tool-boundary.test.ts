@@ -36,6 +36,10 @@ it("rejects malformed arguments before invoking domain handlers", () => {
   for (const { name, args } of [
     { name: "addDeck", args: { name: false } },
     { name: "addCard", args: { deckId: "id", front: "front", back: [] } },
+    {
+      name: "addCard",
+      args: { deckId: "id", front: "Q", back: "a".repeat(2001) },
+    },
     { name: "listDueCards", args: { deckId: 123 } },
     { name: "startReview", args: { deckId: " " } },
   ]) {

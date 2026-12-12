@@ -1,11 +1,11 @@
-import { z } from "zod";
-import type { StorageRepository } from "../infrastructure/storage-repository.js";
-import type { IpcRegistrar } from "./registrar.js";
 import {
   CHARACTER_THEME_IDS,
   CHARACTER_VARIANT_IDS,
-  IPC_CHANNELS,
-} from "../electron-api.js";
+} from "../../shared/character.js";
+import { IPC_CHANNELS } from "../../shared/ipc.js";
+import { z } from "zod";
+import type { StorageRepository } from "../infrastructure/storage-repository.js";
+import type { IpcRegistrar } from "./registrar.js";
 
 const settingsUpdateSchema = z.strictObject({
   theme: z.enum(CHARACTER_THEME_IDS).optional(),
@@ -16,11 +16,11 @@ export function registerSettingsIpc(
   ipc: IpcRegistrar,
   storage: StorageRepository,
 ): void {
-  ipc.handle(IPC_CHANNELS.settings.get, async () => {
+  ipc.handle(IPC_CHANNELS.getSettings, async () => {
     const { theme, variant } = (await storage.read()).settings;
     return { theme, variant };
   });
-  ipc.handle(IPC_CHANNELS.settings.set, async (_event, update: unknown) => {
+  ipc.handle(IPC_CHANNELS.setSettings, async (_event, update: unknown) => {
     const settings = settingsUpdateSchema.parse(update);
     await storage.update((draft) => {
       draft.settings = { ...draft.settings, ...settings };

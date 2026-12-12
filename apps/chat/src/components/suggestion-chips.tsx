@@ -1,79 +1,72 @@
+import { createElement } from "react";
+import {
+  getSlotIcon,
+  type ExtensionUISlot,
+} from "@vokality/ragdoll-extensions/ui";
 import { Button } from "./ui/button";
-import type { CSSProperties } from "react";
+import { Icon } from "./ui/icons";
 
 interface SuggestionChipsProps {
+  empty?: boolean;
+  disabled?: boolean;
   onPick: (prompt: string) => void;
-  slots: readonly string[];
+  slots: readonly ExtensionUISlot[];
 }
 
-/** Everyday invitations; actions still run through the agent after a user picks one. */
-export function SuggestionChips({ onPick, slots }: SuggestionChipsProps) {
-  const suggestions = [
-    ...(slots.includes("tasks.main")
-      ? [
-          {
-            label: "Plan my day",
-            prompt:
-              "Help me plan my day. Show my tasks and help me pick a priority.",
-          },
-        ]
-      : []),
-    ...(slots.includes("pomodoro.main")
-      ? [
-          {
-            label: "Help me focus",
-            prompt: "Start a 30 minute focus timer for me.",
-          },
-        ]
-      : []),
-    {
-      label: "Think it through",
-      prompt:
-        "I'd like to think something through with you. Ask me what's on my mind.",
-    },
-  ];
+/** Suggestions fill the composer. The user decides when to send. */
+export function SuggestionChips({
+  onPick,
+  slots,
+  empty = false,
+  disabled = false,
+}: SuggestionChipsProps) {
+  const suggestions = slots
+    .flatMap((slot) =>
+      slot.suggestion
+        ? [
+            {
+              ...slot.suggestion,
+              key: slot.id,
+              icon: slot.icon,
+            },
+          ]
+        : [],
+    )
+    .slice(0, 2);
   return (
-    <div style={styles.container} className="suggestion-chips animate-fadeIn">
-      <p style={styles.caption}>What would help today?</p>
-      <div className="suggestion-options" style={styles.chips}>
+    <div className="suggestion-chips animate-fadeIn" data-empty={empty}>
+      <p>What would help today?</p>
+      <div className="suggestion-options">
         {suggestions.map((suggestion, index) => (
           <Button
             variant="plain"
-            key={suggestion.label}
+            key={suggestion.key}
             type="button"
+            disabled={disabled}
             className="chip"
+            data-icon={suggestion.icon}
             style={{ animationDelay: `${index * 70}ms` }}
             onClick={() => onPick(suggestion.prompt)}
           >
+            {createElement(getSlotIcon(suggestion.icon), { size: 18 })}
             {suggestion.label}
           </Button>
         ))}
+        <Button
+          variant="plain"
+          disabled={disabled}
+          className="chip"
+          data-icon="think"
+          onClick={() =>
+            onPick(
+              "I'd like to think something through with you. Ask me what's on my mind.",
+            )
+          }
+        >
+          <Icon name="think" size={18} />
+          Think it through
+        </Button>
       </div>
     </div>
   );
 }
-
-const styles: Record<string, CSSProperties> = {
-  container: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: "10px",
-    padding: "0 20px 8px",
-    position: "relative",
-    zIndex: 1,
-    flexShrink: 0,
-    width: "100%",
-    maxWidth: "var(--chat-shell-width)",
-    alignSelf: "center",
-  },
-  caption: {
-    fontSize: "12px",
-    color: "var(--text-muted)",
-    margin: 0,
-  },
-  chips: {
-    display: "flex",
-    gap: "8px",
-  },
-};

@@ -1,19 +1,29 @@
+import { HostContextService } from "./services/host-context-service.js";
+import {
+  observeDevice,
+  sampleDevice,
+  readPreferences,
+} from "./infrastructure/device-observations.js";
 import { ProviderAgentFactory } from "./services/provider-agent-factory.js";
 import { UserProfileService } from "./services/user-profile-service.js";
 import { ExperienceService } from "./services/experience-service.js";
 import { PersonalAgent } from "./services/personal-agent.js";
 import { ConnectionService } from "./services/connection-service.js";
+import { ToolActivityService } from "./services/tool-activity-service.js";
 import { ConnectionToolService } from "./services/connection-tool-service.js";
 import { SdkMcpConnectionFactory } from "./services/mcp-connection-client.js";
 import { ConnectionCredentialRepository } from "./infrastructure/connection-credential-repository.js";
-import { createModelProviders } from "./services/model-provider.js";
+import { createModelProviders } from "./services/provider-catalog.js";
 import { WebToolService } from "./services/web-tool-service.js";
 import { ToolHistoryService } from "./services/tool-history-service.js";
 import { ExtensionCardService } from "./services/extension-card-service.js";
 import { AppToolService } from "./services/app-tool-service.js";
 import { Notification, ipcMain, safeStorage, shell } from "electron";
 import { mkdir } from "node:fs/promises";
-import { BUILT_IN_EXTENSIONS } from "./built-in-extensions.js";
+import {
+  BUILT_IN_EXTENSIONS,
+  RETIRED_BUILT_IN_IDS,
+} from "./built-in-extensions.js";
 import type { MainProcessConfig } from "./main-process-config.js";
 import { createExtensionPackageFileSystem } from "./infrastructure/extension-package-file-system.js";
 import { ExtensionStorage } from "./infrastructure/extension-storage.js";
@@ -40,6 +50,9 @@ import { WindowService } from "./services/window-service.js";
 
 export class LumenApplication {
   private readonly rendererEvents = new RendererEventService();
+  private readonly activity = new ToolActivityService((activity) =>
+    this.rendererEvents.toolActivityChanged(activity),
+  );
   private readonly navigation = new ExternalNavigationService((url) =>
     shell.openExternal(url),
   );
@@ -54,6 +67,8 @@ export class LumenApplication {
   private readonly apiKeys;
   private readonly chat;
   private readonly conversationEvents;
+  private readonly hostContext: HostContextService;
+  private readonly stopObserving: () => void;
   private readonly messageBus: ExtensionMessageBus;
   private readonly unsubscribeConversationEvents: () => void;
   private disposeIpc: (() => Promise<void>) | null = null;
@@ -76,8 +91,27 @@ export class LumenApplication {
       () => this.chat.schedulePendingEventTurns(),
       () => this.rendererEvents.experienceChanged(),
       (reaction) => this.rendererEvents.characterReaction(reaction),
+      Date.now,
+      () => this.hostContext.backgroundReady(),
     );
-    const timers = createHostTimersCapability();
+    this.hostContext = new HostContextService(
+      sampleDevice,
+      readPreferences,
+      (value) => this.rendererEvents.presentationChanged(value),
+      (focused) => {
+        if (focused) void this.experience.focus().catch(console.error);
+        else this.experience.blur();
+      },
+      () => {
+        this.connections.resumeDeferredConnections();
+        void this.chat.schedulePendingEventTurns();
+      },
+    );
+    const timers = createHostTimersCapability((listener) =>
+      this.hostContext.signals.lifecycle.subscribe((current, previous) => {
+        if (current.wakeSequence !== previous.wakeSequence) listener();
+      }),
+    );
     const scheduler = createHostSchedulerCapability(timers);
     this.oauthRedirects = new OAuthLoopbackService(
       config.oauth.callbackTimeoutMs,
@@ -101,12 +135,14 @@ export class LumenApplication {
         },
       ),
       () => this.rendererEvents.connectionsChanged(),
+      this.hostContext.backgroundReady,
     );
     this.messageBus = new ExtensionMessageBus((name, args) =>
       this.rendererEvents.functionCall(name, args),
     );
     const messageBus = this.messageBus;
     this.extensions = new ExtensionManager({
+      retiredExtensionIds: RETIRED_BUILT_IN_IDS,
       packageRoots: [{ path: config.userExtensionsPath, layout: "installed" }],
       builtInExtensions: BUILT_IN_EXTENSIONS,
       fileSystem: createExtensionPackageFileSystem(),
@@ -114,6 +150,7 @@ export class LumenApplication {
       messageBus,
       conversationEvents: this.conversationEvents,
       logger: console,
+      signals: this.hostContext.signals,
       timers,
       scheduler,
       request: fetch,
@@ -126,8 +163,8 @@ export class LumenApplication {
         if (!result.success) throw new Error(result.error);
       },
       events: {
-        slotStateChanged: (extensionId, slotId, state) => {
-          this.rendererEvents.slotStateChanged({ extensionId, slotId, state });
+        slotStateChanged: (event) => {
+          this.rendererEvents.slotStateChanged(event);
           this.cards.reconcile();
         },
         slotsChanged: () => {
@@ -152,12 +189,7 @@ export class LumenApplication {
       config,
       this.navigation,
       this.rendererEvents,
-      {
-        focused: () => {
-          void this.experience.focus().catch(console.error);
-        },
-        blurred: () => this.experience.blur(),
-      },
+      (value) => this.hostContext.windowChanged(value),
     );
     this.apiKeys = new ApiKeyService(
       this.storage,
@@ -184,6 +216,7 @@ export class LumenApplication {
             config,
             sessions,
             new ToolHistoryService(this.storage),
+            this.activity,
           ),
       ),
       (conversation) => this.rendererEvents.conversationChanged(conversation),
@@ -194,7 +227,9 @@ export class LumenApplication {
           "Lumen could not finish its check-in. Check your API key or connection and try again.",
         );
       },
+      this.hostContext.backgroundReady,
     );
+    this.stopObserving = observeDevice(this.hostContext);
     this.unsubscribeConversationEvents = this.conversationEvents.onTurnQueued(
       () => void this.chat.schedulePendingEventTurns(),
     );
@@ -240,6 +275,7 @@ export class LumenApplication {
   async destroy(): Promise<void> {
     const pendingIpc = this.disposeIpc?.();
     this.disposeIpc = null;
+    this.stopObserving();
     this.unsubscribeConversationEvents();
     this.oauthRedirects.destroy();
     await Promise.all([
@@ -264,9 +300,10 @@ export class LumenApplication {
       ),
       releases: new GitHubReleaseService(fetch),
       archives: new ExtensionArchiveService(fetch),
-      reservedExtensionIds: BUILT_IN_EXTENSIONS.map(
-        ({ descriptor }) => descriptor.extensionId,
-      ),
+      reservedExtensionIds: [
+        ...RETIRED_BUILT_IN_IDS,
+        ...BUILT_IN_EXTENSIONS.map(({ descriptor }) => descriptor.extensionId),
+      ],
       createId: () => globalThis.crypto.randomUUID(),
       now: Date.now,
       logger: console,
@@ -279,8 +316,10 @@ export class LumenApplication {
     this.disposeIpc = registerIpc(
       ipcMain,
       {
+        hostContext: this.hostContext,
         profile: this.profile,
         experience: this.experience,
+        activity: this.activity,
         connections: this.connections,
         apiKeys: this.apiKeys,
         chat: this.chat,

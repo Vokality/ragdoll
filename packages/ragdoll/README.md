@@ -1,6 +1,6 @@
 # @vokality/ragdoll
 
-An animated character framework with facial expressions, head poses, and themes. Built with React and Three.js.
+An animated character framework with facial expressions, head poses, and themes. Built with React and Canvas 2D.
 
 ## Installation
 
@@ -37,21 +37,21 @@ function App() {
 ## Features
 
 - Facial expressions: smile, frown, laugh, angry, sad, surprise, confusion, thinking
-- Actions: wink, talk, and shake animations
+- Actions: wink, talk, nod, and shake animations
 - Head pose: yaw and pitch control with smooth transitions
-- Three.js renderer: perspective WebGL canvas; an anatomical mesh with integrated ears, nose, eyelids, and facial morph targets (no SVG fallback)
+- Five illustrated characters with animated eyes, brows, mouths, and head gestures
 - Themes: default, robot, alien, monochrome (or create your own)
 - Idle animations: subtle breathing, blinking, micro-movements
 
 ## Architecture & DDD
 
-`@vokality/ragdoll` is a React/Three.js character package. Controllers, models, themes, and variants are UI-free TypeScript. Geometry defines face proportions and mood expressions; `RagdollCharacter` maps expression values to anatomical facial morph targets. Hair roots are fitted to the neutral skull through a spatial index, and facial normal templates are reused between instances. The bundled mesh requires no runtime model download. Hosts can also subscribe to `CharacterController` events and render their own UI.
+Controllers, geometry, themes, and variants are UI-free TypeScript. The canvas renderer reads the mixed expression, pose, and idle state on each frame. Switching themes preserves the controller. Switching characters creates a fresh controller and paints the new portrait on the same canvas before the next frame.
 
 ## API
 
 ### RagdollCharacter
 
-The main React component that renders the animated character to a WebGL canvas. There is no SVG renderer.
+The component draws a transparent, responsive canvas. Set `still` to render a thumbnail without an animation loop. Use `idle={false}` to pause autonomous movement while keeping explicit expressions available. The optional `onControllerReady` callback exposes the controller for that variant. Reduced motion disables idle movement while keeping requested gestures available.
 
 ```tsx
 <RagdollCharacter
@@ -72,7 +72,7 @@ controller.setMood("smile", 0.3); // duration in seconds
 controller.setMood("thinking");
 
 // Actions
-controller.triggerAction("wink", 0.7);
+controller.triggerAction("nod", 0.8);
 controller.triggerAction("talk");
 controller.clearAction();
 
@@ -136,7 +136,17 @@ registerVariant({
 const variant = getVariant("scientist");
 ```
 
-Variants only describe geometry/dimension deltas. They never reach into controllers or UI, keeping the shape of the model independent from behavioral logic.
+Variants choose a body kind, hair, outfit, proportions, and color overrides. Set `colorOverrides.themeId` to limit a palette to one theme. The human illustration is the default for custom variants.
+
+| ID | Character |
+| --- | --- |
+| `robot` | Pixel, a robot with a heart display |
+| `human` | Milo, a man in a yellow hoodie (default) |
+| `woman` | Zia, a woman with twin puffs and a star clip |
+| `einstein` | Dr. Pip, an original scientist using the existing saved ID |
+| `red-panda` | Maple, a red panda with a striped tail |
+
+Use `builtInVariants` from `@vokality/ragdoll/variants` to read these descriptors in a host without loading React. `getAllVariants()` also includes runtime registrations.
 
 ### Plugins
 
@@ -192,7 +202,7 @@ import type {
 ## Requirements
 
 - React 19
-- WebGL (provided by Three.js, bundled with this package)
+- A browser with Canvas 2D, Path2D, and ResizeObserver
 - TypeScript (recommended)
 
 ## License
@@ -203,6 +213,4 @@ MIT
 
 From the repository root, run `bun run dev:character`, then open
 `http://localhost:5174/packages/ragdoll/tests/renderers/preview.html`.
-The review page exercises both variants, themes, expressions, blinks, pitch, and
-front/profile/rear views without an Electron host. Geometry regression tests check
-closed edges and visibility around the full head.
+Choose a mood and theme, then try each gesture on all five characters together. The Electron regressions check visible gesture changes, gaze direction, resizing, and cleanup.

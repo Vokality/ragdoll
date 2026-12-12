@@ -41,11 +41,18 @@ try {
     ],
   });
   const button = document.querySelector(".slot-panel-action");
+  button.focus();
   await act(async () => {
     button.click();
     button.click();
   });
   check(calls === 1, "Duplicate action ran");
+  check(
+    document.activeElement === button &&
+      button.ariaBusy === "true" &&
+      button.ariaDisabled === "true",
+    "Pending control lost focus or appeared available",
+  );
   await act(async () => {
     pending.reject(new Error("Action failed"));
   });
@@ -54,7 +61,13 @@ try {
     "Action failure was not shown",
   );
   await act(async () => button.click());
-  check(calls === 2 && !button.disabled, "Retry was not available");
+  check(
+    calls === 2 &&
+      !button.disabled &&
+      !button.ariaBusy &&
+      document.activeElement === button,
+    "Retry did not preserve focus and clear the pending state",
+  );
   const fail = async () => {
     throw new Error("Control failed");
   };
@@ -126,7 +139,7 @@ try {
       back: "hello",
       face: "front",
     },
-    answerInput: { id: "answer", placeholder: "Answer" },
+    answerInput: { id: "attempt", placeholder: "Answer" },
     onSubmitAnswer: async () => {
       submitted++;
       throw new Error("Answer failed");
@@ -134,6 +147,10 @@ try {
     actions: [],
   });
   const input = document.querySelector("input");
+  check(
+    input.maxLength === 2000,
+    "Answer length did not match the action contract",
+  );
   await act(async () => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,

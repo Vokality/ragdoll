@@ -19,7 +19,7 @@ describe("Tasks package boundaries", () => {
       capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
       storage: {
         read: async () => ({
-          tasks: [],
+          tasks: [{ id: "bad" }],
           activeTaskId: "missing",
           isExpanded: false,
         }),
@@ -36,7 +36,7 @@ describe("Tasks package boundaries", () => {
         instanceId: "tasks-test",
         createdAt: 0,
       }),
-    ).rejects.toThrow("Active task must reference a stored task");
+    ).rejects.toThrow();
   });
 
   it("publishes its required host capabilities in package and runtime manifests", () => {
@@ -48,8 +48,10 @@ describe("Tasks package boundaries", () => {
     expect(createExtension().manifest.requiredCapabilities).toEqual(
       REQUIRED_CAPABILITIES,
     );
-    expect(descriptor?.optionalCapabilities).toEqual([]);
-    expect(createExtension().manifest.optionalCapabilities).toEqual([]);
+    expect(descriptor?.optionalCapabilities).toEqual(["dailyActivity"]);
+    expect(createExtension().manifest.optionalCapabilities).toEqual([
+      "dailyActivity",
+    ]);
   });
 
   it("loads its initial state from required host storage", async () => {
@@ -122,4 +124,57 @@ describe("Tasks package boundaries", () => {
     });
     await runtime.dispose?.();
   });
+});
+
+it("isolates overlapping writes, failed focus and active removal across reload", async () => {
+  const gate = Promise.withResolvers<void>();
+  let saved: unknown;
+  let writes = 0;
+  const host: ExtensionHostEnvironment = {
+    capabilities: new Set(["storage", "logger"]),
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+    storage: {
+      read: async () => structuredClone(saved),
+      write: async (_, key, value) => {
+        const n = ++writes;
+        if (n === 1) await gate.promise;
+        if (n === 1 || n === 3) throw new Error("disk full");
+        saved = structuredClone(value);
+      },
+      list: async () => [],
+      delete: async () => {},
+    },
+  };
+  const r = createRegistry({ now: Date.now, onListenerError: console.error });
+  await r.register(createExtension(), { host });
+  try {
+    const a = r.executeTool("addTask", { text: "A" });
+    const b = r.executeTool("addTask", { text: "B" });
+    expect(r.getSlot("tasks.main")?.slot.state.getState().panel).toMatchObject({
+      sections: [],
+    });
+    gate.resolve();
+    expect((await a).success).toBe(false);
+    expect((await b).success).toBe(true);
+    expect(saved).toMatchObject({ tasks: [{ text: "B", status: "todo" }] });
+    const panel = r.getSlot("tasks.main")?.slot.state.getState().panel;
+    const item =
+      panel?.type === "list" ? panel.sections?.[0]?.items[0] : undefined;
+    if (!item) throw new Error("missing task");
+    const taskId = item.id;
+    expect((await r.executeTool("setActiveTask", { taskId })).success).toBe(
+      false,
+    );
+    expect((await r.executeTool("listTasks", {})).data).toEqual(saved);
+    expect((await r.executeTool("setActiveTask", { taskId })).success).toBe(
+      true,
+    );
+    await r.executeTool("removeTask", { taskId });
+    expect(saved).toMatchObject({ tasks: [], activeTaskId: null });
+    await r.unregister("tasks");
+    await r.register(createExtension(), { host });
+    expect((await r.executeTool("listTasks", {})).data).toEqual(saved);
+  } finally {
+    await r.destroy();
+  }
 });

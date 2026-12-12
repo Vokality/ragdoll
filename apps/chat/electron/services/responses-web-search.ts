@@ -1,9 +1,12 @@
+import {
+  sourceCitationSchema,
+  type SourceCitation,
+} from "../../shared/conversation.js";
 import type { AgentModelConfig } from "./agent-service.js";
 import type {
   Response,
   ResponseCreateParamsNonStreaming,
 } from "openai/resources/responses/responses";
-import { sourceCitationSchema, type SourceCitation } from "../electron-api.js";
 
 import type {
   WebSearchService,
@@ -16,29 +19,23 @@ export type WebSearchResponse = Pick<
 >;
 export interface WebSearchTransport {
   create(
-    apiKey: string,
     request: ResponseCreateParamsNonStreaming,
     signal?: AbortSignal,
   ): Promise<WebSearchResponse>;
 }
-/** Hosted live search; adapters provide supported search parameters. */
+/** The Responses web_search tool defaults to live access and medium context. */
 export class ResponsesWebSearchService implements WebSearchService {
   constructor(
-    private readonly apiKey: string,
     private readonly model: Pick<AgentModelConfig, "model" | "reasoningEffort">,
     private readonly transport: WebSearchTransport,
-    private readonly searchTool: NonNullable<
-      ResponseCreateParamsNonStreaming["tools"]
-    >[number],
   ) {}
   async search(query: string, signal?: AbortSignal): Promise<WebSearchResult> {
     signal?.throwIfAborted();
     const response = await this.transport.create(
-      this.apiKey,
       {
         model: this.model.model,
         store: false,
-        tools: [this.searchTool],
+        tools: [{ type: "web_search" }],
         tool_choice: "required",
         reasoning: { effort: this.model.reasoningEffort },
         max_output_tokens: 4096,

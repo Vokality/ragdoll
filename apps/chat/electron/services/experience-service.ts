@@ -1,4 +1,7 @@
-import type { CharacterReaction, ExperienceSnapshot } from "../electron-api.js";
+import type {
+  CharacterReaction,
+  ExperienceSnapshot,
+} from "../../shared/profile.js";
 import type { AppConversationEvent } from "../domain/conversation.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 
@@ -19,6 +22,7 @@ export class ExperienceService {
     private readonly changed: () => void,
     private readonly reaction: (reaction: CharacterReaction) => void,
     private readonly now: () => number = Date.now,
+    private readonly mayCheckIn: () => boolean = () => true,
   ) {}
 
   async snapshot(): Promise<ExperienceSnapshot> {
@@ -72,6 +76,7 @@ export class ExperienceService {
     const run = this.focusQueue.then(async () => {
       if (
         !this.active ||
+        !this.mayCheckIn() ||
         this.busy ||
         absentSince === null ||
         this.now() - absentSince < MIN_ABSENCE_MS

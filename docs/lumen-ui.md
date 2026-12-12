@@ -64,10 +64,32 @@ the glyphs in use.
 Each built-in card has a distinct icon: Tasks uses a checklist, Working List
 uses bullets, Notes uses a notebook, Flash Cards uses stacked cards, Pomodoro
 uses a stopwatch, Tic-Tac-Toe uses a game controller, and Canvas uses a palette.
-Character and Spotify provide tools without cards, so they have no dock icons.
+The Character extension provides tools without a card and has no dock icon.
 
 The browser suite includes `tests/ui-controls.html` for native ref and event
 forwarding, wrapped-control labels, hint/error associations, error recovery,
 switch state, loading and disabled behavior, and default versus explicit form
 submission. Existing browser fixtures exercise setup, settings,
 profile, connections, extension configuration, and composer flows.
+
+## Extension card interactions
+
+Starter suggestions and card draft buttons focus the composer and preserve existing text. Sending always takes a separate action. Use a short verb such as **Draw** or **Edit note** for a draft button.
+
+For list rows, use `emphasis: "metric"` for a key number, `progress` for a measured amount and `actionLabel` to describe what choosing a row does. Use `retainGridOnResult` when the final board explains the result. The shared grid fits both available dimensions. Canvas opens a larger view with **Expand** and returns focus on close. A newly earned result or a transition from active to success can prompt a nod when the card is visible and motion is enabled. Timer ticks leave the character alone.
+
+When a built-in fails to start, use **Retry** under **Settings → Extensions → Features**. Retry activates that extension independently and keeps its saved data.
+
+## Offline and interrupted replies
+
+Keep the offline indicator in the header without shifting the dock or the portrait. The composer stays editable and never submits on reconnect. Keep an interrupted answer in its bubble with the **Partial reply** label. **Retry reply** uses the original saved question and returns focus to the composer. If the agent reached a tool, prompt the user to check its effect before repeating the action.
+
+Use `PanelMotion` from the extension UI entrypoint to disable card animations in a hidden window or when energy saver is active. Committed changes remain visible. The portrait accepts `idle={false}` to suppress idle movement while preserving explicit expressions and `still` to pause rendering while hidden.
+
+## List entry and illustrated scenes
+
+A list can declare `entry` with a stable ID, a short submit label, a placeholder and a maximum of 100 characters. Implement `onSubmit` to validate and commit the value. The renderer disables repeated submissions, keeps input after failure and clears it on success. IPC sends `entry-submit` with the current entry ID. Keep descriptive errors safe to display.
+
+Use the optional list `scene` for a decorative sky with a caption, as in Weather. For an interactive meadow choose a `scene` panel. Each subject has a stable ID, artwork, a label, a short description and an optional `actionId` that references one of the panel’s actions. The renderer shows the selected subject’s control inside the illustration. The counter stays visible and the question mark opens a short guide. Supply `change` to animate the subject that grew. The shared renderer honors `PanelMotion` and reduced motion.
+
+Pass `resizable` to `InlineSlotPanel` when the host can give it more space. Style the parent using `data-expanded="true"` on the same inline panel. Keep the conversation and composer reachable. Escape dismisses an open guide, then restores the ordinary card size, then closes the card. The close button always closes the card. The fixture in `apps/chat/tests/app-layout.js` exercises planting, watering, resizing and draft preservation.

@@ -13,7 +13,7 @@ const setup = {
     {
       id: "openai",
       name: "OpenAI",
-      model: "gpt-5.6-sol",
+      model: "gpt-6.3-astra",
       apiKeyUrl: "https://platform.openai.com/api-keys",
       keyPlaceholder: "sk-...",
       configured: false,

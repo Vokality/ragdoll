@@ -1,27 +1,27 @@
 import {
   modelProviderIdSchema,
   providerKeySchema,
-} from "../domain/model-provider.js";
+} from "../../shared/model-provider.js";
+import { IPC_CHANNELS } from "../../shared/ipc.js";
 import type { ApiKeyService } from "../services/api-key-service.js";
-import { IPC_CHANNELS } from "../electron-api.js";
 import type { IpcRegistrar } from "./registrar.js";
 
 export function registerAuthIpc(
   ipc: IpcRegistrar,
   apiKeys: ApiKeyService,
 ): void {
-  ipc.handle(IPC_CHANNELS.auth.providers, () => apiKeys.listProviders());
-  ipc.handle(IPC_CHANNELS.auth.selectProvider, (_event, provider: unknown) =>
+  ipc.handle(IPC_CHANNELS.getModelProviders, () => apiKeys.listProviders());
+  ipc.handle(IPC_CHANNELS.selectModelProvider, (_event, provider: unknown) =>
     apiKeys.selectProvider(modelProviderIdSchema.parse(provider)),
   );
-  ipc.handle(IPC_CHANNELS.auth.hasKey, () => apiKeys.hasKey());
-  ipc.handle(IPC_CHANNELS.auth.setKey, (_event, key: unknown) =>
+  ipc.handle(IPC_CHANNELS.hasApiKey, () => apiKeys.hasKey());
+  ipc.handle(IPC_CHANNELS.setApiKey, (_event, key: unknown) =>
     apiKeys.setKey(providerKeySchema.parse(key)),
   );
-  ipc.handle(IPC_CHANNELS.auth.validateKey, (_event, key: unknown) =>
+  ipc.handle(IPC_CHANNELS.validateApiKey, (_event, key: unknown) =>
     apiKeys.validateKey(providerKeySchema.parse(key)),
   );
-  ipc.handle(IPC_CHANNELS.auth.clearKey, (_event, provider: unknown) =>
+  ipc.handle(IPC_CHANNELS.clearApiKey, (_event, provider: unknown) =>
     apiKeys.clearKey(modelProviderIdSchema.optional().parse(provider)),
   );
 }

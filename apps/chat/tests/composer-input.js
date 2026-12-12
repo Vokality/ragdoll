@@ -1,5 +1,6 @@
 import React, { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { createSlotState } from "@vokality/ragdoll-extensions/ui";
 import { ChatInput } from "../src/components/chat-input.tsx";
 import { composerFocusShortcutLabel } from "../src/platform.ts";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,6 +16,24 @@ try {
         StrictMode,
         null,
         React.createElement(ChatInput, {
+          activeSlot: {
+            id: "sample",
+            label: "Example",
+            icon: "list",
+            priority: 1,
+            state: createSlotState(
+              {
+                visible: true,
+                badge: null,
+                panel: {
+                  type: "list",
+                  title: "Example",
+                  draft: { label: "Try it", prompt: "Draft idea" },
+                },
+              },
+              console.error,
+            ),
+          },
           onSend: async (message) => {
             sent.push(message);
             return true;
@@ -32,6 +51,14 @@ try {
       .querySelector(".input-hint")
       .textContent.includes(composerFocusShortcutLabel()),
     "Composer hint must use the host modifier key",
+  );
+  await act(async () => document.querySelector(".card-draft").click());
+  check(
+    sent.length === 0 &&
+      input.value === "Draft idea" &&
+      document.activeElement === input &&
+      !document.querySelector(".card-draft"),
+    "Card shortcut should focus an editable draft without sending or allowing replacement",
   );
   const setValue = Object.getOwnPropertyDescriptor(
     HTMLTextAreaElement.prototype,

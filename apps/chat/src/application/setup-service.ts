@@ -1,8 +1,9 @@
-import type { ElectronAPI, OperationResult } from "../../electron/electron-api";
+import type { ElectronAPI } from "../../shared/ipc";
+import type { OperationResult } from "../../shared/operation";
 import type {
   ModelProviderId,
   ModelProviderInfo,
-} from "../../electron/electron-api";
+} from "../../shared/model-provider";
 
 export type SetupGateway = Pick<
   ElectronAPI,

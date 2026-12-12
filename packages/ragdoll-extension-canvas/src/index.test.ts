@@ -80,6 +80,14 @@ it("draws atomically, replaces IDs, removes elements, undoes and restores persis
         })
       ).success,
     ).toBe(true);
+    expect(registry.getToolActivity("canvas_draw")).toEqual({
+      label: "Drawing",
+      icon: "canvas",
+    });
+    expect(
+      registry.getSlot("canvas.main")?.slot.state.getState().panel,
+    ).toMatchObject({ change: { revision: 2, ids: ["box"] } });
+    expect(saved()).not.toHaveProperty("change");
     expect((await registry.executeTool("canvas_get", {})).data).toMatchObject({
       revision: 2,
       document: { elements: [{ ...rect, width: 100 }] },
@@ -213,4 +221,70 @@ it("rejects corrupt stored documents", async () => {
   await expect(
     setup({ revision: 0, document: { elements: [] } }),
   ).rejects.toThrow();
+});
+
+it("parses complete strokes before committing and preserves valid legacy shapes", async () => {
+  const path = {
+    id: "stroke",
+    type: "path",
+    d: "M10 20L",
+    stroke: "#222",
+    strokeWidth: 2,
+    fill: "none",
+    opacity: 1,
+  };
+  const { registry, saved } = await setup();
+  try {
+    for (const d of [
+      "M10 20L",
+      "H1",
+      "M,10 3",
+      "M0 0,",
+      "M0 0 C1 2",
+      "M0 0A1 1 30 2 0 1 1",
+      "M0 0Z9",
+      "M0 0L1e999 2",
+    ]) {
+      const failed = await registry.executeTool("canvas_draw", {
+        expectedRevision: 0,
+        elements: [rect, { ...path, d }],
+        removeIds: [],
+      });
+      expect(failed).toMatchObject({ success: false, retryable: true });
+      expect(failed.error).toContain("stroke");
+      expect(saved()).toBeUndefined();
+    }
+    const d =
+      "m1.5-2.5 1,2L2e2.3h1v2c1 2 3 4 5 6 S1 2 3 4Q1 2 3 4T2 2A3 4 0 0110 20z";
+    expect(
+      (
+        await registry.executeTool("canvas_draw", {
+          expectedRevision: 0,
+          elements: [{ ...path, d }],
+          removeIds: [],
+        })
+      ).success,
+    ).toBe(true);
+  } finally {
+    await registry.destroy();
+  }
+  const old = {
+    revision: 9,
+    document: {
+      title: "Old",
+      width: 300,
+      height: 300,
+      background: "#fff",
+      elements: [rect, path],
+    },
+  };
+  const restored = await setup(old);
+  try {
+    expect(
+      (await restored.registry.executeTool("canvas_get", {})).data,
+    ).toEqual({ ...old, document: { ...old.document, elements: [rect] } });
+    expect(restored.saved()).toEqual(old);
+  } finally {
+    await restored.registry.destroy();
+  }
 });

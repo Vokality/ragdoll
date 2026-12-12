@@ -1,3 +1,9 @@
+import type {
+  InstallResult,
+  InstalledExtension,
+  UpdateCheckResult,
+} from "../../shared/extensions.js";
+import type { OperationResult } from "../../shared/operation.js";
 import {
   access,
   cp,
@@ -10,12 +16,6 @@ import {
 import { join } from "node:path";
 import { valid as validSemver, compare as compareSemver } from "semver";
 import { parseExtensionPackageJson } from "@vokality/ragdoll-extensions/loader";
-import type {
-  InstallResult,
-  InstalledExtension,
-  OperationResult,
-  UpdateCheckResult,
-} from "../electron-api.js";
 import { InstalledExtensionRepository } from "../infrastructure/installed-extension-repository.js";
 import { ExtensionArchiveService } from "./extension-archive-service.js";
 import { GitHubReleaseService } from "./github-release-service.js";
@@ -100,7 +100,7 @@ export class ExtensionInstaller {
       if (!metadata) throw new Error("Package is not a Ragdoll extension");
       if (this.config.reservedExtensionIds.includes(metadata.id)) {
         throw new Error(
-          `Extension id '${metadata.id}' belongs to a built-in extension`,
+          `Extension id '${metadata.id}' is reserved for a built-in extension`,
         );
       }
       if (target.kind === "update" && metadata.id !== target.extensionId) {

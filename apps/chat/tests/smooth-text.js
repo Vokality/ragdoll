@@ -41,6 +41,13 @@ try {
     ),
   );
   const start = performance.now();
+  const early = [...callbacks.values()];
+  callbacks.clear();
+  flushSync(() => {
+    for (const callback of early) callback(start - 12);
+  });
+  if (document.getElementById("strict").textContent.length)
+    throw new Error("A frame before effect setup exposed the end of the reply");
   for (let frame = 1; frame <= 90; frame++) {
     const pending = [...callbacks.values()];
     callbacks.clear();

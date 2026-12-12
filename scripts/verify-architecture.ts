@@ -1,3 +1,4 @@
+import { isBuiltin } from "node:module";
 import { dirname, relative, resolve, sep } from "node:path";
 
 const workspaceRoot = resolve(import.meta.dir, "..");
@@ -23,7 +24,12 @@ function report(file: string, specifier: string, rule: string): void {
 
 async function readPackageJson(
   directory: string,
-): Promise<{ name?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string> }> {
+): Promise<{
+  name?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}> {
   return Bun.file(resolve(workspaceRoot, directory, "package.json")).json();
 }
 
@@ -54,10 +60,7 @@ for (const name of dependencyNames(ragdollPackage)) {
 
 const extensionsPackage = await readPackageJson("packages/ragdoll-extensions");
 for (const name of dependencyNames(extensionsPackage)) {
-  if (
-    name.startsWith("@vokality/ragdoll-extension-") ||
-    name === "electron"
-  ) {
+  if (name.startsWith("@vokality/ragdoll-extension-") || name === "electron") {
     violations.push(
       `packages/ragdoll-extensions/package.json: extension framework cannot depend on apps or first-party extensions (${name})`,
     );
@@ -86,16 +89,73 @@ for (const directory of extensionPackageDirs) {
   }
 }
 
-const electronApi = await Bun.file(
-  resolve(workspaceRoot, "apps/chat/electron/electron-api.ts"),
-).text();
-const declaredIpcChannels = new Set(
-  [...electronApi.matchAll(/:\s*"([a-z]+:[a-z0-9-]+)"/g)].map(
-    (match) => match[1],
-  ),
-);
+const ipcContract = "apps/chat/shared/ipc.ts";
 const ipcChannelLiteral =
-  /["']((?:auth|chat|extensions|settings|shell):[a-z0-9-]+)["']/g;
+  /["']((?:auth|cards|character|chat|connections|experience|extensions|settings|shell):[a-z0-9-]+)["']/g;
+
+function checkChatImport(
+  file: string,
+  source: string,
+  specifier: string,
+  target: string | null,
+): void {
+  const renderer = source.startsWith("apps/chat/src/");
+  const shared = source.startsWith("apps/chat/shared/");
+  const main = source.startsWith("apps/chat/electron/");
+  const hostDependency =
+    isBuiltin(specifier) ||
+    specifier === "electron" ||
+    specifier === "@vokality/ragdoll-extensions/loader" ||
+    specifier.startsWith("@modelcontextprotocol/") ||
+    specifier === "openai" ||
+    specifier.startsWith("openai/");
+
+  if (
+    (renderer || shared) &&
+    (hostDependency || target?.startsWith("apps/chat/electron/"))
+  ) {
+    report(
+      file,
+      specifier,
+      "renderer and shared contracts cannot depend on the Electron host or provider adapters",
+    );
+  }
+  if (
+    (main || shared) &&
+    (target?.startsWith("apps/chat/src/") ||
+      specifier.startsWith("@/") ||
+      /^(react|react-dom)(\/|$)/.test(specifier))
+  ) {
+    report(
+      file,
+      specifier,
+      "main and shared contracts cannot depend on the React renderer",
+    );
+  }
+  if (
+    source === "apps/chat/electron/preload.ts" &&
+    specifier !== "electron" &&
+    target !== "apps/chat/shared/ipc.js"
+  ) {
+    report(
+      file,
+      specifier,
+      "preload imports only Electron and the IPC contract",
+    );
+  }
+  if (
+    source.startsWith("apps/chat/electron/domain/") &&
+    (hostDependency ||
+      (target?.startsWith("apps/chat/electron/") &&
+        !target.startsWith("apps/chat/electron/domain/")))
+  ) {
+    report(
+      file,
+      specifier,
+      "chat domain cannot depend on host services or adapters",
+    );
+  }
+}
 
 for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
   if (
@@ -177,18 +237,18 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
       );
     }
 
-    if (
-      normalizedFile.startsWith("apps/chat/src/") &&
-      (specifier === "electron" ||
-        specifier === "@vokality/ragdoll-extensions/loader" ||
-        (target?.startsWith("apps/chat/electron/") &&
-          target !== "apps/chat/electron/electron-api"))
-    ) {
-      report(
-        file,
-        specifier,
-        "the chat renderer may only consume the Electron API contract",
-      );
+    if (normalizedFile.startsWith("apps/chat/")) {
+      checkChatImport(file, normalizedFile, specifier, target);
+      if (
+        normalizedFile === ipcContract &&
+        !match[0].startsWith("import type ")
+      ) {
+        report(
+          file,
+          specifier,
+          "the preload contract must use type-only imports",
+        );
+      }
     }
 
     if (
@@ -206,11 +266,11 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
 
   if (
     normalizedFile.startsWith("apps/chat/") &&
-    normalizedFile !== "apps/chat/electron/electron-api.ts"
+    normalizedFile !== ipcContract
   ) {
     for (const match of contents.matchAll(ipcChannelLiteral)) {
       const channel = match[1];
-      if (channel && !declaredIpcChannels.has(channel)) {
+      if (channel) {
         report(
           file,
           channel,

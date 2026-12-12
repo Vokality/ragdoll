@@ -47,7 +47,9 @@
       "timers"
     ],
     "optionalCapabilities": [
-      "notifications"
+      "notifications",
+      "lifecycle",
+      "dailyActivity"
     ],
     "entry": "./dist/index.js",
     "canDisable": true

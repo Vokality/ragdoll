@@ -1,3 +1,4 @@
+import type { ChatRequest, ChatSendResult } from "../../../shared/conversation";
 import type { ChatMessage } from "../../domain/chat";
 import type { ChatSettings } from "../../domain/settings";
 
@@ -7,15 +8,14 @@ export interface StreamingHandlers {
   onConversationChanged: (conversation: ChatMessage[]) => void;
 }
 
-export type ChatSendResult =
-  { success: true } | { success: false; error: string };
+export type { ChatSendResult };
 
 export interface ChatGateway {
   fetchSettings(): Promise<ChatSettings>;
   persistSettings(settings: Partial<ChatSettings>): Promise<void>;
   fetchConversation(): Promise<ChatMessage[]>;
   clearConversation(): Promise<void>;
-  sendMessage(message: string): Promise<ChatSendResult>;
+  sendMessage(message: ChatRequest): Promise<ChatSendResult>;
   cancelMessage(): Promise<void>;
   subscribeToStreaming(handlers: StreamingHandlers): () => void;
   onFunctionCall(

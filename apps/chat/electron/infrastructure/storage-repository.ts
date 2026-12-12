@@ -1,15 +1,15 @@
-import { modelProviderIdSchema } from "../domain/model-provider.js";
+import { modelProviderIdSchema } from "../../shared/model-provider.js";
+import { connectionRecordSchema } from "../../shared/connections.js";
+import { userProfileSchema } from "../../shared/profile.js";
+import {
+  CHARACTER_THEME_IDS,
+  CHARACTER_VARIANT_IDS,
+  DEFAULT_CHARACTER_SETTINGS,
+} from "../../shared/character.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivateFile } from "./write-private-file.js";
 import { z } from "zod";
-import {
-  connectionRecordSchema,
-  userProfileSchema,
-  CHARACTER_THEME_IDS,
-  CHARACTER_VARIANT_IDS,
-  DEFAULT_CHARACTER_SETTINGS,
-} from "../electron-api.js";
 import {
   conversationEntrySchema,
   pendingAgentTurnSchema,

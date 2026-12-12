@@ -12,6 +12,7 @@
 
 import {
   createExtension as defineExtension,
+  createOperationQueue,
   z,
   type ExtensionHostEnvironment,
   type ExtensionRuntimeContribution,
@@ -86,8 +87,7 @@ async function createRuntime(
     saved === undefined
       ? emptyWorkingListState(Date.now())
       : workingListStateSchema.parse(saved);
-  let queue = Promise.resolve();
-  let disposed = false;
+  const { enqueue, close } = createOperationQueue();
 
   const slotState = createSlotState(listPanel(state), (error) => {
     logger.error("Working list slot listener failed", {
@@ -102,11 +102,20 @@ async function createRuntime(
       panel: {
         type: "list",
         title: next.title,
+        ...(!next.items.length
+          ? {
+              draft: {
+                label: "Make list",
+                prompt: "Make a shortlist of options for ",
+              },
+            }
+          : {}),
         emptyMessage: "Ask Lumen to fill this list.",
         items: next.items.map((item) => ({
           id: item.id,
           label: item.label,
           sublabel: item.sublabel,
+          actionLabel: "Discuss in chat",
           onClick: () => selectItem(item.id),
         })),
         ...(next.items.length > 0
@@ -131,18 +140,6 @@ async function createRuntime(
           : {}),
       },
     };
-  }
-
-  function enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const pending = queue.then(() => {
-      if (disposed) throw new Error("Working list extension is unloaded");
-      return operation();
-    });
-    queue = pending.then(
-      () => undefined,
-      () => undefined,
-    );
-    return pending;
   }
 
   async function commit(next: WorkingListState): Promise<ToolResult> {
@@ -271,9 +268,7 @@ async function createRuntime(
         state: slotState,
       },
     ],
-    dispose: () => {
-      disposed = true;
-    },
+    dispose: close,
   };
 }
 

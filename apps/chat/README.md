@@ -6,7 +6,7 @@ For an overview, example requests, and connection setup, start with the [root RE
 
 ## Run locally
 
-From the repository root, with Bun 1.4.2 installed:
+From the repository root, with Bun 1.4.5 installed:
 
 ```bash
 bun install --frozen-lockfile
@@ -15,17 +15,19 @@ bun run dev:chat
 
 `dev:chat` uses Bun to rebuild shared runtime modules and the Electron main process, then starts Bun’s renderer server on `http://localhost:5173` and launches Electron. Keep it running while using the desktop app. A browser tab alone does not provide the Electron APIs Lumen needs.
 
-On first launch, choose OpenAI or Grok and enter that provider’s API key. No repository `.env` file is needed. The provider catalog uses `gpt-5.6-sol` and `grok-4.6` with low reasoning. The key must have access to its model; setup’s key validation does not guarantee model access. See [Model providers](../../docs/model-providers.md).
+On first launch, choose OpenAI or Grok and enter that provider’s API key. No repository `.env` file is needed. The provider catalog uses `gpt-6.3-astra` and `grok-4.6` with low reasoning. The key must have access to its model; setup’s key validation does not guarantee model access. See [Model providers](../../docs/model-providers.md).
 
 ## Settings
 
 - **AI provider:** switch between OpenAI and Grok, reuse saved keys, or replace/remove a provider’s key.
 - **Connections:** add/edit MCP servers, connect or sign in, grant agent access, disconnect, and remove. Supports Streamable HTTP with OAuth, bearer tokens, or no authentication. See [Connections](../../docs/connections.md).
-- **Theme / Character:** change the avatar's appearance.
+- In **Appearance**, choose Pixel, Milo, Zia, Dr. Pip or Maple. Try Wink, Talk, Nod or Shake in the preview and pick a color theme.
 - **Features:** enable or disable supported built-in extensions.
-- **Integrations:** configure extension-specific services such as Spotify.
+- **Integrations:** configure installed extensions that require settings or sign-in.
 - **Extension library:** install Ragdoll extensions from GitHub and manage updates.
 - **Data:** clear the conversation and its recorded execution history.
+
+Click the character in chat or focus it and press Space to see it wink or nod. This stays on your device and sends no message. Use **Jump to latest** after scrolling up to read older replies.
 
 In chat, Enter sends, Shift+Enter inserts a newline, and Cmd/Ctrl+K focuses the composer. The stop button cancels the current response. A completed remote action is not undone by cancelling its follow-up reply.
 
@@ -79,7 +81,7 @@ The second script launches Electron with the cloud VM's keyring and software-ren
 
 ## Architecture
 
-The renderer owns presentation. Electron's main process owns credentials, storage, the Responses agent loop, MCP clients, and extension lifecycle. Typed IPC contracts live in [`electron/electron-api.ts`](electron/electron-api.ts).
+The renderer owns presentation. Electron's main process owns credentials, storage, the Responses agent loop, MCP clients, and extension lifecycle. Typed IPC contracts live in [`shared/ipc.ts`](shared/ipc.ts). See [Chat architecture](../../ARCHITECTURE.md#chat) for process boundaries, ownership and message flow.
 
 Lumen implements `ExtensionHostEnvironment`, injecting storage, IPC, notifications, config, OAuth, conversation events, timers, and a cooperative scheduler. Shared extensions do not import Electron or app implementations. Connections have their own identity and lifecycle, independent of extensions and card visibility.
 

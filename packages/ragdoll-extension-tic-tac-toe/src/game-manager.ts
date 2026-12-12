@@ -138,14 +138,12 @@ function emptyCells(board: (Mark | null)[][]): LegalMove[] {
   return moves;
 }
 
-function findWinner(board: (Mark | null)[][]): Mark | null {
-  for (const line of WIN_LINES) {
-    const first = board[line[0]![0]!]![line[0]![1]!];
-    if (first && line.every(([row, col]) => board[row]![col] === first)) {
-      return first;
-    }
-  }
-  return null;
+export function winningLine(board: GameSnapshot["board"]) {
+  return WIN_LINES.find((line) => {
+    const [r, c] = line[0]!;
+    const mark = board[r]?.[c];
+    return mark && line.every(([row, col]) => board[row]?.[col] === mark);
+  });
 }
 
 function idleSnapshot(): GameSnapshot {
@@ -280,7 +278,7 @@ export class GameManager {
     const mark = player === "user" ? this.state.userMark : this.state.agentMark;
     const board = cloneBoard(this.state.board);
     board[row]![col] = mark;
-    const winningMark = findWinner(board);
+    const winningMark = winningLine(board) ? mark : null;
     const empties = emptyCells(board);
     const moveIndex = this.state.moveIndex + 1;
     const lastMove: BoardMove = { player, row, col, mark };

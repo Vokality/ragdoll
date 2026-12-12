@@ -1,9 +1,7 @@
+import { DEFAULT_CHARACTER_SETTINGS } from "../../shared/character";
+import type { ElectronAPI } from "../../shared/ipc";
 import { ExperienceService } from "./experience-service";
 import { ConnectionManagementService } from "./connection-management-service";
-import {
-  DEFAULT_CHARACTER_SETTINGS,
-  type ElectronAPI,
-} from "../../electron/electron-api";
 import { AppService } from "./app-service";
 import { CharacterCommandService } from "./character-command-service";
 import { ChatService } from "./chat-service";

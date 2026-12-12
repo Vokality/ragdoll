@@ -4,18 +4,20 @@ import type { ThemeColors } from "../themes/types";
 /**
  * Hair style variants
  */
-export type HairStyle = "default" | "wild" | "short" | "bald";
+export type HairStyle =
+  "default" | "wild" | "short" | "bald" | "puffs" | "swept";
 
 /**
  * Mustache style variants
  */
 export type MustacheStyle = "none" | "bushy" | "thin" | "handlebar";
 
-/** Resolved visual traits shared by geometry, grooming, and surface rendering. */
+/** Visual traits used by the illustration layers. */
 export interface CharacterAppearance {
   hairStyle: HairStyle;
   mustacheStyle: MustacheStyle;
-  age: number;
+  kind: "human" | "robot" | "red-panda";
+  outfit: "hoodie" | "overalls" | "lab-coat";
 }
 
 /**
@@ -27,6 +29,8 @@ export type DimensionOverrides = Partial<FaceDimensions>;
  * Partial color overrides that can override theme colors
  */
 export type ColorOverrides = {
+  /** Limit the overrides to one theme, or omit to customize every theme. */
+  themeId?: string;
   hair?: Partial<ThemeColors["hair"]>;
   eyes?: Partial<ThemeColors["eyes"]>;
   skin?: Partial<ThemeColors["skin"]>;
@@ -47,6 +51,9 @@ export interface CharacterVariant {
 
   // Color overrides (variant-specific colors that override theme)
   colorOverrides?: ColorOverrides;
+
+  kind?: CharacterAppearance["kind"];
+  outfit?: CharacterAppearance["outfit"];
 
   // Facial feature variations
   hairStyle?: HairStyle;

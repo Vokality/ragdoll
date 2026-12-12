@@ -11,8 +11,8 @@ bun run --filter @example/ragdoll-extension-weather build
 
 ## Package contract
 
-`package.json` declares the extension ID, entrypoint, provided tool
-capability, config schema, and optional `config` host capability.
+`package.json` declares the extension ID, entrypoint, provided tool and card
+capabilities, config schema, and optional `config` host capability.
 `src/index.ts` exports one factory. The loader calls `createExtension`
 and passes the host's stored config values; the runtime also reads
 `host.config` so settings changes apply without a factory-only default.
@@ -60,13 +60,21 @@ await loader.loadPackage("@example/ragdoll-extension-weather", {
 });
 ```
 
+## Interactive card
+
+Call `getWeather` for Paris and Tokyo. Both appear in `weather.main`. Each section has a **Switch units** action. The framework includes the city’s section ID when routing a click so only that city changes. The card shows sample data and resets when the extension unloads. Switching units leaves the host’s default unchanged.
+
+The tool and card share a map created during activation. Each lookup or click updates that map and publishes a new panel. The host owns transport, focus, pending feedback and error handling. The package smoke test exercises both directions through the installed framework.
+
 ## Tool
 
 `getWeather` accepts a city name and optional `celsius` or `fahrenheit`
 units. It uses deterministic mock data so the example needs no network or
-secret.
+secret. **Try Paris** prepares an editable example. Requests outside New York,
+London, Tokyo, Sydney and Paris return a tool error listing those cities and
+leave the existing sections unchanged. Use web search for live conditions.
 
 Use this package as the structural template for new extensions; replace
 its domain behavior and package metadata rather than adding host-specific
-imports. For OAuth and required secret config, follow Spotify and
-[docs/extension-host-oauth.md](../../docs/extension-host-oauth.md).
+imports. For OAuth and secret configuration, see the
+[extension host guide](../../docs/extension-host-oauth.md).

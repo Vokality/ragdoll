@@ -1,10 +1,10 @@
 import React, { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { Mesh, Vector3 } from "three";
+import { builtInVariants } from "../../src/variants/index.ts";
 import { RagdollCharacter } from "../../src/components/ragdoll-character.tsx";
 import { computeRenderData } from "../../src/components/render-data.ts";
-import { AnatomicalHead } from "../../src/renderers/three/anatomical-head.ts";
+import { CharacterScene } from "../../src/renderers/canvas/character-scene.ts";
 import { getTheme } from "../../src/themes/index.ts";
 
 const root = createRoot(document.getElementById("root"));
@@ -36,7 +36,8 @@ const check = (condition, message) => {
 };
 const nearly = (actual, expected, epsilon = 0.02) =>
   Math.abs(actual - expected) <= epsilon;
-const waitFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const waitFrame = () =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
 const waitFor = async (predicate, message) => {
   const deadline = performance.now() + 8000;
   while (performance.now() < deadline) {
@@ -68,72 +69,125 @@ const waitSettled = async (target, minDuration = 0) => {
 try {
   render("human", "default");
   check(controller, "Controller was not exposed");
-  check(
-    document.querySelector("canvas"),
-    "Character did not mount a canvas",
-  );
-  const head = new AnatomicalHead();
-  try {
-    controller.setMood("neutral", 0);
-    await waitSettled(controller, 0.05);
-
-    controller.setExpression({ smile: 0.5, gazeX: 0.6, gazeY: 0.2 }, 0);
-    const halfSmile = await waitSettled(controller);
-    check(
-      nearly(halfSmile.mouth.cornerPull, 0.5),
-      `half smile cornerPull was ${halfSmile.mouth.cornerPull}, expected ≈ 0.5`,
-    );
-    check(
-      halfSmile.leftEye.pupilOffset.x < 0,
-      `gazeX 0.6 pupilOffset.x was ${halfSmile.leftEye.pupilOffset.x}, expected < 0`,
-    );
-
-    controller.setExpression({ gazeX: 1 }, 0);
-    await waitSettled(controller);
-    const gazeData = computeRenderData(controller);
-    check(
-      nearly(gazeData.expression.leftEye.pupilOffset.x, -4),
-      `gazeX +1 render pupilOffset.x was ${gazeData.expression.leftEye.pupilOffset.x}, expected ≈ -4`,
-    );
-    head.update(gazeData);
-    const eyes = head.root.children.filter(
-      (child) =>
-        child instanceof Mesh &&
-        child !== head.skin &&
-        Math.abs(child.position.x) > 10,
-    );
-    check(eyes.length === 2, `expected two eyeballs, got ${eyes.length}`);
-    for (const eye of eyes) {
-      // Local +Z is face-facing; character's right is −X (ARKit _R).
-      const look = new Vector3(0, 0, 1).applyEuler(eye.rotation);
-      check(
-        look.x < 0,
-        `gazeX +1 look x=${look.x} did not point toward the character's right (−X)`,
-      );
+  check(document.querySelector("canvas"), "Character did not mount a canvas");
+  // Compare regions from the same canvas rather than storing a platform-
+  // specific reference image. Use a fixed pose so idle motion cannot pass.
+  const canvas = document.createElement("canvas");
+  canvas.width = 260;
+  canvas.height = 280;
+  const scene = new CharacterScene(canvas);
+  const pixels = (x, y, w, h) =>
+    canvas.getContext("2d").getImageData(x, y, w, h).data;
+  // Require a visible area to change, ignoring antialiasing at the edges.
+  const changed = (before, after) => {
+    let count = 0;
+    for (let i = 0; i < before.length; i += 4) {
+      if (
+        Math.abs(before[i] - after[i]) +
+          Math.abs(before[i + 1] - after[i + 1]) +
+          Math.abs(before[i + 2] - after[i + 2]) >
+        100
+      )
+        count++;
     }
-
-    controller.triggerAction("wink");
-    await waitFor(() => {
-      const withAction = controller.getExpressionWithAction();
-      return withAction.rightEye.openness < withAction.leftEye.openness - 0.05;
-    }, "wink did not close the right eye more than the left");
-
-    controller.setMood("sad", 0);
-    const sad = await waitSettled(controller, 0.05);
+    return count > 40;
+  };
+  const portraits = new Set();
+  for (const { id } of builtInVariants) {
+    render(id, "default");
+    const frame = computeRenderData(controller);
+    scene.draw(frame);
+    portraits.add(canvas.toDataURL());
+    controller.setTheme("alien");
+    scene.draw(computeRenderData(controller));
     check(
-      sad.leftEye.pupilOffset.x < 0,
-      `sticky gaze pupilOffset.x was ${sad.leftEye.pupilOffset.x} after sad`,
+      !portraits.has(canvas.toDataURL()),
+      id + " ignores the alien palette",
     );
-    check(
-      sad.mouth.cornerPull < 0 && !nearly(sad.mouth.cornerPull, 0.5),
-      `sad cornerPull was ${sad.mouth.cornerPull}, expected negative (not leftover 0.5)`,
-    );
-  } finally {
-    head.dispose();
+    controller.setTheme("default");
+    scene.draw(frame);
+    const right = pixels(84, 114, 28, 22);
+    const left = pixels(148, 114, 28, 22);
+    const mouth = pixels(110, 142, 40, 30);
+    controller.triggerAction("wink", 1);
+    controller.update(0.3);
+    scene.draw(computeRenderData(controller));
+    check(changed(right, pixels(84, 114, 28, 22)), id + " did not wink");
+    check(!changed(left, pixels(148, 114, 28, 22)), id + " closed both eyes");
+    controller.triggerAction("talk", 1);
+    controller.update(0.25);
+    scene.draw(computeRenderData(controller));
+    check(changed(mouth, pixels(110, 142, 40, 30)), id + " did not speak");
+    controller.triggerAction("nod", 1);
+    controller.update(0.5);
+    scene.draw(computeRenderData(controller));
+    check(changed(left, pixels(148, 114, 28, 22)), id + " did not nod");
   }
+  check(portraits.size === 5, "Expected five different illustrations");
+  render("human", "default");
+  controller.setMood("neutral", 0);
+  await waitSettled(controller, 0.05);
+
+  controller.setExpression({ smile: 0.5, gazeX: 0.6, gazeY: 0.2 }, 0);
+  const halfSmile = await waitSettled(controller);
+  check(
+    nearly(halfSmile.mouth.cornerPull, 0.5),
+    `half smile cornerPull was ${halfSmile.mouth.cornerPull}, expected ≈ 0.5`,
+  );
+  check(
+    halfSmile.leftEye.pupilOffset.x < 0,
+    `gazeX 0.6 pupilOffset.x was ${halfSmile.leftEye.pupilOffset.x}, expected < 0`,
+  );
+
+  controller.setExpression({ gazeX: 1 }, 0);
+  await waitSettled(controller);
+  const gazeData = computeRenderData(controller);
+  check(
+    nearly(gazeData.expression.leftEye.pupilOffset.x, -4),
+    `gazeX +1 render pupilOffset.x was ${gazeData.expression.leftEye.pupilOffset.x}, expected ≈ -4`,
+  );
+  // Measure the horizontal center of the dark eye against the face.
+  const center = () => {
+    const region = pixels(76, 111, 44, 28);
+    let count = 0,
+      total = 0;
+    for (let i = 0; i < region.length; i += 4) {
+      if (region[i] < 90 && region[i + 3] > 200) {
+        count++;
+        total += (i / 4) % 44;
+      }
+    }
+    return total / count;
+  };
+  scene.draw(gazeData);
+  const rightward = center();
+  gazeData.expression.rightEye.pupilOffset.x = 0;
+  scene.draw(gazeData);
+  check(
+    rightward < center() - 2,
+    "Positive gaze must move toward the viewer's left",
+  );
+
+  controller.triggerAction("wink");
+  await waitFor(() => {
+    const withAction = controller.getExpressionWithAction();
+    return withAction.rightEye.openness < withAction.leftEye.openness - 0.05;
+  }, "wink did not close the right eye more than the left");
+
+  controller.setMood("sad", 0);
+  const sad = await waitSettled(controller, 0.05);
+  check(
+    sad.leftEye.pupilOffset.x < 0,
+    `sticky gaze pupilOffset.x was ${sad.leftEye.pupilOffset.x} after sad`,
+  );
+  check(
+    sad.mouth.cornerPull < 0 && !nearly(sad.mouth.cornerPull, 0.5),
+    `sad cornerPull was ${sad.mouth.cornerPull}, expected negative (not leftover 0.5)`,
+  );
+
   root.unmount();
   document.getElementById("result").textContent =
-    "PASS: half smile, gaze to character's right, wink overlay, sticky gaze after sad";
+    "PASS: five portraits wink, talk and nod, half smile, gaze to character's right, wink overlay, sticky gaze after sad";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

@@ -1,4 +1,4 @@
-import type { ProviderKey } from "../domain/model-provider.js";
+import type { ProviderKey } from "../../shared/model-provider.js";
 import type {
   AgentModelConfig,
   AgentRunner,

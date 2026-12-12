@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ConfigSchema } from "@vokality/ragdoll-extensions";
 import type {
   ExtensionConfigStatus,
   OAuthState,
-} from "../../electron/electron-api";
+  ConfigSchema,
+} from "@vokality/ragdoll-extensions";
 import type {
   ExtensionConfigValue,
   ExtensionManagementService,

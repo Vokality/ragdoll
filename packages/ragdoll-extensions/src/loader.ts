@@ -1,3 +1,4 @@
+import { HOST_CAPABILITY_FIELDS } from "./types/host-environment.js";
 /**
  * Extension Loader - Discovers and loads extensions from package directories.
  *
@@ -69,36 +70,12 @@ const ExtensionPackageManifestSchema = z
         message: "capabilities must not contain duplicates",
       }),
     requiredCapabilities: z
-      .array(
-        z.enum([
-          "storage",
-          "notifications",
-          "conversationEvents",
-          "timers",
-          "scheduler",
-          "ipc",
-          "logger",
-          "oauth",
-          "config",
-        ]),
-      )
+      .array(z.enum(HOST_CAPABILITY_FIELDS))
       .refine((values) => new Set(values).size === values.length, {
         message: "requiredCapabilities must not contain duplicates",
       }),
     optionalCapabilities: z
-      .array(
-        z.enum([
-          "storage",
-          "notifications",
-          "conversationEvents",
-          "timers",
-          "scheduler",
-          "ipc",
-          "logger",
-          "oauth",
-          "config",
-        ]),
-      )
+      .array(z.enum(HOST_CAPABILITY_FIELDS))
       .refine((values) => new Set(values).size === values.length, {
         message: "optionalCapabilities must not contain duplicates",
       }),

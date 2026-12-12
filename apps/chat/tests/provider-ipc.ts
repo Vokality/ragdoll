@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { BrowserWindow, ipcMain } from "electron";
 import { ApiKeyService } from "../electron/services/api-key-service.js";
-import { createModelProviders } from "../electron/services/model-provider.js";
+import { createModelProviders } from "../electron/services/provider-catalog.js";
 import { createInMemoryStorageRepository } from "../electron/test-support/in-memory-storage-repository.js";
 import { IpcRegistrar } from "../electron/ipc/registrar.js";
 import { registerAuthIpc } from "../electron/ipc/register-auth-ipc.js";

@@ -1,3 +1,5 @@
+import { createExtension as createGarden } from "@vokality/ragdoll-extension-garden";
+import { companionHost } from "../../../packages/ragdoll-extensions/tests/companion-host.ts";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatScreen } from "../src/screens/chat-screen.tsx";
@@ -39,6 +41,7 @@ const messages = [
       "Start with the proposal, then take a short break.\n\n- Review the notes\n- Draft the outline\n- Send it when you’re ready",
   },
 ];
+const requests = [];
 const chat = store({
   settings: { theme: "default", variant: "human" },
   visibleMessages: messages,
@@ -50,7 +53,10 @@ Object.assign(chat, {
   start: async () => {},
   stop: noop,
   onFunctionCall: unsub,
-  sendMessage: async () => ({ success: true }),
+  sendMessage: async (request) => {
+    requests.push(request);
+    return { success: true };
+  },
   stopStreaming: async () => {},
   changeTheme: async () => {},
   changeVariant: async () => {},
@@ -77,8 +83,18 @@ const experience = store({
   busy: false,
   error: null,
 });
+const presentation = store({ offline: false, motion: "full" });
+const activity = store(null);
+let starts = 0;
 Object.assign(experience, {
-  start: unsub,
+  start: () => {
+    starts++;
+    return noop;
+  },
+  watchPresentation: (notify) =>
+    presentation.subscribe(() => notify(presentation.getSnapshot())),
+  watchActivity: (notify) =>
+    activity.subscribe(() => notify(activity.getSnapshot())),
   reactions: unsub,
   save: async () => {},
   cancel: async () => {},
@@ -155,30 +171,112 @@ const panels = [
   },
   {
     type: "list",
-    title: "Now playing",
+    title: "Notes",
     items: [
       {
-        id: "track",
-        label: "A long album title that should wrap neatly inside the player",
-        sublabel: "Artist · Album",
+        id: "project",
+        label:
+          "A long project note title that should wrap neatly inside the card",
+        sublabel: "Review the proposal before the next meeting",
+        onClick: noop,
       },
-    ],
-    actions: [
-      { id: "prev", label: "Previous", onClick: noop },
-      { id: "play", label: "Play", onClick: noop },
-      { id: "next", label: "Next", onClick: noop },
     ],
   },
 ];
-const labels = ["Tasks", "Timer", "Game", "Cards", "Canvas", "Music"];
-const icons = ["checklist", "timer", "grid", "bookmark", "canvas", "music"];
+const gardenHost = companionHost();
+gardenHost.data.set("state", { growth: 8, recent: [] });
+const garden = await gardenHost.start(createGarden());
+let committedHabit = "";
+panels.push(
+  {
+    type: "list",
+    title: "Habit companion",
+    status: { label: "Start small" },
+    entry: {
+      id: "new-habit",
+      label: "Add",
+      placeholder: "New daily habit",
+      maxLength: 72,
+    },
+    onSubmit: async (name) => {
+      if (name === "Walk") throw new Error("Already added");
+      committedHabit = name;
+    },
+    emptyMessage:
+      "Try “Stretch for 5 minutes”. Select a habit to change its schedule.",
+  },
+  garden.scenePanel(),
+  {
+    type: "list",
+    title: "Weather",
+    status: { label: "Paris, Île-de-France, France" },
+    scene: {
+      sky: "rain",
+      night: false,
+      caption: { label: "19°C · Rain", detail: "10:00 local time" },
+    },
+    items: [
+      {
+        id: "now",
+        label: "14°C to 22°C",
+        sublabel: "Sunrise 06:00 · Sunset 18:00",
+      },
+    ],
+    actions: ["Places", "°F", "Refresh"].map((label) => ({
+      id: label,
+      label,
+      onClick: noop,
+    })),
+  },
+  {
+    type: "list",
+    title: "Daily briefing",
+    status: { label: "Good morning · Sat, Dec 12" },
+    items: [
+      { id: "tasks", label: "Tasks", sublabel: "2 open · Review the proposal" },
+    ],
+    actions: [{ id: "morning", label: "Remind me at 8 am", onClick: noop }],
+  },
+  { type: "list", title: "Shopping", items: [] },
+);
+const labels = [
+  "Tasks",
+  "Timer",
+  "Game",
+  "Cards",
+  "Canvas",
+  "Notes",
+  "Habits",
+  "Virtual garden",
+  "Weather",
+  "Daily briefing",
+  "Lists",
+];
+const icons = [
+  "checklist",
+  "timer",
+  "grid",
+  "bookmark",
+  "canvas",
+  "notebook",
+  "habit",
+  "sprout",
+  "forecast",
+  "briefing",
+  "list",
+];
 const ids = [
   "tasks.main",
   "pomodoro.main",
   "game.main",
   "cards.main",
   "canvas.main",
-  "music.main",
+  "notes.main",
+  "habits.main",
+  "garden.main",
+  "weather-companion.main",
+  "daily-briefing.main",
+  "working-list.main",
 ];
 const slots = panels.map((panel, i) => ({
   id: ids[i],
@@ -187,6 +285,8 @@ const slots = panels.map((panel, i) => ({
   priority: i,
   state: createSlotState({ visible: true, badge: null, panel }, reportError),
 }));
+const gardenSlot = slots.find((slot) => slot.id === "garden.main");
+garden.subscribe(() => gardenSlot.state.setPanel(garden.scenePanel()));
 const selection = store(null);
 const extensionSlots = {
   subscribe: selection.subscribe,
@@ -285,10 +385,157 @@ try {
   await render(preview ?? "chat");
   if (preview) {
     if (ids.includes(preview)) await act(async () => selection.set(preview));
-    globalThis.layoutPreview = { chat, experience, selection, render };
+    globalThis.layoutPreview = {
+      slots,
+      chat,
+      experience,
+      selection,
+      render,
+      presentation,
+    };
   } else {
     await settle();
     inspect();
+    const canvas = document.querySelector(".character-portrait canvas");
+    const initialStarts = starts;
+    const stageHeight = bounds(".character-stage").height;
+    const initialChat = chat.getSnapshot();
+    const retry = {
+      messageId: crypto.randomUUID(),
+      attemptId: crypto.randomUUID(),
+    };
+    await act(async () => {
+      presentation.set({ offline: true, motion: "reduced" });
+      chat.set({
+        ...initialChat,
+        visibleMessages: [
+          messages[0],
+          {
+            ...messages[1],
+            incomplete: true,
+            recovery: { kind: "retry", request: retry },
+          },
+        ],
+      });
+    });
+    await settle();
+    inspect();
+    check(
+      document.querySelector(".network-status").textContent === "Offline" &&
+        canvas.isConnected,
+      "Offline replaced the portrait or lost the status",
+    );
+    check(
+      document.querySelector(".incomplete-reply") &&
+        document.querySelector(".reply-recovery button"),
+      "Missing failed reply recovery",
+    );
+    await act(async () => presentation.set({ offline: false, motion: "full" }));
+    check(
+      !requests.length &&
+        !document.querySelector(".network-status").textContent,
+      "Reconnect submitted a message or left a stale badge",
+    );
+    await act(async () =>
+      document.querySelector(".reply-recovery button").click(),
+    );
+    check(
+      requests.length === 1 &&
+        requests[0] === retry &&
+        document.activeElement.matches("textarea"),
+      "Retry lost the original request or composer focus",
+    );
+    await act(async () =>
+      chat.set({
+        ...initialChat,
+        visibleMessages: [{ ...messages[0], recovery: { kind: "review" } }],
+      }),
+    );
+    check(
+      !document.querySelector(".reply-recovery button"),
+      "Uncertain tool work offered a retry",
+    );
+    await act(async () => chat.set(initialChat));
+    await act(async () =>
+      activity.set({ label: "Searching the web", icon: "globe" }),
+    );
+    check(
+      document.querySelector(".globe-land") &&
+        document.querySelector(".tool-activity").textContent ===
+          "Searching the web" &&
+        bounds(".character-stage").height === stageHeight,
+      "Search cue moved the portrait or lost its label",
+    );
+    await act(async () => {
+      selection.set(ids[2]);
+      activity.set({ label: "Making a move", icon: "game" });
+    });
+    await settle();
+    check(
+      bounds(".activity-icon").right < bounds(".slot-panel-heading").left &&
+        canvas.isConnected,
+      "Activity overlapped the card heading or remounted the portrait",
+    );
+    const game = slots[2].state;
+    const state = game.getState();
+    const cell = document.querySelector(".slot-panel-grid-cell span");
+    await act(async () =>
+      game.replaceState({
+        ...state,
+        panel: { ...state.panel, change: { revision: 1, ids: ["0"] } },
+      }),
+    );
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      check(
+        cell.getAnimations().length === 1 &&
+          !document
+            .querySelectorAll(".slot-panel-grid-cell span")[1]
+            .getAnimations().length,
+        "Grid edit did not isolate the changed cell",
+      );
+    }
+    await act(async () => {
+      activity.set(null);
+      selection.set(null);
+    });
+    check(
+      !document.querySelector(".activity-icon"),
+      "Completed activity remained visible",
+    );
+    const setChat = async (patch) =>
+      act(async () => chat.set({ ...chat.getSnapshot(), ...patch }));
+    await setChat({ visibleMessages: [] });
+    check(
+      bounds(".character-stage").height === stageHeight,
+      "Empty chat resized the portrait",
+    );
+    await setChat({
+      visibleMessages: messages.slice(0, 1),
+      isLoading: true,
+      isStreaming: true,
+    });
+    const shortcut = document.querySelector(".suggestion-chips button");
+    check(shortcut?.disabled, "Busy state removed or enabled the shortcuts");
+    const viewportHeight = bounds(".conversation-scroller").height;
+    await setChat({
+      visibleMessages: messages,
+      isLoading: false,
+      isStreaming: false,
+    });
+    check(
+      shortcut.isConnected &&
+        !shortcut.disabled &&
+        bounds(".conversation-scroller").height === viewportHeight,
+      "Finishing a reply moved the conversation",
+    );
+    await setChat({ settings: { theme: "default", variant: "robot" } });
+    check(
+      starts === initialStarts &&
+        canvas.isConnected &&
+        canvas.ariaLabel === "Pixel",
+      "Character change restarted the chat session or lost the portrait",
+    );
+    await setChat({ settings: { theme: "default", variant: "human" } });
     const folder = document.querySelector(".extension-slot-folder");
     check(folder, "Cards folder missing from the compact dock");
     check(
@@ -327,6 +574,149 @@ try {
       await act(async () => selection.set(slot.id));
       await settle();
       inspect();
+      if (slot.id === "garden.main") {
+        const surface = document.querySelector(".scene-surface");
+        const resize = document.querySelector(".slot-panel-resize");
+
+        const guide = surface.querySelector(".scene-help");
+        const height = surface.clientHeight;
+        check(
+          surface.scrollHeight === height &&
+            surface.scrollWidth === surface.clientWidth,
+          "Garden needs scrolling",
+        );
+        check(
+          !surface.querySelector("progress") &&
+            surface.querySelector(".scene-counter").textContent === "2 flowers",
+          "Incorrect flower count",
+        );
+        await act(async () =>
+          surface.querySelector('button[aria-label^="Rose,"]').click(),
+        );
+        check(
+          surface
+            .querySelector(".scene-description")
+            .textContent.includes("In full bloom"),
+          "Cannot inspect flower",
+        );
+        await act(async () => resize.click());
+        inspect();
+        check(
+          surface.isConnected &&
+            surface.clientHeight > height &&
+            canvas.isConnected,
+          "Enlarge remounted or did not enlarge the garden",
+        );
+        await act(async () => guide.click());
+        const tips = surface.querySelector(".scene-guide");
+        check(
+          tips.scrollHeight <= tips.clientHeight + 1 && !tips.hidden,
+          "Cannot read the guide",
+        );
+        const escape = async () =>
+          act(async () =>
+            guide.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+              }),
+            ),
+          );
+        await escape();
+        check(
+          tips.hidden &&
+            document.activeElement === guide &&
+            surface.clientHeight > height,
+          "Escape closed the wrong layer",
+        );
+        await escape();
+        check(
+          document.activeElement === resize && surface.clientHeight === height,
+          "Restore size lost focus or changed height",
+        );
+        await act(async () =>
+          surface.querySelector('button[aria-label^="Cosmos,"]').click(),
+        );
+        const plant = surface.querySelector(".scene-action");
+        check(plant.textContent === "Grow next", "Missing planting choice");
+        plant.focus();
+        await act(async () => plant.click());
+        check(
+          document.activeElement === plant && plant.textContent === "Back",
+          "Plant choice lost keyboard focus",
+        );
+        check(
+          surface
+            .querySelector(".scene-description")
+            .textContent.includes("Next after Violet"),
+          "Choice not saved",
+        );
+        await act(async () => surface.querySelector(".scene-action").click());
+        const water = surface.querySelector(".scene-action");
+        await act(async () => water.click());
+        check(
+          surface.querySelector(".scene-counter").textContent === "3 flowers" &&
+            water.textContent === "Watered" &&
+            water.getAttribute("aria-disabled") === "true",
+          "Watering did not advance a flower",
+        );
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          check(
+            surface.querySelector('[data-change-id="Violet"]').getAnimations()
+              .length === 1 &&
+              surface.querySelector('[data-change-id="Rose"]').getAnimations()
+                .length === 0,
+            "Growth animation targeted the wrong plant",
+          );
+        }
+        check(
+          surface
+            .querySelector(".scene-description")
+            .textContent.includes("Cosmos"),
+          "Did not advance to next plant",
+        );
+      }
+      if (slot.id === "habits.main") {
+        const input = document.querySelector(".slot-entry input");
+        const submit = async (name) => {
+          await act(async () => {
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(input, name);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          await act(async () => input.form.requestSubmit());
+        };
+        await submit("Walk");
+        check(
+          input.value === "Walk" &&
+            document.querySelector(".slot-panel-body [role=alert]")
+              ?.textContent === "Already added",
+          "Lost failed entry",
+        );
+        const size = document.querySelector(".slot-panel-resize");
+        await act(async () => size.click());
+        check(
+          input.isConnected && input.value === "Walk",
+          "Resizing lost the entry",
+        );
+        inspect();
+        await submit("Cycle");
+        check(
+          committedHabit === "Cycle" &&
+            !input.value &&
+            document.activeElement === input,
+          "Entry retry or focus failed",
+        );
+      }
+      const body = document.querySelector(".slot-panel-body");
+      if (body)
+        check(
+          body.scrollWidth <= body.clientWidth + 1,
+          "Horizontal overflow in " + slot.label,
+        );
     }
     await act(async () => {
       chat.set({ ...chat.getSnapshot(), isLoading: true });
@@ -364,10 +754,7 @@ try {
     });
     check(visibleDockButtons.length >= 1, "Dock has no visible control");
     dock.scrollLeft = dock.scrollWidth;
-    for (const control of [
-      visibleDockButtons[0],
-      visibleDockButtons.at(-1),
-    ]) {
+    for (const control of [visibleDockButtons[0], visibleDockButtons.at(-1)]) {
       control.focus();
       const rect = control.getBoundingClientRect();
       check(
@@ -439,7 +826,7 @@ try {
     );
     await act(async () => root.unmount());
     document.getElementById("result").textContent =
-      "PASS: full compact chat, six cards, busy toolbar, markdown, copy selection, scroll ownership and composer reachability";
+      "PASS: full compact chat, eleven resizable cards, garden planting and watering, busy toolbar, markdown, copy selection, scroll ownership and composer reachability";
   }
 } catch (error) {
   document.getElementById("result").textContent =

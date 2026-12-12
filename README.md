@@ -20,7 +20,7 @@ Lumen’s documentation covers [getting started](docs/site/getting-started.md), 
 ## What you can do
 
 - The agent can make multiple tool calls, open and close cards, and follow up with a result. Quick requests default to a direct response; longer work can include a brief model-generated acknowledgment.
-- Tasks, notes, a focus timer, flash cards, tic-tac-toe, and a drawing canvas are included. Spotify playback is available after configuring its integration.
+- Tasks, notes, a focus timer, flash cards, tic-tac-toe, and a drawing canvas are included.
 - Add MCP connections in Settings, sign in with OAuth or supply an access token, then choose which connections the agent may use.
 - Ask for current information or web research. Search citations appear as clickable source pills below the answer.
 - User and assistant messages support Markdown, including lists, code blocks, tables, and task lists, while assistant replies stream.
@@ -30,7 +30,7 @@ Lumen’s documentation covers [getting started](docs/site/getting-started.md), 
 
 ## Get started from source
 
-You need Git, Bun 1.4.2, a desktop environment that can run Electron with secure credential storage, and an OpenAI or xAI API key with access to the configured model. An internet connection is required for model requests and remote services.
+You need Git, Bun 1.4.5, a desktop environment that can run Electron with secure credential storage, and an OpenAI or xAI API key with access to the configured model. An internet connection is required for model requests and remote services.
 
 ```bash
 git clone https://github.com/Vokality/ragdoll.git
@@ -47,7 +47,7 @@ On first launch:
 2. Lumen introduces itself in chat and asks what to call you. Tell it what you need, or choose a suggestion to try your first action.
 3. Open **Settings** to change the character, manage features and connections, configure integrations, or install extensions.
 
-OpenAI uses GPT-5.6 Sol and Grok uses Grok 4.6, both with low reasoning. Switch providers through Settings → AI provider. The [provider facade](docs/model-providers.md) keeps chat, extensions, and memory shared across providers. API keys are entered in the app, not a repository `.env` file.
+OpenAI uses GPT-6.3 Astra and Grok uses Grok 4.6, both with low reasoning. Switch providers through Settings → AI provider. The [provider facade](docs/model-providers.md) keeps chat, extensions, and memory shared across providers. API keys are entered in the app, not a repository `.env` file.
 
 ### Try a few requests
 
@@ -77,9 +77,9 @@ Lumen supports HTTPS endpoints and local HTTP servers. Legacy SSE-only endpoints
 
 ## Extensions and cards
 
-Extensions add capabilities and, when applicable, an interactive card. Included extensions cover character controls, tasks, the working list, notes, the focus timer, flash cards, tic-tac-toe, canvas drawing, and Spotify tools.
+Extensions add capabilities and, when applicable, an interactive card. Included extensions cover character controls, tasks, the working list, notes, the focus timer, flash cards, tic-tac-toe, and canvas drawing. Weather, Habit companion, Virtual garden and Daily briefing each have their own switch under **Settings → Extensions → Features**. See [the companion guide](docs/site/using-lumen.md#optional-companions).
 
-Use **Settings → Extensions → Integrations** to configure Spotify. Use **Settings → Extensions → Extension library** to install additional Ragdoll extensions from a GitHub repository URL. An extension must follow the Ragdoll package contract; an arbitrary GitHub project or MCP server is not an installable extension.
+Install additional Ragdoll extensions from a GitHub repository URL in **Settings → Extensions → Extension library**. If an extension needs configuration, open **Settings → Extensions → Integrations**. An extension must follow the Ragdoll package contract; an arbitrary GitHub project or MCP server is not an installable extension.
 
 To build an extension, start with [`examples/extension-weather`](examples/extension-weather). The host provides storage, configuration, OAuth, notifications, and other runtime services through typed capabilities.
 
@@ -119,7 +119,7 @@ The headless launcher supplies the cloud VM's keyring and graphics setup. See th
 | Location                                                     | Role                                                                                  |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | [`apps/chat`](apps/chat)                                     | Lumen: Electron desktop app, agent runtime, settings, connections, and extension host |
-| [`packages/ragdoll`](packages/ragdoll)                       | React/Three.js animated character framework                                           |
+| [`packages/ragdoll`](packages/ragdoll)                       | React and Canvas 2D character framework                                              |
 | [`packages/ragdoll-extensions`](packages/ragdoll-extensions) | Extension contracts, registry, host adapters, serializable slot state, and React UI   |
 | `packages/ragdoll-extension-*`                               | First-party extensions, including the [canvas](packages/ragdoll-extension-canvas)     |
 | [`examples/extension-weather`](examples/extension-weather)   | Canonical extension package example                                                   |

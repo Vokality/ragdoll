@@ -9,7 +9,7 @@ const ready = (controller) => controllers.push(controller);
 const reportError = (error) => {
   throw error;
 };
-const render = (variant, theme) =>
+const render = (variant, theme, still = false) =>
   flushSync(() =>
     root.render(
       React.createElement(
@@ -17,6 +17,7 @@ const render = (variant, theme) =>
         null,
         React.createElement(RagdollCharacter, {
           variant,
+          still,
           theme: getTheme(theme),
           onControllerReady: ready,
           onEventSubscriberError: reportError,
@@ -42,7 +43,21 @@ try {
     "Theme replacement recreated the controller",
   );
   check(human.getThemeId() === "robot", "Theme did not synchronize");
+  const originalCanvas = document.querySelector("canvas");
+  const firstFrame = originalCanvas.toDataURL();
   render("einstein", "default");
+  check(
+    document.querySelector("canvas") === originalCanvas,
+    "Switching variants replaced the drawing surface",
+  );
+  check(
+    originalCanvas.toDataURL() !== firstFrame &&
+      originalCanvas
+        .getContext("2d")
+        .getImageData(0, 0, originalCanvas.width, originalCanvas.height)
+        .data.some((value) => value !== 0),
+    "New portrait was not painted before the next frame",
+  );
   check(
     controllers.at(-1) !== human,
     "Variant replacement reused the old controller",
@@ -72,13 +87,47 @@ try {
     canvas.width >= canvas.clientWidth * ratio,
     "Returning from miniature left a blurry portrait",
   );
+  render("robot", "default", true);
+  const thumbnail = host.querySelector("canvas");
+  const before = thumbnail.toDataURL();
+  const robot = controllers.at(-1);
+  robot.triggerAction("talk", 1);
+  const stillStart = performance.now();
+  while (performance.now() - stillStart < 100) {
+    await new Promise(requestAnimationFrame);
+  }
+  check(
+    robot.getState().animation.actionProgress === 0 &&
+      thumbnail.toDataURL() === before,
+    "Still portrait advanced its controller",
+  );
+  render("robot", "alien", true);
+  check(
+    thumbnail.toDataURL() !== before,
+    "Still portrait did not repaint after theme change",
+  );
+  const recolored = thumbnail.toDataURL();
+  render("robot", "alien");
+  // A fixed number of display frames may be shorter than one simulation step.
+  const deadline = performance.now() + 3000;
+  while (
+    performance.now() < deadline &&
+    robot.getState().animation.actionProgress < 0.2
+  ) {
+    await new Promise(requestAnimationFrame);
+  }
+  check(
+    robot.getState().animation.actionProgress >= 0.2 &&
+      thumbnail.toDataURL() !== recolored,
+    "Animation did not resume",
+  );
   root.unmount();
   check(
     document.querySelectorAll("canvas").length === 0,
     "Unmount leaked a canvas",
   );
   document.getElementById("result").textContent =
-    "PASS: StrictMode, theme update, variant replacement, transformed resizing, and unmount";
+    "PASS: StrictMode, theme update, variant replacement, transformed resizing, still preview, animation resume and unmount";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

@@ -1,7 +1,9 @@
 import { $ } from "bun";
 
 const rootDirectory = `${import.meta.dir}/..`;
-const rootPackage = (await Bun.file(`${rootDirectory}/package.json`).json()) as {
+const rootPackage = (await Bun.file(
+  `${rootDirectory}/package.json`,
+).json()) as {
   workspaces: { catalog: { react: string } };
 };
 const reactVersion = rootPackage.workspaces.catalog.react.replace(/^\^/, "");
@@ -81,6 +83,7 @@ try {
     `${temporaryDirectory}/verify.ts`,
     `
 import { RagdollCharacter } from "@vokality/ragdoll";
+import { builtInVariants } from "@vokality/ragdoll/variants";
 import { SpyEventBus } from "@vokality/ragdoll/testing";
 import { createRegistry } from "@vokality/ragdoll-extensions";
 import {
@@ -89,18 +92,24 @@ import {
   parseExtensionPackageJson,
   wrapExtensionWithPackageManifest,
 } from "@vokality/ragdoll-extensions/loader";
-import { createSlotState } from "@vokality/ragdoll-extensions/slots";
+import { createSlotState, hydrateSlotState, serializeSlotState, slotActionRequestSchema, dispatchSlotAction } from "@vokality/ragdoll-extensions/slots";
 import { SlotBar } from "@vokality/ragdoll-extensions/ui";
 import { createExtension as createCharacter } from "@vokality/ragdoll-extension-character";
 import characterManifest from "@vokality/ragdoll-extension-character/manifest" with { type: "json" };
+import {createExtension as createWeatherCompanion} from "@vokality/ragdoll-extension-weather-companion";
+import manifestWeatherCompanion from "@vokality/ragdoll-extension-weather-companion/manifest" with {type:"json"};
+import {createExtension as createHabits} from "@vokality/ragdoll-extension-habits";
+import manifestHabits from "@vokality/ragdoll-extension-habits/manifest" with {type:"json"};
+import {createExtension as createGarden} from "@vokality/ragdoll-extension-garden";
+import manifestGarden from "@vokality/ragdoll-extension-garden/manifest" with {type:"json"};
+import {createExtension as createDailyBriefing} from "@vokality/ragdoll-extension-daily-briefing";
+import manifestDailyBriefing from "@vokality/ragdoll-extension-daily-briefing/manifest" with {type:"json"};
 import { createExtension as createCanvas } from "@vokality/ragdoll-extension-canvas";
 import canvasManifest from "@vokality/ragdoll-extension-canvas/manifest" with { type: "json" };
 import { createExtension as createTasks } from "@vokality/ragdoll-extension-tasks";
 import tasksManifest from "@vokality/ragdoll-extension-tasks/manifest" with { type: "json" };
 import { createExtension as createPomodoro } from "@vokality/ragdoll-extension-pomodoro";
 import pomodoroManifest from "@vokality/ragdoll-extension-pomodoro/manifest" with { type: "json" };
-import { createExtension as createSpotify } from "@vokality/ragdoll-extension-spotify";
-import spotifyManifest from "@vokality/ragdoll-extension-spotify/manifest" with { type: "json" };
 import { createExtension as createTicTacToe } from "@vokality/ragdoll-extension-tic-tac-toe";
 import ticTacToeManifest from "@vokality/ragdoll-extension-tic-tac-toe/manifest" with { type: "json" };
 import { createExtension as createFlashCards } from "@vokality/ragdoll-extension-flash-cards";
@@ -114,6 +123,7 @@ import weatherManifest from "@example/ragdoll-extension-weather/manifest" with {
 
 const exportsToCheck = [
   RagdollCharacter,
+  builtInVariants,
   SpyEventBus,
   createRegistry,
   createLoader,
@@ -127,9 +137,12 @@ if (exportsToCheck.some((value) => value === undefined)) {
 const factories = [
   [createCharacter, characterManifest],
   [createTasks, tasksManifest],
+  [createWeatherCompanion,manifestWeatherCompanion],
+  [createHabits,manifestHabits],
+  [createGarden,manifestGarden],
+  [createDailyBriefing,manifestDailyBriefing],
   [createCanvas, canvasManifest],
   [createPomodoro, pomodoroManifest],
-  [createSpotify, spotifyManifest],
   [createTicTacToe, ticTacToeManifest],
   [createFlashCards, flashCardsManifest],
   [createNotes, notesManifest],
@@ -207,6 +220,18 @@ await registry.register(weather, { host: { capabilities: new Set() } });
 const result = await registry.executeTool("getWeather", { location: "Paris" });
 if (!result.success) {
   throw new Error(result.error ?? "Packed weather extension execution failed.");
+}
+await registry.executeTool("getWeather", { location: "Tokyo" });
+const store = registry.getSlot("weather.main")?.slot.state;
+if (!store) throw new Error("Missing packed Weather card");
+const remote = hydrateSlotState(structuredClone(serializeSlotState(store.getState())),
+  request => dispatchSlotAction(store.getState(),slotActionRequestSchema.parse(structuredClone(request))));
+if (remote.panel.type !== "list") throw new Error("Expected a list");
+await remote.panel.sections?.[1]?.actions?.[0]?.onClick();
+const {panel} = store.getState();
+if (panel.type !== "list" || !panel.sections?.[0]?.items[0]?.label.includes("°F") ||
+    !panel.sections?.[1]?.items[0]?.label.includes("°C")) {
+  throw new Error("Packed Weather card lost the section target");
 }
 await registry.destroy();
 `,
