@@ -1,10 +1,10 @@
 # Your first extension
 
-Start from [`examples/extension-weather`](https://github.com/Vokality/ragdoll/tree/main/examples/extension-weather). It has a manifest, TypeScript configuration, a factory, and tests. The weather data is a fixed demo dataset, not a live weather feed.
+Build a tool and an interactive card using [`examples/extension-weather`](https://github.com/Vokality/ragdoll/tree/main/examples/extension-weather). The example uses fixed readings so you can test without a network connection. Lumen’s built-in Weather companion uses a live forecast.
 
 ## Build the example
 
-After [setting up the repository](../getting-started.md), run from its root:
+After [setting up the repository](../getting-started.md#relaunching-and-development), run from its root:
 
 ```bash
 bun run build:libraries

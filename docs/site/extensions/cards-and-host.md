@@ -1,15 +1,15 @@
 # Cards and host capabilities
 
+Describe what your card displays and how it responds to user actions. Lumen handles layout, sends actions back to your extension and supplies the device signals you request.
+
 ## Panel regions
 
-An extension describes what its panel contains. Lumen's renderer decides spacing, scrolling, and control sizes so every panel fits the compact card.
-
-| Region   | Contract                                     | Guidance                                                                        |
-| -------- | -------------------------------------------- | ------------------------------------------------------------------------------- |
-| Identity | `PanelFrame.title`                           | Keep the name stable. The host leaves room for the avatar and the close button. |
-| State    | `status`, `progress`                         | Put changing state here, not in placeholder list rows.                          |
-| Content  | List, grid, cards, canvas, scene, or document panel | Pick the shape that fits the data.                                              |
-| Controls | `PanelFrame.actions`, study `answerInput`    | Keep action labels short. The footer stays visible while content scrolls.       |
+| Region | What to include |
+| --- | --- |
+| Identity | Keep `PanelFrame.title` stable. The host leaves room for the avatar and close button. |
+| State | Use `status` and `progress` for changing information. |
+| Content | Choose a list, grid, study card, canvas, scene or document to fit the data. |
+| Controls | Keep labels short in `PanelFrame.actions` and use `answerInput` for study questions. The footer stays visible while content scrolls. |
 
 Lists fit collections that grow. Grids fit fixed-size boards. Study cards have a front and a revealed side, plus answer or rating controls. A canvas panel holds a `CanvasDocument` of typed rectangles, ellipses, paths, and text; it never holds raw SVG. A document panel shows a long plain-text body that scrolls.
 

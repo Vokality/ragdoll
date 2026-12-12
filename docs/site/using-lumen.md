@@ -1,6 +1,12 @@
 # How to use Lumen
 
-Ask for what you want done. Lumen calls the tools it needs and opens the matching card, and the chat stays available the whole time.
+Choose a character, ask for help in chat and open cards to work with the results. You can switch tools without leaving the conversation.
+
+## Choosing a character
+
+Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. Select a color theme below the portraits. Each selection saves automatically. Try **Wink**, **Talk**, **Nod**, or **Shake** in the preview without sending a chat message. Talk animates the mouth without playing audio.
+
+<img class="app-shot" src="./public/screenshots/lumen-appearance.png" width="450" height="720" alt="Appearance previews Dr. Pip with four expression controls, five character portraits and four themes.">
 
 ## Chat and controls
 
@@ -18,6 +24,8 @@ Messages render Markdown: emphasis, lists, quotes, code blocks, tables, and task
 A spinning globe beside your character means Lumen is searching the web. Longer extension actions show their own icons in the same spot. Try “Show me a mountain landscape as you draw it.” With Canvas open, a pencil traces the first outline of each edit. Export SVG saves the complete drawing even during playback. Turn on reduced motion in your system settings for still icons and instant updates.
 
 Short questions get a direct answer. For longer work, the model may send a quick acknowledgment first, do the work, and then post the result. The loading indicator stays on until the turn is over.
+
+If Lumen shows **Offline**, you can still write a draft. Send it when you reconnect. If a reply stops midway, [check what was saved](./troubleshooting.md#a-reply-was-interrupted) before repeating the request.
 
 ## Built-in features
 
@@ -43,10 +51,25 @@ Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash
 
 Open **Cards** to use any companion directly. All four start enabled. Each switch in **Settings → Extensions → Features** stops that companion's tools, card, timers and updates. Saved data and reminder preferences stay on this device for when you turn it back on. Notifications start off and require Lumen to be running with system notifications available.
 
-- **Weather** waits for a city or postal code. Search sends that text to Open-Meteo. Choose a match to save its coordinates and forecast. Use **Places** to switch among five saved cities, remove the current city or enable rain and storm notices. Refresh sends the selected coordinates. Open the temperature range for seven days or **Hourly** for the next 24 hours. The card shows times in the city's time zone. Saved readings remain available offline. Notices cover precipitation in the next four hours and do not replace official warnings. Weather data comes from [Open-Meteo](https://open-meteo.com/) and place names from [GeoNames](https://www.geonames.org/).
-- **Habits** adds daily routines. Choose a habit to set a weekday or weekend schedule or remove it. Check the box to record today and select it again to undo. Rest days preserve the streak. The optional 9 am reminder only fires when something is due.
-- **Virtual garden** lets you select a planting spot and choose **Plant here** or **Grow next**. The highlighted plant shows how many steps it needs. The question mark opens the care guide. The garden grows with one watering per local day and with completed tasks, focus sessions, reviews and habit check-ins while it is enabled. Three steps bloom a flower. Five flowers fill a meadow. New meadows keep the flower count. There is no penalty for time away.
-- **Daily briefing** gathers available summaries from Tasks, Weather, Habits and Garden. Choosing **Plan my day** prepares a message you can edit before sending it to your model. The optional 8 am reminder opens no model session. Both scheduled reminders use device time and can catch up within the same hour after wake.
+### Weather
+
+Search for a city or postal code and select a match. Use **Places** to switch among five saved cities, remove a city or enable rain and storm notices. Open **7 days** or **Hourly** for the next week or 24 hours in the city’s time zone. Notices cover precipitation in the next four hours. Check official warnings for hazardous conditions.
+
+Search sends the text you enter to [Open-Meteo](https://open-meteo.com/). Forecast requests send the selected coordinates. The default service is for [non-commercial use](https://open-meteo.com/en/terms). Place names come from [GeoNames](https://www.geonames.org/). [Saved forecasts remain available offline](./troubleshooting.md#the-weather-looks-out-of-date).
+
+### Habits
+
+Add a daily routine, then select it to choose weekdays or weekends. Tick the box to record today and select it again to undo. Rest days preserve your streak. The optional 9 am reminder only fires when something is due.
+
+### Virtual garden
+
+Choose a planting spot and select **Plant here** or **Grow next**. Select a plant to see how many steps it needs, or open the question mark for the care guide.
+
+Water once per local day. Completing tasks, focus sessions, flash card reviews or habit check-ins while the garden is enabled also adds growth. Three steps bloom a flower and five flowers fill a meadow. New meadows keep your flower count. There’s no penalty for time away.
+
+### Daily briefing
+
+See summaries from Tasks, Weather, Habits and Garden in one card. **Plan my day** prepares a message you can edit before sending it to your model. The optional 8 am reminder runs locally. Both scheduled reminders use device time and can catch up within the same hour after wake.
 
 ## Notes and the working list
 
@@ -100,10 +123,6 @@ Working memory holds up to 50 facts that are useful across your current conversa
 Settings → About you lists both kinds of memory and the long-term summary. You can edit a fact, move it between working and long-term memory, or delete it. The summary is regenerated during the next agent turn after a long-term change; if that fails, the facts are still saved and the summary is retried later.
 
 To remove something, ask Lumen to forget it or open Settings → About you → Edit memory. Clearing chat doesn't touch this profile. Saved memory is sent with future requests to your model provider, but it's stored separately from the conversation. Lumen is instructed not to save secrets or sensitive details. Skipping the name question during onboarding doesn't lock you out of anything.
-
-## Choosing a character
-
-Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. Select a color theme below the portraits. Each selection saves automatically. Try **Wink**, **Talk**, **Nod**, or **Shake** in the preview without sending a chat message. Talk animates the mouth without playing audio.
 
 ## Check-ins and character reactions
 

@@ -35,7 +35,7 @@ describe("documentation routes", () => {
   test("renders code, tables, headings, and local asset links", async () => {
     const page = await renderMarkdown(
       "guide.md",
-      "# Guide\n\nHello **world**.\n\n## Set up\n\n[Start](./index.md)\n\n![App](/screenshots/lumen-chat.png)\n\n| Name | Value |\n| --- | --- |\n| Tool | Yes |\n\n```ts\nconst value = '<unsafe>';\n```",
+      "# Guide\n\nHello **world**.\n\n## Set up\n\n[Start](./index.md)\n\n![App](./public/screenshots/lumen-chat.png)\n\n| Name | Value |\n| --- | --- |\n| Tool | Yes |\n\n```ts\nconst value = '<unsafe>';\n```",
     );
     expect(page.title).toBe("Guide");
     expect(page.description).toBe("Hello world.");
@@ -46,6 +46,24 @@ describe("documentation routes", () => {
     expect(page.html).toContain('src="/ragdoll/screenshots/lumen-chat.png"');
     expect(page.html).toContain("<table>");
     expect(page.html).toContain("&lt;unsafe&gt;");
+  });
+  test("checks character previews and shared links before deploying", async () => {
+    const outputs = new Map([
+      [
+        "index.html",
+        '<input name="character" value="/ragdoll/maple.png"><meta property="og:image" content="https://vokality.github.io/ragdoll/social.png">',
+      ],
+      ["social.png", ""],
+    ]);
+    await expect(validateLinks(outputs)).rejects.toThrow(
+      "missing /ragdoll/maple.png",
+    );
+    outputs.set("maple.png", "");
+    await validateLinks(outputs);
+    outputs.delete("social.png");
+    await expect(validateLinks(outputs)).rejects.toThrow(
+      "missing https://vokality.github.io/ragdoll/social.png",
+    );
   });
   test("rejects missing pages, assets, and fragments before publishing", async () => {
     const outputs = new Map<string, string>([

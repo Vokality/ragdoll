@@ -1,6 +1,6 @@
 # Connect an MCP service
 
-MCP (Model Context Protocol) lets Lumen discover and call tools that another service offers. In Lumen, a connection is a named endpoint or account that you add in Settings. Connections are separate from installed extensions and have no cards.
+Use the Model Context Protocol (MCP) to give Lumen access to tools in another service. You choose which accounts to connect and when Lumen can use them.
 
 ## Add a connection
 
@@ -9,13 +9,15 @@ MCP (Model Context Protocol) lets Lumen discover and call tools that another ser
 3. Enter the provider's Streamable HTTP MCP endpoint. Use the MCP URL from the provider's documentation, not its website or its OAuth authorization URL.
 4. Choose OAuth, a bearer token, or no authentication, depending on what the provider supports.
 5. Save, then connect. For OAuth, finish signing in in your system browser.
-6. Turn on "Allow agent to use this connection" so the agent can call its tools.
+6. Review the service’s tools, then turn on **Allow agent to use this connection**.
+
+> Agent access covers every tool on this connection. Lumen can run them without asking again. Turning access off won’t undo completed actions.
 
 Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
 
 ## Use a connected service
 
-Ask for something the service can do:
+For a connected task manager, try asking about your list.
 
 > What is on my personal to-do list?
 
@@ -32,7 +34,5 @@ MCP services only provide tools; they don't get a card in Lumen. If you want an 
 | Remove                  | Deletes the connection and its credentials.                        |
 
 Connections with agent access on reconnect when Lumen starts. If the provider asks you to sign in again, reconnect from Settings. Changing a connection's endpoint or authentication discards its old credentials.
-
-Agent access applies to all of a connection's tools. Lumen doesn't ask for approval before each call, and turning access off can't undo something the provider already did.
 
 [Authentication and access](./authentication.md) covers what providers need to support.

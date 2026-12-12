@@ -1,5 +1,7 @@
 # Testing and distribution
 
+Test the built extension in isolation, publish a release archive on GitHub and install it from Lumen’s extension library.
+
 ## Validate the package
 
 Run the extension's build, tests, and typecheck. Inside the monorepo, also run:
@@ -36,7 +38,7 @@ With the staged `package/` directory complete, create the archive from its paren
 tar -czf ragdoll-extension-word-count.tar.gz package
 ```
 
-Attach the archive to a GitHub release. The package version, runtime version, descriptor ID, and release version should all agree. When GitHub publishes a SHA-256 digest for the asset, Lumen checks it before extracting.
+Attach the archive to a GitHub release. Match the package, runtime and release versions. Keep the descriptor ID stable across versions. When GitHub publishes a SHA-256 digest for the asset, Lumen checks it before extracting.
 
 ## Install in Lumen
 
