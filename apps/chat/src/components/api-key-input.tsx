@@ -40,11 +40,8 @@ export function ApiKeyInput({
     <form onSubmit={handleSubmit} style={styles.form}>
       <Field
         label={`${providerName} API key`}
-        labelStyle={styles.label}
-        style={{ gap: 7 }}
         error={error}
         description="Your key stays encrypted on this device."
-        descriptionStyle={styles.hint}
       >
         {(control) => (
           <>
@@ -104,7 +101,6 @@ function prefixFromPlaceholder(placeholder: string): string {
 }
 
 const styles: Record<string, CSSProperties> = {
-  label: { fontSize: "13px", fontWeight: "750" },
   form: {
     display: "flex",
     flexDirection: "column",
@@ -117,12 +113,9 @@ const styles: Record<string, CSSProperties> = {
     alignItems: "center",
   },
   input: {
-    width: "100%",
-    padding: "10px 44px 10px 12px",
-    fontSize: "14px",
+    paddingRight: "44px",
     fontFamily: "var(--font-mono)",
     letterSpacing: "0.5px",
-    background: "var(--field-bg)",
   },
   toggleButton: {
     position: "absolute",

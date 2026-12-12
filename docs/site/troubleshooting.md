@@ -34,6 +34,10 @@ Weather keeps the last reading when offline. Check the city and local timestamp,
 
 Check that the companion is on in **Settings → Extensions → Features**, enable its reminder in the card and allow system notifications for Lumen. Leave Lumen running. Habits only sends a reminder when a habit is due.
 
+## A service is missing from the marketplace
+
+Press **Search** to check the GitHub MCP Registry. Lumen filters out local packages, SSE-only servers and services requiring unsupported headers. A listed service may still require additional account setup. If the registry is unavailable, try again or use **Custom URL** with the [provider’s Streamable HTTP endpoint](./mcp/index.md#custom-servers).
+
 ## A connection won't connect
 
 Make sure the URL is the service's Streamable HTTP MCP endpoint. A homepage or a legacy SSE URL won't work. Public endpoints must use HTTPS; plain HTTP only works for local servers. Lumen rejects URLs that contain a query string, embedded credentials, or a fragment.
@@ -46,15 +50,15 @@ Open Settings → Connections and check that agent access is on for that connect
 
 ## An extension won't install
 
-The extension library installs from a GitHub release that has a Ragdoll extension archive attached. It can't install from repository source. Check the [distribution requirements](./extensions/distribution.md), the package manifest, and any missing configuration Lumen reports.
+If Discover cannot verify the marketplace, try again when online. Installed packages keep working. If the listing changed during installation, refresh the catalog and review the new release. If verification still fails, contact the publisher. Avoid bypassing a failed review by installing the same archive directly.
 
-## A built-in extension is missing
+**Install from GitHub** needs a public release with a Ragdoll archive attached. Check the [distribution requirements](./extensions/distribution.md), the package manifest and any missing configuration Lumen reports. A direct install is visible on your device. Public discovery requires a merged listing in the [marketplace repository](https://github.com/Vokality/lumen-market-place).
 
-Open **Settings → Extensions → Features** and check that the feature is on. If it says **Unable to start**, Lumen kept your saved data. Select **Retry**. The Extension library only lists packages you installed yourself. Once Lumen has loaded an extension's card, it also appears in the toolbar's Cards folder.
+## An extension is missing
 
-In development, creating or building a new extension package doesn't add it to Lumen. It needs an app dependency and an entry in the built-in catalog, followed by a restart of `bun run dev:chat`, which rebuilds the package and the Electron bundle that contains the catalog. See [testing a first-party package in Lumen](./extensions/first-extension.md#test-a-first-party-package-in-lumen).
+Check **Settings → Extensions → Extension library → Installed**. Turn on the extension or select **Retry** if it failed to start. Check **Integrations** for required settings. If you removed the extension, reinstall it from **Discover**. Removing a package also removes its local storage, so avoid using removal to fix a startup error.
 
-If the extension is in the catalog but fails to activate, read the error in the terminal and check the extension's required host capabilities and configuration. Lumen refuses to activate an extension whose saved data doesn't match its schema. Leave that saved data in place while you look into the error.
+If you submitted an extension, check the [catalog workflow](https://github.com/Vokality/lumen-market-place/actions/workflows/catalog.yml) for your merge commit. Wait for publication and GitHub cache refresh, then choose **Refresh catalog** in Discover. A GitHub release by itself does not publish a listing.
 
 ## A card closed but its activity kept going
 

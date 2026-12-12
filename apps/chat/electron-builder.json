@@ -8,7 +8,7 @@
   "asar": {
     "smartUnpack": true
   },
-  "files": ["dist/**/*", "assets/icons/ragdoll.png", "package.json", "!node_modules/**"],
+  "files": ["dist/**/*", "assets/icons/ragdoll.png", "assets/marketplace/**/*", "package.json", "!node_modules/**"],
   "nodeGypRebuild": false,
   "npmRebuild": false,
   "buildDependenciesFromSource": false,

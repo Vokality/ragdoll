@@ -110,8 +110,11 @@ const panels = [
         i === 0
           ? "Review the architecture notes and prepare the implementation proposal"
           : "Morning task " + i,
+      checkable: true,
+      checked: i === 2,
+      sublabel: i === 1 ? "Waiting for a reply" : undefined,
+      onClick: i === 2 ? undefined : noop,
       onToggle: noop,
-      checked: false,
     })),
     actions: [{ id: "add", label: "Add task", onClick: noop }],
   },
@@ -574,6 +577,20 @@ try {
       await act(async () => selection.set(slot.id));
       await settle();
       inspect();
+      if (slot.id === "tasks.main") {
+        const boxes = document.querySelectorAll(".slot-panel-checkbox");
+        check(boxes.length === 12, "Missing task checkboxes");
+        for (const box of boxes) {
+          const label = box.nextElementSibling.firstElementChild;
+          const line = parseFloat(getComputedStyle(label).lineHeight);
+          const firstLine = label.getBoundingClientRect().top + line / 2;
+          const rect = box.getBoundingClientRect();
+          check(
+            Math.abs(rect.top + rect.height / 2 - firstLine) <= 1,
+            "Checkbox misaligned with the first line of " + label.textContent,
+          );
+        }
+      }
       if (slot.id === "garden.main") {
         const surface = document.querySelector(".scene-surface");
         const resize = document.querySelector(".slot-panel-resize");

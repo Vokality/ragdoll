@@ -10,6 +10,7 @@ export const connectionUrlSchema = z
   .trim()
   .url()
   .refine((value) => {
+    if (!URL.canParse(value)) return false;
     const url = new URL(value);
     return (
       !url.username &&
@@ -31,7 +32,22 @@ export const connectionAuthenticationSchema = z.discriminatedUnion("type", [
     callbackPort: z.number().int().min(1024).max(65535).optional(),
   }),
 ]);
+// Public catalog attribution only. Never persist arbitrary image URLs.
+export const catalogOriginSchema = z.strictObject({
+  registry: z.literal("github"),
+  serverName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .regex(/^[^\p{Cc}\p{Bidi_Control}]+$/u),
+  avatarId: z
+    .string()
+    .regex(/^\d{1,16}$/)
+    .optional(),
+});
 export const connectionConfigSchema = z.strictObject({
+  origin: catalogOriginSchema.optional(),
   name: z.string().trim().min(1).max(80),
   serverUrl: connectionUrlSchema,
   authentication: connectionAuthenticationSchema,

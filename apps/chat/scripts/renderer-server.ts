@@ -1,3 +1,4 @@
+import gallery from "../src/design-system/index.html";
 import renderer from "../index.html";
 
 export function startRendererServer() {
@@ -5,7 +6,11 @@ export function startRendererServer() {
     hostname: "localhost",
     port: 5173,
     development: { hmr: true, console: true },
-    routes: { "/": renderer, "/index.html": renderer },
+    routes: {
+      "/design-system": gallery,
+      "/": renderer,
+      "/index.html": renderer,
+    },
   });
 }
 

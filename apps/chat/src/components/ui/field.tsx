@@ -1,10 +1,4 @@
-import {
-  useId,
-  type ComponentProps,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import "./controls.css";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 export interface FieldControlProps {
   id: string;
@@ -20,8 +14,6 @@ interface FieldProps extends Omit<ComponentProps<"div">, "children"> {
   error?: string | null;
   invalid?: boolean;
   required?: boolean;
-  labelStyle?: CSSProperties;
-  descriptionStyle?: CSSProperties;
   children: (control: FieldControlProps) => ReactNode;
 }
 
@@ -34,8 +26,6 @@ export function Field({
   error,
   invalid = false,
   required = false,
-  labelStyle,
-  descriptionStyle,
   className,
   children,
   ...props
@@ -52,16 +42,12 @@ export function Field({
     "aria-required": required || undefined,
   };
   const hint = description ? (
-    <div
-      id={descriptionId}
-      className="ui-field-description"
-      style={descriptionStyle}
-    >
+    <div id={descriptionId} className="ui-field-description">
       {description}
     </div>
   ) : null;
   const fieldLabel = (
-    <label htmlFor={controlId} style={labelStyle}>
+    <label htmlFor={controlId}>
       {label}
       {required && (
         <span className="ui-field-required" aria-hidden="true">

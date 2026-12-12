@@ -1,0 +1,95 @@
+:root {
+  --bg-primary: #fffbf4;
+  --bg-secondary: #fff;
+  --bg-tertiary: #eee9fc;
+  --bg-glass: #fff;
+  --bg-glass-light: #f4efff;
+  --bg-raised: #eeeaff;
+  --bg-bubble: #fff;
+  --field-bg: #faf9ff;
+  --text-primary: #302846;
+  --text-secondary: #4d4264;
+  --text-muted: #665d79;
+  --text-dim: #716785;
+  --accent: #6846c8;
+  --accent-hover: #5232ae;
+  --accent-strong: #462798;
+  --accent-glow: #704ed634;
+  --accent-dim: #efe9ff;
+  --success: #13715a;
+  --success-dim: #daf7e9;
+  --error: #b4304e;
+  --error-dim: #ffebee;
+  --warning: #884c0a;
+  --warning-dim: #fff0bf;
+  --peach: #ffe1d8;
+  --mint: #d5f5e7;
+  --lemon: #ffefb3;
+  --sky: #ceebff;
+  --on-accent: #fff;
+  --on-error: #fff;
+  --on-mint: #156352;
+  --on-lemon: #845115;
+  --on-peach: #a63455;
+  --on-sky: #215c99;
+  --disabled-bg: #e9e5f5;
+  --disabled-text: #695f80;
+  --error-hover: #982a44;
+
+  --border: #ded8e8;
+  --border-light: #eee9f3;
+  --border-strong: #bbb0d1;
+  --shadow: 0 3px 0 #4734610c, 0 6px 14px #47346108;
+  --shadow-lg: 0 4px 0 #5744750b, 0 14px 42px -16px #44306638;
+  --radius-sm: 9px;
+  --radius-md: 14px;
+  --radius-lg: 21px;
+  --radius-xl: 26px;
+  --radius-full: 999px;
+
+  --focus-ring: 0 0 0 3px var(--accent-dim);
+
+  /* Layout */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 280ms;
+  --duration-slow: 480ms;
+  --transition-fast: var(--duration-fast) var(--ease-out);
+  --transition-normal: var(--duration-normal) var(--ease-out);
+  --transition-slow: var(--duration-slow) var(--ease-spring);
+
+  /* Type */
+  --font-sans: "Nunito Variable", ui-rounded, sans-serif;
+  --font-display: "Fredoka Variable", var(--font-sans);
+
+  --type-caption: 12px;
+  --type-small: 13px;
+  --type-body: 14px;
+  --type-section: 550 17px/1.3 var(--font-display);
+  --type-title: 600 23px/1.2 var(--font-display);
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Control density */
+  --control-height: 42px;
+  --control-padding: var(--space-md);
+  --control-font: var(--type-body);
+  --action-height: 40px;
+  --action-font: var(--type-body);
+}
+
+[data-density="compact"] {
+  --control-height: 38px;
+  --control-padding: var(--space-sm);
+  --control-font: var(--type-small);
+  --action-height: 34px;
+  --action-font: var(--type-caption);
+}

@@ -16,7 +16,7 @@ const waitFor = async (predicate, message) => {
   }
 };
 const content =
-  '# Heading\n\n**Bold** and *italic*, ~~removed~~ and `code`.\n\n- first\n- second\n\n1. ordered\n2. list\n\n> quote\n\n- [x] done\n- [ ] next\n\n| Name | Value |\n| --- | --- |\n| Row | Cell |\n\n```js\nconst veryLongName = "' +
+  '# Heading\n\n**Bold** and *italic*, ~~removed~~ and `code`.\n\n- first\n- second\n\n1. ordered\n2. list\n\n> quote\n\n- [x] done\n- [ ] Review the architecture notes and prepare the implementation proposal\n\n| Name | Value |\n| --- | --- |\n| Row | Cell |\n\n```js\nconst veryLongName = "' +
   "x".repeat(150) +
   '";\n// [literal](https://example.com)\n```';
 const render = (messages, isStreaming = false) =>
@@ -51,6 +51,27 @@ try {
       "pre",
     ])
       check(bubble.querySelector(selector), `${role} missing ${selector}`);
+    for (const checkbox of bubble.querySelectorAll(".task-list-item input")) {
+      const row = checkbox.closest("li");
+      const rect = checkbox.getBoundingClientRect();
+      const firstLine =
+        row.getBoundingClientRect().top +
+        parseFloat(getComputedStyle(row).lineHeight) / 2;
+      check(
+        Math.abs(rect.top + rect.height / 2 - firstLine) <= 1,
+        role + " checklist is misaligned",
+      );
+      const text = document.createRange();
+      text.selectNodeContents(row.lastChild);
+      const lines = [...text.getClientRects()];
+      check(
+        lines.every(
+          (line) =>
+            line.left >= rect.right && Math.abs(line.left - lines[0].left) <= 1,
+        ),
+        role + " checklist wrapped under the checkbox",
+      );
+    }
     check(
       bubble
         .querySelector("pre")
@@ -131,7 +152,9 @@ try {
     ["short reply", "Done."],
     [
       "wrapped prose",
-      "A reply long enough to wrap across several lines in a narrow conversation bubble. ".repeat(3),
+      "A reply long enough to wrap across several lines in a narrow conversation bubble. ".repeat(
+        3,
+      ),
     ],
     ["list", "- first item\n- second item"],
     ["code block", "```js\nconst x = 1;\n```"],
@@ -167,7 +190,8 @@ try {
         "Completion remounted the bubble",
       );
       check(
-        streamingMarkdown === bubble.querySelector(".message-markdown").innerHTML,
+        streamingMarkdown ===
+          bubble.querySelector(".message-markdown").innerHTML,
         "Completion changed the message text",
       );
       check(

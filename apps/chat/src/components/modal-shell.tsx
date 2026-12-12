@@ -110,9 +110,7 @@ const styles: Record<string, CSSProperties> = {
   title: {
     minWidth: 0,
     overflowWrap: "anywhere",
-    fontFamily: "var(--font-display)",
-    fontSize: "23px",
-    fontWeight: "600",
+    font: "var(--type-title)",
     letterSpacing: "-0.01em",
     color: "var(--text-primary)",
     margin: 0,

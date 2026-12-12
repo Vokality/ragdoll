@@ -2,9 +2,17 @@
 
 Connections are host-owned MCP accounts, independent of extensions and cards. Settings → Connections provides add/edit, connect, cancel sign-in, agent access, disconnect, and remove controls. Creating or saving a connection does not claim it is connected and does not grant the agent access.
 
+## Marketplace
+
+The desktop app includes featured services and reads additional listings from the [GitHub MCP Registry](https://github.com/mcp). Opening the marketplace requests one page in the Electron main process. Typing filters loaded results locally. Submitting sends the search term to GitHub. Pagination uses a registry cursor and the same query.
+
+Featured logos are bundled and matched by endpoint. GitHub listings retain the registry name and numeric publisher avatar ID with the saved connection until the endpoint changes. Lumen loads those images from GitHub’s avatar host with no referrer and ignores third-party icon URLs.
+
+The main process validates the request and response, skips unsupported transports, URL templates and required custom headers, and returns plain text and a suggested connection configuration over IPC. Listing a server does not verify its identity or contact the endpoint. The registry can omit sign-in requirements. Confirm the method with the provider before sending a token. Choosing a listing opens a draft. Saving, connecting and granting tool access still use the existing connection service.
+
 ## User flow
 
-1. Save a name, Streamable HTTP MCP endpoint, and authentication method.
+1. Choose a marketplace listing or **Custom URL**. Review the name, Streamable HTTP MCP endpoint and authentication method, then save.
 2. Connect. OAuth opens the system browser; bearer authentication uses the supplied provider access token; public servers need no authentication.
 3. Enable the connection's switch to let the agent discover and execute its tools for the user's requests. Connecting and enabling are separate decisions. Enabling an existing saved connection also attempts a noninteractive connection.
 

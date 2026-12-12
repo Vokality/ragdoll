@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-helpers.js";
 import React, { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SettingsModal } from "../src/components/settings-modal.tsx";
@@ -11,8 +12,64 @@ let failOverview = false;
 let saveChoice = async () => true;
 let overviewGate = null;
 let attempts = 0;
+let marketplaceFails = true;
+let installed = [];
+let disabled = [];
+const listing = {
+  id: "focus",
+  name: "Focus",
+  description: "Plan a session",
+  repository: "example/focus",
+  category: "Productivity",
+  version: "1.0.0",
+  minLumenVersion: "0.1.0",
+  sha256: "a".repeat(64),
+  compatible: true,
+  requiredCapabilities: ["storage"],
+  optionalCapabilities: [],
+  capabilities: ["tools"],
+  releaseNotes: "First release",
+};
 const service = {
-  retryBuiltIn: async () =>
+  marketplace: async () => {
+    if (marketplaceFails) throw new Error("offline");
+    return [listing];
+  },
+  installMarketplace: async (selection) => {
+    check(
+      Object.keys(selection).length === 2 &&
+        selection.id === listing.id &&
+        selection.sha256 === listing.sha256,
+      "Review did not pin release",
+    );
+    installed = [
+      {
+        ...listing,
+        repoUrl: "https://github.com/example/focus",
+        marketplaceDigest: listing.sha256,
+      },
+    ];
+    return {
+      success: true,
+      extensionId: listing.id,
+      name: listing.name,
+      version: listing.version,
+    };
+  },
+  toggle: async (id) => {
+    disabled = disabled.includes(id) ? [] : [id];
+    return disabled;
+  },
+  checkUpdates: async () => [
+    {
+      extensionId: "focus",
+      currentVersion: "1.0.0",
+      latestVersion: "1.0.0",
+      hasUpdate: false,
+    },
+  ],
+
+  retryExtension: async () =>
     ++attempts === 1
       ? { success: false, error: "Still unavailable" }
       : { success: true },
@@ -20,7 +77,16 @@ const service = {
     if (failOverview) throw new Error("Extensions could not be loaded");
     if (overviewGate) await overviewGate.promise;
     return {
-      available: [],
+      available: [
+        {
+          id: "notes",
+          name: "Notes",
+          description: "Saved notes",
+          canDisable: false,
+          activationFailed: attempts < 2,
+        },
+        ...installed.map((item) => ({ ...item, canDisable: true })),
+      ],
       builtIn: [
         {
           id: "notes",
@@ -31,8 +97,8 @@ const service = {
         },
       ],
       configurable: [],
-      disabled: [],
-      installed: [],
+      disabled,
+      installed,
     };
   },
 };
@@ -184,7 +250,61 @@ try {
   );
   await click('[aria-label="Back"]');
   await click('[data-settings-page="library"]');
-  const input = visible("input")[0];
+  check(
+    visible('[role="alert"]')[0]?.textContent.includes("verified catalog"),
+    "Offline catalog has no recovery",
+  );
+  marketplaceFails = false;
+  await click('[role="alert"] button');
+  const category = visible('[aria-label="Category"]')[0];
+  await chooseOption(category, "Games");
+  check(!visible(".library-row").length, "Category did not filter extensions");
+  await chooseOption(category, "Productivity");
+  check(category.textContent === "Productivity", "Category did not update");
+  await chooseOption(category, "All categories");
+  check(category.textContent === "All categories", "Could not clear category");
+  const tile = visible(".library-row")[0];
+  check(tile.textContent.includes("Focus"), "Marketplace retry failed");
+  const search = visible('input[type="search"]')[0];
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(search, "absent");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  check(!visible(".library-row").length, "Search did not filter extensions");
+  await click(".extension-library [role=status] button");
+  await click(".library-row");
+  check(
+    visible(".library-access")[0].textContent.includes("Local storage") &&
+      !installed.length,
+    "Review skipped",
+  );
+  await click(".library-detail .btn-primary");
+  check(
+    installed.length === 1 && visible(".library-detail .switch").length,
+    "Install did not refresh controls",
+  );
+  await click('[aria-label="Back"]');
+  check(
+    document.activeElement === visible(".library-row")[0],
+    "Detail did not return focus",
+  );
+  await click('[aria-label="Library view"] button:nth-child(2)');
+  await click(".library-card .switch");
+  check(
+    disabled.includes("focus"),
+    "Installed extension could not be disabled",
+  );
+  await click('[aria-label="Library view"] button:nth-child(3)');
+  check(
+    visible('[role="status"]')[0]?.textContent.includes("up to date"),
+    "Missing update result",
+  );
+  await click('[aria-label="Library view"] button:first-child');
+  await click(".library-developer summary");
+  const input = visible('input[type="url"]')[0];
   await act(async () => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -200,7 +320,8 @@ try {
   );
   await click('[data-settings-page="library"]');
   check(
-    visible("input")[0].value === "https://github.com/example/draft",
+    visible('input[type="url"]')[0].value ===
+      "https://github.com/example/draft",
     "Navigation discarded draft",
   );
   const cancel = new Event("cancel", { cancelable: true });
@@ -218,8 +339,9 @@ try {
   check(title() === "Settings", "Reopen retained old route");
   await click('[data-settings-page="extensions"]');
   await click('[data-settings-page="library"]');
+  await click(".library-developer summary");
   check(
-    visible("input")[0].value === "",
+    visible('input[type="url"]')[0].value === "",
     "Closed settings retained discarded draft",
   );
   await click('[aria-label="Close Settings"]');
@@ -270,7 +392,7 @@ try {
   );
   await act(async () => root.unmount());
   document.getElementById("result").textContent =
-    "PASS: character previews, save failure and retry, themes, settings hierarchy, focus, Escape and drafts";
+    "PASS: previews, retry, catalog search, review, install, disable, updates, focus, Escape and drafts";
 } catch (error) {
   document.getElementById("result").textContent =
     `FAIL: ${error.stack ?? error}`;

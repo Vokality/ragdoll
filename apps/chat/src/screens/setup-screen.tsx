@@ -3,7 +3,7 @@ import { Sky } from "../components/sky";
 import { Icon } from "../components/ui/icons";
 import { Field } from "../components/ui/field";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/input";
+import { Select } from "../components/ui/select";
 import {
   useState,
   useCallback,
@@ -186,23 +186,19 @@ export function SetupScreen({
               aria-label="Provider"
               value={provider?.id ?? ""}
               disabled={isLoading || !provider}
-              onChange={(event) => {
-                const selected = providers.find(
-                  (item) => item.id === event.target.value,
-                );
+              onValueChange={(id) => {
+                const selected = providers.find((item) => item.id === id);
                 if (selected) {
                   setProvider(selected);
                   setError(null);
                   removeConfirm.disarm();
                 }
               }}
-            >
-              {providers.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.model}
-                </option>
-              ))}
-            </Select>
+              options={providers.map((item) => ({
+                value: item.id,
+                label: `${item.name} · ${item.model}`,
+              }))}
+            />
           )}
         </Field>
         {provider?.configured && (

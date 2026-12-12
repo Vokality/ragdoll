@@ -48,25 +48,25 @@
 :is([data-settings-page="profile"], [data-settings-page="features"])
   .settings-symbol {
   background: var(--lemon);
-  color: #845115;
+  color: var(--on-lemon);
 }
 :is([data-settings-page="appearance"], [data-settings-page="integrations"])
   .settings-symbol {
   background: var(--peach);
-  color: #a63455;
+  color: var(--on-peach);
 }
 :is([data-settings-page="connections"], [data-settings-page="library"])
   .settings-symbol {
   background: var(--mint);
-  color: #156352;
+  color: var(--on-mint);
 }
 [data-settings-page="provider"] .settings-symbol {
   background: var(--sky);
-  color: #215c99;
+  color: var(--on-sky);
 }
 [data-settings-page="data"] .settings-symbol {
-  background: #ffe6ed;
-  color: #9d3153;
+  background: var(--error-dim);
+  color: var(--error);
 }
 .settings-label {
   flex: 1;

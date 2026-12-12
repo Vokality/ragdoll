@@ -12,7 +12,9 @@ An extension adds tools, state, and optionally an interactive card to Lumen. Lum
 
 Extensions can have tools and no card. A card doesn't need a tool for every button. When the agent should be able to do something the card does, give it a tool that calls the same function the card's button calls.
 
-## How the built-in companions work
+To test a release, use **Install from GitHub** in the extension library. To publish it, [submit a listing](https://github.com/Vokality/lumen-market-place#submit-an-extension) for review. The [distribution guide](./distribution.md) covers packaging, testing, submission and updates.
+
+## How the preinstalled companions work
 
 Weather uses [device and window events](./cards-and-host.md#device-and-window-events) to defer background requests when offline or on a metered network. Garden draws a scene with selectable planting spots. Daily briefing reads summaries through the host’s `dailyActivity` capability, so it can still work when other companions are switched off. See [cards and host capabilities](./cards-and-host.md) for the panel types and lifecycle rules.
 

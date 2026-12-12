@@ -43,6 +43,14 @@ it("connection IPC rejects unknown payloads and unauthorized renderer requests",
     if (!handler) throw new Error("Missing handler");
     return Reflect.apply(handler, undefined, [undefined, ...args]);
   };
+  await expect(
+    Promise.resolve(
+      invoke(IPC_CHANNELS.searchConnectionCatalog, {
+        query: "docs",
+        url: "https://example.com",
+      }),
+    ),
+  ).rejects.toThrow();
   const input = {
     name: "Public",
     serverUrl: "https://example.com/mcp",
@@ -60,6 +68,9 @@ it("connection IPC rejects unknown payloads and unauthorized renderer requests",
   ).rejects.toThrow();
   expect(service.list()[0]?.enabled).toBe(false);
   authorized = false;
+  expect(() =>
+    invoke(IPC_CHANNELS.searchConnectionCatalog, { query: "" }),
+  ).toThrow("Unauthorized");
   expect(() => invoke(IPC_CHANNELS.removeConnection, id)).toThrow(
     "Unauthorized",
   );

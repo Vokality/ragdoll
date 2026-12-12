@@ -1,8 +1,10 @@
+import { Notice } from "./ui/notice";
 import { Icon } from "./ui/icons";
 import { Field, type FieldControlProps } from "./ui/field";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
-import { TextInput, Select } from "./ui/input";
+import { TextInput } from "./ui/input";
+import { Select } from "./ui/select";
 import type { CSSProperties } from "react";
 import type { ConfigField, OAuthState } from "@vokality/ragdoll-extensions";
 import type { ExtensionManagementService } from "../application/extension-management-service";
@@ -57,10 +59,7 @@ export function ExtensionConfigModal({
       onBack={onBack}
     >
       {configuration.error && (
-        <div role="alert" style={styles.errorBanner}>
-          <Icon name="error" size={16} />
-          <span>{configuration.error}</span>
-        </div>
+        <Notice tone="error" message={configuration.error} />
       )}
 
       {isLoading && (
@@ -188,7 +187,6 @@ function ConfigFieldInput({
             placeholder={
               field.placeholder ?? `Enter ${field.label.toLowerCase()}`
             }
-            style={styles.input}
             minLength={field.minLength}
             maxLength={field.maxLength}
           />
@@ -210,7 +208,6 @@ function ConfigFieldInput({
             placeholder={
               field.placeholder ?? `Enter ${field.label.toLowerCase()}`
             }
-            style={styles.input}
             min={field.min}
             max={field.max}
             step={field.step}
@@ -232,16 +229,12 @@ function ConfigFieldInput({
           <Select
             {...control}
             value={typeof value === "string" ? value : ""}
-            onChange={(e) => onChange(e.target.value)}
-            style={styles.select}
-          >
-            <option value="">Select {field.label.toLowerCase()}</option>
-            {field.options?.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
+            onValueChange={onChange}
+            options={[
+              { value: "", label: "Select " + field.label.toLowerCase() },
+              ...(field.options ?? []),
+            ]}
+          />
         );
 
       default:
@@ -256,9 +249,6 @@ function ConfigFieldInput({
       invalid={isMissing}
       description={field.description}
       descriptionPosition="before"
-      labelStyle={styles.fieldLabel}
-      descriptionStyle={styles.fieldDescription}
-      style={styles.fieldRow}
     >
       {renderInput}
     </Field>
@@ -338,68 +328,14 @@ const styles: Record<string, CSSProperties> = {
     marginBottom: "24px",
   },
   sectionTitle: {
-    fontSize: "17px",
-    fontWeight: "600",
-    color: "var(--text-dim)",
-    fontFamily: "var(--font-display)",
+    font: "var(--type-section)",
+    color: "var(--text-primary)",
     margin: "0 0 12px 0",
-  },
-  errorBanner: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "12px 14px",
-    marginBottom: "16px",
-    background: "var(--error-dim)",
-    border: "1px solid var(--error)",
-    borderRadius: "var(--radius-md)",
-    fontSize: "13px",
-    color: "var(--error)",
   },
   fieldList: {
     display: "flex",
     flexDirection: "column",
     gap: "16px",
-  },
-  fieldRow: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "6px",
-  },
-  fieldLabel: {
-    fontSize: "14px",
-    fontWeight: "750",
-    color: "var(--text-primary)",
-  },
-  fieldDescription: {
-    fontSize: "12px",
-    color: "var(--text-dim)",
-  },
-  input: {
-    width: "100%",
-    padding: "10px 14px",
-    fontSize: "14px",
-    color: "var(--text-primary)",
-    background: "var(--field-bg)",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderRadius: "var(--radius-md)",
-    outline: "none",
-    transition: "border-color var(--transition-fast)",
-    boxSizing: "border-box",
-  },
-  select: {
-    width: "100%",
-    padding: "10px 14px",
-    fontSize: "14px",
-    color: "var(--text-primary)",
-    background: "var(--field-bg)",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderRadius: "var(--radius-md)",
-    outline: "none",
-    cursor: "pointer",
-    boxSizing: "border-box",
   },
   saveButton: {
     width: "100%",

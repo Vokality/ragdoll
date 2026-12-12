@@ -1,3 +1,4 @@
+import { chooseOption } from "./select-helpers.js";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { SetupScreen } from "../src/screens/setup-screen.tsx";
@@ -80,7 +81,7 @@ try {
   );
   available = true;
   await click("Try again");
-  const input = document.querySelector("input");
+  const input = document.querySelector("input:not([aria-hidden])");
   await act(async () => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -88,12 +89,11 @@ try {
     ).set.call(input, "sk-old-draft-123456789012345");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => {
-    const select = document.querySelector("select");
-    select.value = "grok";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const grokInput = document.querySelector("input");
+  await chooseOption(
+    document.querySelector("[role=combobox]"),
+    "Grok · grok-4.6",
+  );
+  const grokInput = document.querySelector("input:not([aria-hidden])");
   check(
     grokInput.value === "",
     "Changing provider retained another provider's key draft",
@@ -171,7 +171,7 @@ try {
   );
   const container = document.getElementById("root").firstElementChild;
   check(
-    [...container.querySelectorAll("input,select,button")].every(
+    [...container.querySelectorAll("input:not([aria-hidden]),button")].every(
       (element) =>
         element.getBoundingClientRect().right <=
         container.getBoundingClientRect().right,

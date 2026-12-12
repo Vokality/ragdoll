@@ -1,3 +1,4 @@
+import { Notice } from "../components/ui/notice";
 import type { HostPresentation } from "../../shared/host-presentation";
 import { Wordmark } from "../components/sky";
 import { Icon } from "../components/ui/icons";
@@ -221,19 +222,22 @@ export function ChatScreen({
       </header>
 
       {visibleError && (
-        <div className="banner-error" role="alert">
-          <Icon name="error" size={16} />
-          <span style={styles.errorText}>{visibleError}</span>
-          <IconButton
-            variant="plain"
-            type="button"
-            className="dismiss"
-            onClick={() => setDismissedError(visibleError)}
-            aria-label="Dismiss error"
-          >
-            <Icon name="close" size={14} />
-          </IconButton>
-        </div>
+        <Notice
+          className="banner-error"
+          tone="error"
+          message={visibleError}
+          action={
+            <IconButton
+              variant="plain"
+              type="button"
+              className="dismiss"
+              onClick={() => setDismissedError(visibleError)}
+              aria-label="Dismiss error"
+            >
+              <Icon name="close" size={14} />
+            </IconButton>
+          }
+        />
       )}
 
       <CharacterView
@@ -257,16 +261,20 @@ export function ChatScreen({
       />
 
       {personal?.error && !isLoading && (
-        <div className="banner-error" role="alert">
-          <span>{personal.error}</span>
-          <Button
-            variant="plain"
-            className="chip"
-            onClick={() => void experience.retry().catch(reportError)}
-          >
-            Try again
-          </Button>
-        </div>
+        <Notice
+          className="banner-error"
+          tone="error"
+          message={personal.error}
+          action={
+            <Button
+              variant="plain"
+              className="chip"
+              onClick={() => void experience.retry().catch(reportError)}
+            >
+              Try again
+            </Button>
+          }
+        />
       )}
       {(visibleMessages.length === 0 || personal?.needsFirstAction) &&
         !activeSlot &&
@@ -343,10 +351,6 @@ const styles: Record<string, CSSProperties> = {
     padding: isApplePlatform() ? "34px 20px 8px" : "20px 20px 8px",
     position: "relative",
     zIndex: 1,
-  },
-  errorText: {
-    flex: 1,
-    minWidth: 0,
   },
   extensionDock: {
     marginLeft: "auto",

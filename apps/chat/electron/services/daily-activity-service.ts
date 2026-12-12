@@ -35,7 +35,7 @@ function channel<T>(initial: T) {
   return { signal, publish };
 }
 
-/** Only trusted built-ins get a role. Never expose the producer's private storage. */
+/** Only trusted Vokality extensions get a role. Never expose the producer's private storage. */
 export class DailyActivityService {
   private readonly summaries = channel<readonly DailySummary[]>(
     Object.freeze([]),

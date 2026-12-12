@@ -1,4 +1,5 @@
-import { browserPages } from "./browser-pages.js";
+import { verifyDesignSystem } from "./design-system.js";
+import { browserPages, designSystemPage } from "./browser-pages.js";
 import { verifyProductionRenderer } from "./production-renderer.js";
 import { app, BrowserWindow } from "electron";
 import { verifyProviderIpc } from "./provider-ipc.js";
@@ -55,6 +56,13 @@ async function run(): Promise<void> {
     }, 30_000);
     try {
       await window.loadURL(new URL(page, `${origin}/`).href);
+      if (page === designSystemPage) {
+        await verifyDesignSystem(window);
+        console.log(
+          "PASS: design system layout, nested menu keyboard navigation and focus restoration",
+        );
+        continue;
+      }
       const result: unknown = await window.webContents.executeJavaScript(`
         new Promise((resolve, reject) => {
           const read = () => {

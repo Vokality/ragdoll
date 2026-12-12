@@ -1,4 +1,6 @@
+export const designSystemPage = "apps/chat/src/design-system/index.html";
 export const browserPages = [
+  designSystemPage,
   "apps/chat/tests/ui-controls.html",
   "apps/chat/tests/smooth-text.html",
   "apps/chat/tests/web-citations.html",

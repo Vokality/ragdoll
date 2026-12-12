@@ -1,3 +1,4 @@
+import { Button } from "./ui/button";
 import type { HostPresentation } from "../../shared/host-presentation";
 import type {
   CharacterThemeId,
@@ -141,9 +142,9 @@ const CharacterStage = memo(function CharacterStage({
           variant={variantId}
         />
         {!activeSlot && (
-          <button
+          <Button
             className="character-greeting"
-            type="button"
+            variant="plain"
             aria-label="Say hi to Lumen"
             title="Say hi to Lumen"
             onClick={() => {

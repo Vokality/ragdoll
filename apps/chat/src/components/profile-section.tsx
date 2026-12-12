@@ -1,11 +1,8 @@
-import {
-  memoryTierSchema,
-  type ProfileEdit,
-  type UserProfile,
-} from "../../shared/profile";
+import type { ProfileEdit, UserProfile } from "../../shared/profile";
 import { Field } from "./ui/field";
 import { Button } from "./ui/button";
-import { TextInput, Textarea, Select, Checkbox } from "./ui/input";
+import { TextInput, Textarea, Checkbox } from "./ui/input";
+import { Select } from "./ui/select";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import type { ExperienceService } from "../application/experience-service";
 import "./profile-section.css";
@@ -19,7 +16,7 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
   const profile = snapshot?.profile;
   if (!profile)
     return (
-      <section className="profile-section">
+      <section className="profile-section" data-density="compact">
         <h3>Personal memory</h3>
         <p>Loading your local profile…</p>
       </section>
@@ -50,7 +47,11 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
     }
   };
   return (
-    <section className="profile-section" aria-labelledby="profile-title">
+    <section
+      className="profile-section"
+      data-density="compact"
+      aria-labelledby="profile-title"
+    >
       <h3 id="profile-title">Personal memory</h3>
       <p>
         Remembered locally, separate from chat. Lumen uses these details in
@@ -95,20 +96,16 @@ function MemoryNoteEditor({
       <div className="profile-note-fields">
         <Field label="Memory type">
           {(control) => (
-            <Select
+            <Select<typeof note.tier>
               {...control}
               aria-label={`Memory type for ${note.text}`}
               value={note.tier}
-              onChange={(event) =>
-                onChange({
-                  ...note,
-                  tier: memoryTierSchema.parse(event.target.value),
-                })
-              }
-            >
-              <option value="working">Working memory</option>
-              <option value="long_term">Long-term memory</option>
-            </Select>
+              onValueChange={(tier) => onChange({ ...note, tier })}
+              options={[
+                { value: "working", label: "Working memory" },
+                { value: "long_term", label: "Long-term memory" },
+              ]}
+            />
           )}
         </Field>
         <Field label="Remembered detail">

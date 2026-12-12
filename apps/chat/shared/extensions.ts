@@ -1,3 +1,4 @@
+import { listingSchema, type CatalogEntry } from "./marketplace.js";
 import { z } from "zod";
 import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
 import type {
@@ -18,6 +19,10 @@ export interface ExtensionInfo {
   description: string;
   canDisable: boolean;
   activationFailed?: boolean;
+  manifest?: Pick<
+    CatalogEntry,
+    "version" | "capabilities" | "requiredCapabilities" | "optionalCapabilities"
+  >;
   hasConfigSchema: boolean;
   hasOAuth: boolean;
 }
@@ -52,7 +57,20 @@ export interface OAuthFailedEvent {
   error: string;
 }
 
+export const marketplaceSelection = listingSchema.pick({
+  id: true,
+  sha256: true,
+});
+export type MarketplaceSelection = z.infer<typeof marketplaceSelection>;
+export interface MarketplaceExtension extends CatalogEntry {
+  compatible: boolean;
+  iconUrl?: string;
+  previewUrl?: string;
+}
+
 export interface InstalledExtension {
+  /** Absent for direct GitHub installs, including existing installations. */
+  marketplaceDigest?: string;
   id: string;
   name: string;
   version: string;
@@ -73,10 +91,15 @@ export type InstallResult =
     }
   | { success: false; error: string };
 
-export interface UpdateCheckResult {
+export type UpdateCheckResult = {
   extensionId: string;
   currentVersion: string;
-  latestVersion: string;
-  hasUpdate: boolean;
   repoUrl: string;
-}
+} & (
+  | { hasUpdate: false; error: string }
+  | {
+      hasUpdate: boolean;
+      latestVersion: string;
+      listing?: MarketplaceExtension;
+    }
+);

@@ -1,3 +1,5 @@
+import { catalogSearchSchema } from "../../shared/connection-catalog.js";
+import { searchConnectionCatalog } from "../services/connection-catalog.js";
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { connectionSaveSchema } from "../../shared/connections.js";
 import { z } from "zod";
@@ -8,6 +10,9 @@ export function registerConnectionIpc(
   ipc: IpcRegistrar,
   connections: ConnectionService,
 ): void {
+  ipc.handle(IPC_CHANNELS.searchConnectionCatalog, (_event, input) =>
+    searchConnectionCatalog(catalogSearchSchema.parse(input)),
+  );
   const id = z.uuid();
   ipc.handle(IPC_CHANNELS.getConnections, () => connections.list());
   ipc.handle(IPC_CHANNELS.saveConnection, (_event, input: unknown) =>

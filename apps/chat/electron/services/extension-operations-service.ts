@@ -1,3 +1,4 @@
+import type { MarketplaceSelection } from "../../shared/extensions.js";
 import type {
   InstallResult,
   UpdateCheckResult,
@@ -23,6 +24,8 @@ export class ExtensionOperationsService {
     private readonly installer: Pick<
       ExtensionInstaller,
       | "installFromGitHub"
+      | "getMarketplace"
+      | "installFromMarketplace"
       | "uninstall"
       | "getInstalledExtensions"
       | "checkForUpdates"
@@ -32,7 +35,21 @@ export class ExtensionOperationsService {
   ) {}
 
   async install(repoUrl: string): Promise<InstallResult> {
-    const result = await this.installer.installFromGitHub(repoUrl);
+    return this.activateInstall(
+      await this.installer.installFromGitHub(repoUrl),
+    );
+  }
+
+  getMarketplace() {
+    return this.installer.getMarketplace();
+  }
+  async installFromMarketplace(selection: MarketplaceSelection) {
+    return this.activateInstall(
+      await this.installer.installFromMarketplace(selection),
+    );
+  }
+
+  private async activateInstall(result: InstallResult): Promise<InstallResult> {
     if (!result.success) return result;
     try {
       await this.manager.discoverAndLoadPackages();
@@ -129,7 +146,7 @@ export class ExtensionOperationsService {
     }
   }
 
-  async update(extensionId: string): Promise<InstallResult> {
+  async update(extensionId: string, digest?: string): Promise<InstallResult> {
     const known = this.manager
       .getDiscoveredExtensions()
       .find(({ id }) => id === extensionId);
@@ -145,7 +162,7 @@ export class ExtensionOperationsService {
 
     let update: Awaited<ReturnType<ExtensionInstaller["prepareUpdate"]>>;
     try {
-      update = await this.installer.prepareUpdate(extensionId);
+      update = await this.installer.prepareUpdate(extensionId, digest);
     } catch (error) {
       if (loaded) await this.restoreAfterFailure(loaded.packageName);
       return { success: false, error: errorMessage(error) };

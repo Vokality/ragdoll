@@ -1,6 +1,9 @@
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { slotActionRequestSchema } from "@vokality/ragdoll-extensions/slots";
-import { slotTargetSchema } from "../../shared/extensions.js";
+import {
+  marketplaceSelection,
+  slotTargetSchema,
+} from "../../shared/extensions.js";
 import type { OperationResult } from "../../shared/operation.js";
 import { z } from "zod";
 import type { ExtensionManager } from "../services/extension-manager.js";
@@ -31,8 +34,8 @@ export function registerExtensionIpc(
   manager: ExtensionManager,
   operations: ExtensionOperationsService,
 ): void {
-  ipc.handle(IPC_CHANNELS.retryBuiltIn, (_event, id: unknown) =>
-    operation(() => manager.retryBuiltIn(idSchema.parse(id))),
+  ipc.handle(IPC_CHANNELS.retryExtension, (_event, id: unknown) =>
+    operation(() => manager.retryExtension(idSchema.parse(id))),
   );
   ipc.handle(IPC_CHANNELS.getDiscoveredExtensions, () =>
     manager.getDiscoveredExtensions(),
@@ -92,6 +95,12 @@ export function registerExtensionIpc(
       ),
   );
 
+  ipc.handle(IPC_CHANNELS.getExtensionMarketplace, () =>
+    operations.getMarketplace(),
+  );
+  ipc.handle(IPC_CHANNELS.installMarketplaceExtension, (_event, selection) =>
+    operations.installFromMarketplace(marketplaceSelection.parse(selection)),
+  );
   ipc.handle(
     IPC_CHANNELS.installExtensionFromGitHub,
     (_event, repoUrl: unknown) =>
@@ -106,7 +115,10 @@ export function registerExtensionIpc(
   ipc.handle(IPC_CHANNELS.checkExtensionUpdates, () =>
     operations.checkUpdates(),
   );
-  ipc.handle(IPC_CHANNELS.updateExtension, (_event, extensionId: unknown) =>
-    operations.update(idSchema.parse(extensionId)),
+  ipc.handle(IPC_CHANNELS.updateExtension, (_event, extensionId, digest) =>
+    operations.update(
+      idSchema.parse(extensionId),
+      marketplaceSelection.shape.sha256.optional().parse(digest),
+    ),
   );
 }

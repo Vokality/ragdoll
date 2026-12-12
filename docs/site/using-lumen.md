@@ -27,7 +27,7 @@ Short questions get a direct answer. For longer work, the model may send a quick
 
 If Lumen shows **Offline**, you can still write a draft. Send it when you reconnect. If a reply stops midway, [check what was saved](./troubleshooting.md#a-reply-was-interrupted) before repeating the request.
 
-## Built-in features
+## Features included with Lumen
 
 | Feature      | Try asking                                                |
 | ------------ | --------------------------------------------------------- |
@@ -47,9 +47,23 @@ If Lumen shows **Offline**, you can still write a draft. Send it when you reconn
 
 Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, Weather, Habit companion, Virtual garden and Daily briefing can each be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions last 5, 15, 30, 60, or 120 minutes; breaks last 5, 10, 15, or 30.
 
+## Extension library
+
+Open **Settings → Extensions → Extension library**.
+
+- **Discover** searches the signed catalog by name, description or publisher. Filter by category, then select a listing to review its publisher, version, preview when available, and declared access. Choose **Install** to run the extension. Only install code you trust. Extensions run inside Lumen and may access more than the capabilities they declare.
+- **Installed** lets you configure or switch off a package while keeping its saved data. **Remove** asks you to confirm and deletes its local package files, including extension storage. Reinstall from Discover if you change your mind.
+- **Updates** checks each package separately. Review release notes and declared access before updating a marketplace extension. Direct installs track GitHub releases independently.
+
+<img class="app-shot" src="./public/screenshots/lumen-extension-library.png" width="450" height="720" alt="The Lumen extension library showing search, categories and installed marketplace extensions.">
+
+The eight optional extensions arrive preinstalled and work without downloading packages on first launch. Some features, such as live forecasts, need internet access. Lumen preserves your switches and local data when moving from older versions. Removing an extension keeps it off your device after restart.
+
+**Install from GitHub** is for testing trusted releases outside marketplace review. It doesn't publish the extension. **Submit an extension** opens the [submission guide](https://github.com/Vokality/lumen-market-place#submit-an-extension). You can also read [how to package and distribute an extension](./extensions/distribution.md).
+
 ## Optional companions
 
-Open **Cards** to use any companion directly. All four start enabled. Each switch in **Settings → Extensions → Features** stops that companion's tools, card, timers and updates. Saved data and reminder preferences stay on this device for when you turn it back on. Notifications start off and require Lumen to be running with system notifications available.
+Open **Cards** to use any companion directly. All four start enabled. Turning a companion off in **Settings → Extensions → Features** stops its tools, card and background activity. Saved data and reminder preferences stay on this device for when you turn it back on. Notifications start off and require Lumen to be running with system notifications available.
 
 ### Weather
 
