@@ -239,18 +239,22 @@ try {
       );
     });
   }
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Save Configuration")
-      .click(),
+  const save = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Save Configuration",
   );
+  await act(async () => {
+    // A programmatic click alone leaves keyboard focus on the combobox.
+    save.focus();
+    save.click();
+  });
   for (const field of controls) {
     check(
       field.isConnected && field.getAttribute("aria-invalid") !== "true",
       `${field.type} retained its invalid state after saving`,
     );
     check(
-      getComputedStyle(field).borderTopColor === resolvedColor("--border"),
+      getComputedStyle(field).borderTopColor ===
+        resolvedColor(field.matches(":hover") ? "--border-strong" : "--border"),
       `${field.type} did not restore its normal border after saving`,
     );
   }
