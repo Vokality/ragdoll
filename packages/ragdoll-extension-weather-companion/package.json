@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-weather-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Live forecasts, saved cities and rain alerts",
   "type": "module",
   "license": "MIT",

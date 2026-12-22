@@ -93,9 +93,21 @@ export function companionHost(activity: HostDailyActivity = {}) {
       if (panel.type !== "list") throw new Error("Missing list");
       return panel;
     };
+    const runTool = (name: string, args: Record<string, unknown>) => {
+      const tool = runtime.tools?.find(
+        ({ definition }) => definition.function.name === name,
+      );
+      if (!tool) throw new Error(`Missing tool ${name}`);
+      return tool.handler(args, {
+        extensionId: extension.manifest.id,
+        signal: new AbortController().signal,
+        reportProgress() {},
+      });
+    };
     return {
       panel,
       scenePanel,
+      runTool,
       subscribe: state.subscribe,
       stop: runtime.dispose,
     };

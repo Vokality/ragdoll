@@ -23,6 +23,8 @@ With several visible slots, `SlotDock` opens a group of buttons and focuses the 
 some panels have no meaningful state or progress. Study panels require progress.
 The front/revealed study union determines whether submission or rating is
 available; the layout uses that same interaction state machine.
+Once an answer is revealed, the layout keeps the question above it, so extensions
+shouldn't repeat the question in the answer or the result message.
 
 ## Action identity and recovery
 

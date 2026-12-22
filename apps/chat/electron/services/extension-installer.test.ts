@@ -111,7 +111,7 @@ test("an update cannot install a release with another extension id", async () =>
   try {
     const result = await f.installer.prepareUpdate("example");
     if (!("success" in result)) throw new Error("Expected an invalid update");
-    expect(result.error).toContain("does not match");
+    expect(result.error).toContain("different extension");
     expect(await readFile(join(f.path, "version.txt"), "utf8")).toBe("old");
     expect([...f.entries.keys()]).toEqual(["example"]);
     expect(await readdir(f.root)).toEqual(["example"]);
@@ -240,7 +240,7 @@ test("a package cannot claim a built-in extension id", async () => {
     const result = await f.installer.installFromGitHub(f.original.repoUrl);
     expect(result).toMatchObject({ success: false });
     if (result.success) throw new Error("Expected a rejected install");
-    expect(result.error).toContain("built-in");
+    expect(result.error).toContain("already built into Lumen");
     expect(await readdir(f.root)).toEqual(["example"]);
   } finally {
     await f.dispose();
@@ -339,7 +339,7 @@ test("a direct install cannot inherit a former built-in's data or permissions", 
     );
     expect(result).toMatchObject({
       success: false,
-      error: expect.stringContaining("Vokality"),
+      error: expect.stringContaining("from Discover"),
     });
     expect(f.entries.has("garden")).toBe(false);
   } finally {

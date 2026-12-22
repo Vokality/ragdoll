@@ -153,7 +153,7 @@ export class ExtensionInstaller {
         await readFile(join(extractedPath, "package.json"), "utf8"),
       );
       const metadata = manifest.ragdollExtension;
-      if (!metadata) throw new Error("Package is not a Ragdoll extension");
+      if (!metadata) throw new Error("That download isn’t a Lumen extension.");
       if (
         isFirstPartyId(metadata.id) &&
         (listing?.repository !== firstPartyRepository ||
@@ -161,7 +161,7 @@ export class ExtensionInstaller {
           listing.asset !== "ragdoll-" + metadata.id + ".tar.gz")
       )
         throw new Error(
-          "Use the Vokality marketplace listing for " + metadata.id,
+          "Install this extension from Discover in the extension library.",
         );
       if (
         listing &&
@@ -178,22 +178,22 @@ export class ExtensionInstaller {
             listing.optionalCapabilities,
           ))
       ) {
-        throw new Error("This package does not match the reviewed listing");
+        throw new Error(
+          "This extension doesn’t match its marketplace listing, so Lumen didn’t install it.",
+        );
       }
       if (this.config.reservedExtensionIds.includes(metadata.id)) {
-        throw new Error(
-          `Extension id '${metadata.id}' is reserved for a built-in extension`,
-        );
+        throw new Error("That extension is already built into Lumen.");
       }
       if (target.kind === "update" && metadata.id !== target.extensionId) {
         throw new Error(
-          `Update package id '${metadata.id}' does not match '${target.extensionId}'`,
+          "That update is for a different extension, so Lumen didn’t install it.",
         );
       }
       const packageVersion = this.parseVersion(manifest.version);
       if (packageVersion !== releaseVersion) {
         throw new Error(
-          `Release version ${releaseVersion} does not match package version ${packageVersion}`,
+          `This release is labelled ${releaseVersion} but contains version ${packageVersion}, so Lumen didn’t install it.`,
         );
       }
 
@@ -207,11 +207,11 @@ export class ExtensionInstaller {
           compareSemver(packageVersion, existing.version) <= 0)
       )
         throw new Error(
-          "Update must come from the same source and have a newer version",
+          "An update has to come from the same place and be newer than the version you have.",
         );
       if (existing && target.kind === "install") {
         throw new Error(
-          `Extension '${metadata.id}' is already installed; use update`,
+          "That extension is already installed. Look for a newer version under Updates.",
         );
       }
       // The former built-ins wrote storage.json in this directory. Only
@@ -226,7 +226,7 @@ export class ExtensionInstaller {
           )
         )
           throw new Error(
-            "Extension directory already exists for " + metadata.id,
+            `Lumen didn’t create the folder at ${finalPath}, so it won’t replace it. Move the folder, then try again.`,
           );
       }
       const backupPath = `${finalPath}.backup-${this.config.createId()}`;
@@ -385,7 +385,7 @@ export class ExtensionInstaller {
     try {
       await cp(extension.path, snapshotPath, { recursive: true });
       if (extension.marketplaceDigest && !digest)
-        throw new Error("Check for marketplace updates first");
+        throw new Error("Check for updates first, then try again.");
       const source: InstallSource =
         extension.marketplaceDigest && digest
           ? {

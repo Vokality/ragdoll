@@ -1,9 +1,6 @@
 import type { JsonValue, PanelProgress } from "@vokality/ragdoll-extensions";
 import type { SourceCitation } from "../../shared/conversation.js";
-import type {
-  ApprovalRequest,
-  InputRequest,
-} from "../../shared/tool-input.js";
+import type { InputRequest } from "../../shared/tool-input.js";
 import type { ConversationViewSource, InputExchange } from "./conversation.js";
 
 /** A finished tool call. */
@@ -47,31 +44,4 @@ export function isApproved(exchanges: readonly InputExchange[] = []): boolean {
     ({ request, response }) =>
       request.kind === "approval" && response.action === "approve",
   );
-}
-
-const DETAIL_LIMIT = 12;
-const DETAIL_VALUE_LENGTH = 600;
-
-/** Show the exact arguments, so approval never rests on a tool's own summary. */
-export function approvalDetails(
-  args: Record<string, unknown>,
-): ApprovalRequest["details"] {
-  const entries = Object.entries(args);
-  const details = entries.slice(0, DETAIL_LIMIT).map(([label, value]) => {
-    const text =
-      typeof value === "string" ? value : (JSON.stringify(value) ?? "");
-    return {
-      label,
-      value:
-        text.length > DETAIL_VALUE_LENGTH
-          ? `${text.slice(0, DETAIL_VALUE_LENGTH)}… (${text.length - DETAIL_VALUE_LENGTH} more characters)`
-          : text,
-    };
-  });
-  if (entries.length > DETAIL_LIMIT)
-    details.push({
-      label: "More",
-      value: `${entries.length - DETAIL_LIMIT} more values are not shown`,
-    });
-  return details;
 }

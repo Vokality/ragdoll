@@ -150,8 +150,11 @@ function Manage({
           {confirm.isArmed ? "Confirm removal" : "Remove"}
         </Button>
       )}
-      {confirm.isArmed && (
-        <small>Removing also deletes the extension’s local files.</small>
+      {item && confirm.isArmed && (
+        <small>
+          This also deletes anything you saved in {item.name}. You can’t undo
+          it.
+        </small>
       )}
     </div>
   );

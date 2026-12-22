@@ -12,6 +12,7 @@ import {
 import type { InputResponse } from "../../shared/tool-input.js";
 import { ConnectionToolService } from "./connection-tool-service.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import type { PanelProgress } from "@vokality/ragdoll-extensions";
 
 /** A read-only tool runs without asking the user. */
 function readClient(
@@ -417,8 +418,9 @@ describe("connection approvals", () => {
             throw new ConnectionToolInputError("Invalid tool arguments");
           return args;
         },
-        call: async (name) => {
+        call: async (name, _args, { onProgress } = {}) => {
           sent.push(name);
+          onProgress?.({ current: 1, total: 2 });
           return { content: [{ type: "text", text: "done" }] };
         },
         readResource: async () => ({ contents: [] }),
@@ -457,8 +459,24 @@ describe("connection approvals", () => {
           ],
         },
       );
-    return { ...fixture, id, sent, call };
+    return { ...fixture, id, sent, tools, call };
   }
+
+  it("names the service on the cue and passes its progress on", async () => {
+    const { service, id, tools } = await connected();
+    const name = "lumen_call_connection_tool";
+    const args = { connectionId: id, toolName: "read", arguments: {} };
+    expect(tools.getToolActivity(name, args)?.label).toBe("Using Workspace");
+    expect(tools.getToolActivity(name, {})?.label).toBe("Using a connection");
+    const steps: PanelProgress[] = [];
+    await tools.executeTool(name, args, {
+      onProgress: (step) => {
+        steps.push(step);
+      },
+    });
+    expect(steps).toEqual([{ current: 1, total: 2 }]);
+    await service.destroy();
+  });
 
   it("asks before a tool that can change something, but not to read or for invalid input", async () => {
     const { service, sent, call } = await connected();
@@ -469,8 +487,8 @@ describe("connection approvals", () => {
         kind: "approval",
         message: "Allow Workspace to run “Send message”?",
         details: [
-          { label: "to", value: "Dana" },
-          { label: "count", value: "2" },
+          { label: "To", value: "Dana" },
+          { label: "Count", value: "2" },
         ],
         canRemember: true,
       },
@@ -493,7 +511,10 @@ describe("connection approvals", () => {
     await call("send", {}, { action: "approve", remember: true });
     expect(await call("send")).toMatchObject({ success: true });
     expect(storage.snapshot().connections[0]?.allowedTools).toEqual(["send"]);
-    expect(service.list()[0]?.allowedTools).toEqual(["send"]);
+    expect(service.list()[0]).toMatchObject({
+      allowedTools: ["send"],
+      allowedToolTitles: ["Send message"],
+    });
     await service.save({
       id,
       name: "Renamed",

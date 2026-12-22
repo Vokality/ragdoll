@@ -73,7 +73,11 @@ export async function verifyProductionRenderer(
     const framesOK: unknown = await window.webContents.executeJavaScript(`
       (async () => {
         const blocked = [];
-        document.addEventListener("securitypolicyviolation", (event) => blocked.push(event.blockedURI));
+        // Chromium reports a blocked frame separately from the frame's load event.
+        const reported = new Promise((resolve) => {
+          document.addEventListener("securitypolicyviolation", (event) => { blocked.push(event.blockedURI); resolve(); });
+          setTimeout(resolve, 5000);
+        });
         const open = (src) => new Promise((resolve) => {
           const frame = document.createElement("iframe");
           frame.addEventListener("load", () => { frame.remove(); resolve(); }, { once: true });
@@ -82,6 +86,7 @@ export async function verifyProductionRenderer(
         });
         await open("lumen-app://missing/");
         await open("https://example.invalid/");
+        await reported;
         return blocked.length === 1 && blocked[0].startsWith("https://example.invalid");
       })()
     `);

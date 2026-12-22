@@ -14,6 +14,10 @@ import type { HostSignals } from "@vokality/ragdoll-extensions";
 
 import {
   approvalDetails,
+  readableLabel,
+  withoutGeneratedIds,
+} from "../domain/approval-details.js";
+import {
   isApproved,
   type AgentToolCallOptions,
   type AgentToolOutcome,
@@ -865,19 +869,23 @@ export class ExtensionManager {
       !isApproved(exchanges) &&
       // Let invalid calls fail below instead of asking about them.
       this.registry.validateTool(toolName, args).valid
-    )
+    ) {
+      const confirmation = this.registry.getToolConfirmation(toolName, args);
       return {
         status: "input-required",
         success: false,
         request: {
           kind: "approval",
           message:
-            this.registry.getToolConfirmation(toolName, args) ??
-            `Allow ${owner.extensionName} to run ${toolName}?`,
-          details: approvalDetails(args),
+            confirmation ??
+            `Allow ${owner.extensionName} to run “${readableLabel(toolName)}”?`,
+          details: approvalDetails(
+            confirmation ? withoutGeneratedIds(args) : args,
+          ),
           canRemember: false,
         },
       };
+    }
     const { view, inputRequired, ...result } = await this.registry.executeTool(
       toolName,
       args,

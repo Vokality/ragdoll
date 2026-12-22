@@ -99,8 +99,8 @@ export class AppToolService implements AgentToolService {
     return [...extensionTools, ...hostTools];
   }
 
-  getToolActivity(name: string) {
-    return this.extensions.getToolActivity?.(name);
+  getToolActivity(name: string, args: Record<string, unknown>) {
+    return this.extensions.getToolActivity?.(name, args);
   }
 
   getToolsForExtension(extensionId: string): readonly ToolDefinition[] {

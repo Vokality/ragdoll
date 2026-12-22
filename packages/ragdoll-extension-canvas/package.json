@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-canvas",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Editable vector drawing tools and canvas for Ragdoll",
   "type": "module",
   "license": "MIT",

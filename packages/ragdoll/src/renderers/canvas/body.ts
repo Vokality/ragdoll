@@ -1,6 +1,6 @@
 import type { RenderData } from "../../components/render-data";
 import type { BodyPose } from "../../models/body-pose";
-import { Paint, cream, gold, ink, outline, teal } from "./paint";
+import { Paint, cream, gold, ink, outline, pandaFur, teal } from "./paint";
 
 const wardrobe = {
   hoodie: { sleeve: gold, shoe: "#fe7945" },
@@ -51,7 +51,7 @@ export function drawStance(p: Paint, data: RenderData) {
     ctx.rotate(data.breathingOffsetY * 0.09 - data.body.lean * 2.6);
     p.path(
       "M-7 13 C45 21 91 -33 65 -63 C38 -89 29 -49 24 -37 Q16 -17 -8 -12Z",
-      "#f9863f",
+      pandaFur(data.currentTheme).tail,
       ink,
       4,
     );

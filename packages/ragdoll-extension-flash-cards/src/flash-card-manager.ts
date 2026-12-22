@@ -155,9 +155,47 @@ function emptyRatings(): Record<Rating, number> {
 
 function normalizeAnswer(value: string): string {
   return value
-    .trim()
-    .replace(/[\r\n]+/g, " ")
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s¡¿]+|[\s.!?…]+$/g, "")
     .toLowerCase();
+}
+
+/** Drop accents such as á and ç. Marks other scripts need stay in place. */
+function withoutAccents(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * Everything that counts as right for a card. “Obrigado / Obrigada” takes either
+ * form, and a note in brackets, as in “Olá (informal)”, is optional.
+ */
+function acceptedAnswers(back: string): string[] {
+  const forms = [back, ...back.split(/\s\/\s|;/)];
+  return forms
+    .flatMap((form) => [form, form.replace(/\s+\([^)]*\)/g, "")])
+    .map(normalizeAnswer)
+    .filter(Boolean);
+}
+
+function gradeAnswer(answer: string, back: string): ReviewResult {
+  const given = normalizeAnswer(answer);
+  const accepted = acceptedAnswers(back);
+  if (given === normalizeAnswer(back) || accepted.includes(given))
+    return { title: "Correct", status: "success", correct: true };
+  if (accepted.map(withoutAccents).includes(withoutAccents(given)))
+    return {
+      title: "Correct",
+      message: `Mind the accents. You typed “${answer.trim()}”.`,
+      status: "success",
+      correct: true,
+    };
+  return {
+    title: "Not quite",
+    message: `You typed “${answer.trim()}”.`,
+    status: "error",
+    correct: false,
+  };
 }
 
 export function isDurableFlashCardState(
@@ -448,21 +486,7 @@ export class FlashCardManager {
     const entry = this.session.queue[this.session.currentIndex];
     if (!card || !entry) throw new Error("No active card");
 
-    const correct = normalizeAnswer(answer) === normalizeAnswer(card.back);
-    const result: ReviewResult = correct
-      ? {
-          title: "Correct",
-          message: card.back,
-          status: "success",
-          correct: true,
-        }
-      : {
-          title: "Incorrect",
-          message: `Answer: ${card.back}`,
-          status: "error",
-          correct: false,
-        };
-
+    const result = gradeAnswer(answer, card.back);
     const attempt: ReviewAttemptRecord = {
       attemptId,
       deckId: entry.deckId,
@@ -470,7 +494,7 @@ export class FlashCardManager {
       front: card.front,
       expectedAnswer: card.back,
       submittedAnswer: answer,
-      correct,
+      correct: result.correct,
     };
 
     this.session = {

@@ -159,6 +159,30 @@ describe("references", () => {
     ]);
   });
 
+  test("offers titles that start with the query before other matches", async () => {
+    const titled = (id: string, ...titles: string[]) =>
+      notes({
+        id,
+        search: () => titles.map((title) => ({ id: title, title })),
+      });
+    const service = references(
+      titled("tasks", "Renew passport", "Book the port tour"),
+      titled("decks", "Portuguese basics"),
+    );
+    const titles = async (query: string) =>
+      (await service.search(query)).map(({ title }) => title);
+    expect(await titles("Port")).toEqual([
+      "Portuguese basics",
+      "Book the port tour",
+      "Renew passport",
+    ]);
+    expect(await titles("")).toEqual([
+      "Renew passport",
+      "Book the port tour",
+      "Portuguese basics",
+    ]);
+  });
+
   test("explains a missing item, a failed read and an extension that is off", async () => {
     const { signal } = new AbortController();
     const service = references(

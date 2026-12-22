@@ -31,7 +31,7 @@ export function createExtension(config?: {
   return defineExtension({
     id,
     name: "Weather",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Live forecasts, saved cities and rain alerts",
     requiredCapabilities: ["storage", "logger", "timers"],
     optionalCapabilities: [
@@ -64,6 +64,15 @@ const labels = {
 const city = z.string().trim().min(2, "Enter at least two letters.").max(80);
 const hour = (time: string) => time.slice(11);
 const source = "Open-Meteo · GeoNames";
+/** Whether the message was written for people, unlike a parsing or network failure. */
+function isExplained(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    !(error instanceof z.ZodError) &&
+    !(error instanceof TypeError) &&
+    error.name !== "TimeoutError"
+  );
+}
 async function createRuntime(
   host: ExtensionHostEnvironment,
   request: WeatherRequest,
@@ -79,7 +88,7 @@ async function createRuntime(
   let view: "places" | "today" | "hourly" | "week" = store.get().cities.length
     ? "today"
     : "places";
-  let matches: Place[] = [];
+  let search: { query: string; places: Place[] } | undefined;
   let busy = false;
   let problem = "";
   let retryAt = 0;
@@ -117,6 +126,27 @@ async function createRuntime(
     if (offline()) throw new Error("You’re offline. Try again when connected.");
     lifetime.signal.throwIfAborted();
   }
+  /** Forecast for a city that isn't saved, for the assistant only. */
+  async function lookUp(query: string) {
+    requireNetwork();
+    try {
+      const [place, ...others] = await findPlaces(
+        request,
+        query,
+        lifetime.signal,
+      );
+      return {
+        location: place.name,
+        otherMatches: others.map(({ name }) => name),
+        cached: false,
+        ...(await getForecast(request, place, lifetime.signal)),
+        source,
+      };
+    } catch (error) {
+      if (isExplained(error)) throw error;
+      throw new Error("The weather service didn’t answer. Try again.");
+    }
+  }
   async function run(operation: () => Promise<void>) {
     if (busy) throw new Error("Please wait for the current weather update.");
     requireNetwork();
@@ -127,13 +157,7 @@ async function createRuntime(
       await operation();
     } catch (error) {
       retryAt = Date.now() + 300000;
-      if (
-        error instanceof Error &&
-        !(error instanceof z.ZodError) &&
-        !(error instanceof TypeError) &&
-        error.name !== "TimeoutError"
-      )
-        throw error;
+      if (isExplained(error)) throw error;
       throw new Error(
         "Weather unavailable. Your saved forecast is unchanged. Try again.",
       );
@@ -162,7 +186,7 @@ async function createRuntime(
       });
       if (!background) {
         view = "today";
-        matches = [];
+        search = undefined;
       }
       retryAt = 0;
       if (notify && !lifetime.signal.aborted)
@@ -174,7 +198,7 @@ async function createRuntime(
   }
   function navigate(next: typeof view) {
     view = next;
-    matches = [];
+    search = undefined;
     render();
   }
   function card(): SlotState {
@@ -191,12 +215,14 @@ async function createRuntime(
             : "Offline"
           : problem
             ? "Update failed · saved data"
-            : current
-              ? current.place.name
-              : "Choose a city",
+            : search
+              ? "Results for “" + search.query + "”"
+              : current
+                ? current.place.name
+                : "Choose a city",
     };
     if (view === "places" || !current) {
-      for (const place of matches)
+      for (const place of search?.places ?? [])
         items.push({
           id: "match-" + place.id,
           label: place.name,
@@ -277,11 +303,11 @@ async function createRuntime(
             if (query.trim().length < 2)
               throw new Error("Enter at least two letters.");
             await run(async () => {
-              matches = await findPlaces(
-                request,
-                city.parse(query),
-                lifetime.signal,
-              );
+              const name = city.parse(query);
+              search = {
+                query: name,
+                places: await findPlaces(request, name, lifetime.signal),
+              };
             });
           },
           items,
@@ -489,13 +515,25 @@ async function createRuntime(
     tools: [
       validatedTool(
         "get_weather",
-        "Return the selected saved forecast, including its observation time, Celsius temperatures and precipitation percentages. To choose a location use the Weather card.",
-        { type: "object", properties: {}, additionalProperties: false },
-        z.strictObject({}),
-        () => {
+        "Return a live forecast for a city, or the city saved on the Weather card when none is given. Includes the local observation time, Celsius temperatures and precipitation percentages for 24 hours, and the next 7 days. Prefer this to a web search for weather. Looking up a city does not save it.",
+        {
+          type: "object",
+          properties: {
+            city: {
+              type: "string",
+              maxLength: 80,
+              description:
+                "City name or postal code alone, such as “Lisbon”. Leave it out for the saved city.",
+            },
+          },
+          additionalProperties: false,
+        },
+        z.strictObject({ city: city.optional() }),
+        async ({ city: query }) => {
+          if (query) return lookUp(query);
           const current = store.get().cities[0];
           if (!current)
-            throw new Error("Choose a city on the Weather card first.");
+            throw new Error("No city is saved. Pass the city to look up.");
           const { place, forecast } = current;
           return {
             location: place.name,

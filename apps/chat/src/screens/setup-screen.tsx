@@ -23,13 +23,16 @@ import type { SetupService } from "../application/setup-service";
 import { isApplePlatform } from "../platform";
 
 interface SetupScreenProps {
+  /** A provider is ready to use. */
   onComplete: () => void;
+  onBack: () => void;
   service: SetupService;
   reportError: (error: unknown) => void;
 }
 
 export function SetupScreen({
   onComplete,
+  onBack,
   service,
   reportError,
 }: SetupScreenProps) {
@@ -271,7 +274,7 @@ export function SetupScreen({
             variant="ghost"
             style={{ width: "100%", marginTop: 12 }}
             disabled={isLoading}
-            onClick={onComplete}
+            onClick={onBack}
           >
             Back to chat
           </Button>

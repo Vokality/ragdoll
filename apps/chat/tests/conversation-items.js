@@ -66,7 +66,7 @@ const approval = {
   kind: "approval",
   message: "Allow Linear to run “Create issue”?",
   details: [
-    { label: "title", value: "Fix the login redirect" },
+    { label: "Title", value: "Fix the login redirect" },
     { label: "description", value: "Line one\nLine two" },
   ],
   canRemember: true,

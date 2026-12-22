@@ -21,7 +21,9 @@ export class ExtensionArchiveService {
       headers: { "User-Agent": "Lumen-Extension-Installer" },
     });
     if (!response.ok || !response.body) {
-      throw new Error(`Extension download failed with ${response.status}`);
+      throw new Error(
+        "The extension couldn’t be downloaded. Try again in a few minutes.",
+      );
     }
     await mkdir(destinationPath, { recursive: true });
     const archive = await open(archivePath, "w", 0o600);
@@ -33,7 +35,9 @@ export class ExtensionArchiveService {
         if (done) break;
         receivedBytes += value.byteLength;
         if (receivedBytes > ExtensionArchiveService.maxArchiveBytes) {
-          throw new Error("Extension archive exceeds the 50 MB limit");
+          throw new Error(
+            "That extension is larger than 50 MB, so Lumen can’t install it.",
+          );
         }
         await archive.write(value);
       }
@@ -46,7 +50,7 @@ export class ExtensionArchiveService {
         .digest("hex");
       if (actualSha256 !== expectedSha256) {
         throw new Error(
-          "Extension archive digest does not match the GitHub asset digest",
+          "The download doesn’t match what GitHub published, so Lumen didn’t install it. Try again.",
         );
       }
     }

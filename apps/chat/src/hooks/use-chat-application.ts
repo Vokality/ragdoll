@@ -21,6 +21,7 @@ export function useChatApplication(service: ChatService) {
       changeTheme: service.changeTheme,
       changeVariant: service.changeVariant,
       clearConversation: service.clearConversation,
+      clearError: service.clearError,
     }),
     [service],
   );

@@ -193,7 +193,8 @@ export function createFlashCardTools(
               back: {
                 type: "string",
                 maxLength: SLOT_ANSWER_MAX_LENGTH,
-                description: "Answer / back text",
+                description:
+                  "Answer / back text. Separate equally correct answers with “ / ”. Put an optional note in brackets at the end.",
               },
             },
             required: ["deckId", "front", "back"],
@@ -494,6 +495,7 @@ function deriveReviewPanel(
   }
 
   const attemptId = session.attemptId;
+  const missed = session.result?.correct === false;
   const makeRateAction = (
     rating: Rating,
     label: string,
@@ -529,10 +531,11 @@ function deriveReviewPanel(
           status: session.result.status,
         }
       : { title: "Revealed", status: "default" },
+    // Highlight the rating that fits the answer.
     actions: [
-      makeRateAction("again", "Again", "danger"),
+      makeRateAction("again", "Again", missed ? "primary" : "secondary"),
       makeRateAction("hard", "Hard", "secondary"),
-      makeRateAction("easy", "Easy", "primary"),
+      makeRateAction("easy", "Easy", missed ? "secondary" : "primary"),
     ],
   };
 }
@@ -599,7 +602,7 @@ async function createRuntime(
         sublabel: practice
           ? `Practise next · ${practice.front}`
           : "Review complete",
-        status: "success",
+        status: practice ? "default" : "success",
       };
       refresh();
     }
@@ -777,7 +780,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Flash Cards",
-    version: "0.2.0",
+    version: "0.2.1",
     description: "Learn with study decks and spaced repetition",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["lifecycle", "dailyActivity"],

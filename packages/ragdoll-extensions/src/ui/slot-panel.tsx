@@ -723,7 +723,10 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
               tabIndex={card.face === "back" ? 0 : -1}
               aria-hidden={card.face !== "back"}
             >
-              <p style={styles.cardFaceText}>{card.back}</p>
+              <div>
+                <p style={styles.cardQuestionText}>{card.front}</p>
+                <p style={styles.cardFaceText}>{card.back}</p>
+              </div>
             </div>
           </div>
         </div>
@@ -2008,6 +2011,16 @@ const styles: Record<string, CSSProperties> = {
     lineHeight: 1.35,
     textAlign: "center",
     color: "var(--text-primary, #f1f5f9)",
+    wordBreak: "break-word",
+  },
+  /** The question, kept above the answer so people can rate themselves. */
+  cardQuestionText: {
+    margin: "0 0 8px",
+    fontSize: "14px",
+    fontWeight: "500",
+    lineHeight: 1.4,
+    textAlign: "center",
+    color: "var(--text-muted, #94a3b8)",
     wordBreak: "break-word",
   },
   answerForm: {

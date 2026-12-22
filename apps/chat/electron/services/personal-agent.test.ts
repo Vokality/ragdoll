@@ -1,6 +1,7 @@
 import { noAttachments } from "../test-support/messages.js";
 import { describe, expect, it } from "bun:test";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
+import type { CharacterReaction } from "../../shared/profile.js";
 import type { AgentConversationEvent } from "../domain/conversation.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { PersonalAgent } from "./personal-agent.js";
@@ -240,14 +241,18 @@ describe("personal agent", () => {
   });
 });
 
-it("cancels an onboarding turn without a fabricated response or a stuck busy state", async () => {
+/** An agent whose model never answers, so a test can stop it. */
+function waitingAgent() {
   const storage = createInMemoryStorageRepository();
   const profile = new UserProfileService(storage, () => {});
+  const reactions: CharacterReaction[] = [];
   const experience = new ExperienceService(
     storage,
     async () => {},
     () => {},
-    () => {},
+    (reaction) => {
+      reactions.push(reaction);
+    },
   );
   const requested = Promise.withResolvers<void>();
   const agent = new PersonalAgent(
@@ -277,6 +282,26 @@ it("cancels an onboarding turn without a fabricated response or a stuck busy sta
     noAttachments,
     nothingOnScreen,
   );
+  return { agent, experience, reactions, requested: requested.promise };
+}
+
+it("doesn't react as if something failed when the user stops a reply", async () => {
+  const { agent, reactions, requested } = waitingAgent();
+  const abort = new AbortController();
+  const pending = agent.runUserTurn(
+    "test",
+    [{ id: "question", role: "user", content: "Hello" }],
+    { onText() {}, onMessage: async () => {} },
+    abort.signal,
+  );
+  await requested;
+  abort.abort();
+  await expect(pending).rejects.toThrow();
+  expect(reactions).toEqual(["working", "completed"]);
+});
+
+it("cancels an onboarding turn without a fabricated response or a stuck busy state", async () => {
+  const { agent, experience, requested } = waitingAgent();
   const trigger: AgentConversationEvent = {
     kind: "app-event",
     id: "intro",
@@ -287,7 +312,7 @@ it("cancels an onboarding turn without a fabricated response or a stuck busy sta
   };
   const abort = new AbortController();
   const pending = agent.runEventTurn("test", [trigger], trigger, abort.signal);
-  await requested.promise;
+  await requested;
   expect((await experience.snapshot()).busy).toBe(true);
   abort.abort();
   expect(await pending).toEqual({ disposition: "silent" });

@@ -66,6 +66,10 @@ async function createRuntime(
   const slotState = createSlotState(project(), (error) =>
     logger.error("Canvas slot listener failed", { error: String(error) }),
   );
+  function describeSize(shapes: number): string {
+    if (shapes === 0) return "Empty";
+    return shapes === 1 ? "1 shape" : `${shapes} shapes`;
+  }
   function project(ids?: string[]): SlotState {
     return {
       visible: true,
@@ -80,7 +84,7 @@ async function createRuntime(
           label:
             skipped && state.revision === loaded?.revision
               ? `Recovered drawing · ${skipped} invalid paths hidden`
-              : `${state.document.elements.length} elements · ${state.document.width} × ${state.document.height}`,
+              : describeSize(state.document.elements.length),
         },
         actions: [
           {
@@ -283,7 +287,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: "canvas",
     name: "Canvas",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Draw and edit illustrations and diagrams",
     requiredCapabilities: ["storage", "logger"],
     optionalCapabilities: [],

@@ -8,6 +8,42 @@ function fakeFetch(
 }
 
 describe("GitHubReleaseService", () => {
+  it.each([
+    [404, "No public release was found there"],
+    [403, "GitHub couldn’t look up that release"],
+  ])("explains a %d from GitHub", async (status, explained) => {
+    const service = new GitHubReleaseService(
+      async () => new Response(null, { status }),
+    );
+    await expect(
+      service.resolve("https://github.com/example/ext"),
+    ).rejects.toThrow(explained);
+  });
+
+  it.each([
+    ["https://example.com/ext", "starts with https://github.com/"],
+    [
+      "https://github.com/example",
+      "a GitHub repository or one of its releases",
+    ],
+    [
+      "https://github.com/example/ext/releases/download/v1/notes.zip",
+      "isn’t a Lumen extension",
+    ],
+  ])("says what to enter instead of %s", async (address, explained) => {
+    const service = new GitHubReleaseService(fakeFetch({}));
+    await expect(service.resolve(address)).rejects.toThrow(explained);
+  });
+
+  it("says when a release has nothing to install", async () => {
+    const service = new GitHubReleaseService(
+      fakeFetch({ tag_name: "v1.0.0", assets: [] }),
+    );
+    await expect(
+      service.resolve("https://github.com/example/ext"),
+    ).rejects.toThrow("no Lumen extension to install");
+  });
+
   it("captures a sha256 GitHub asset digest", async () => {
     const service = new GitHubReleaseService(
       fakeFetch({

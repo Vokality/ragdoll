@@ -171,7 +171,7 @@ test("names an app after its tool when the server gives no title", async () => {
   const { call } = await setup();
   expect(await call("show_route")).toMatchObject({
     success: true,
-    view: { label: "show_route" },
+    view: { label: "Show route" },
   });
 });
 
@@ -190,7 +190,7 @@ test("an app calls only its own tools and asks before changing something", async
     request: {
       kind: "approval",
       message: "Allow Maps to run “Save pin”?",
-      details: [{ label: "pin", value: "Home" }],
+      details: [{ label: "Pin", value: "Home" }],
       canRemember: true,
     },
   });

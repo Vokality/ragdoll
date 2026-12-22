@@ -58,9 +58,14 @@ export class GitHubReleaseService {
         "User-Agent": "Lumen-Extension-Installer",
       },
     });
-    if (response.status === 404) throw new Error("GitHub release not found");
+    if (response.status === 404)
+      throw new Error(
+        "No public release was found there. Check the address, and that the repository has a published release.",
+      );
     if (!response.ok) {
-      throw new Error(`GitHub release request failed with ${response.status}`);
+      throw new Error(
+        "GitHub couldn’t look up that release. Try again in a few minutes.",
+      );
     }
     const release = releaseSchema.parse(await response.json());
     const asset = release.assets.find(
@@ -68,7 +73,8 @@ export class GitHubReleaseService {
         name.toLowerCase().includes("ragdoll") &&
         name.toLowerCase().endsWith(".tar.gz"),
     );
-    if (!asset) throw new Error("Release does not contain a Ragdoll tarball");
+    if (!asset)
+      throw new Error("That release has no Lumen extension to install.");
     return {
       repoUrl: `https://github.com/${repository.owner}/${repository.repo}`,
       tag: release.tag_name,
@@ -80,7 +86,7 @@ export class GitHubReleaseService {
   private parseRepositoryUrl(sourceUrl: string): GitHubRepository {
     const url = new URL(sourceUrl);
     if (url.protocol !== "https:" || url.hostname !== "github.com") {
-      throw new Error("Extension source must be an HTTPS GitHub URL");
+      throw new Error("Enter an address that starts with https://github.com/.");
     }
     const segments = url.pathname.split("/").filter(Boolean);
     if (segments.length === 2) {
@@ -96,7 +102,9 @@ export class GitHubReleaseService {
     ) {
       return { owner: segments[0]!, repo: segments[1]!, tag: segments[4]! };
     }
-    throw new Error("GitHub URL must identify a repository or release tag");
+    throw new Error(
+      "Enter the address of a GitHub repository or one of its releases.",
+    );
   }
 
   private parseDirectDownloadUrl(sourceUrl: string): ExtensionRelease | null {
@@ -115,7 +123,9 @@ export class GitHubReleaseService {
       !filename.toLowerCase().includes("ragdoll") ||
       !filename.endsWith(".tar.gz")
     ) {
-      throw new Error("Extension download must be a Ragdoll .tar.gz asset");
+      throw new Error(
+        "That file isn’t a Lumen extension. Enter the address of its repository instead.",
+      );
     }
     return {
       repoUrl: `https://github.com/${segments[0]}/${segments[1]}`,

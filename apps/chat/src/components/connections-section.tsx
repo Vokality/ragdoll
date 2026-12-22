@@ -287,11 +287,11 @@ function ConnectionRow({
           {error || connection.error}
         </p>
       )}
-      {connection.allowedTools.length > 0 && (
+      {connection.allowedToolTitles.length > 0 && (
         <div className="connection-approvals">
           <p>
             Runs without asking you:{" "}
-            <strong>{connection.allowedTools.join(", ")}</strong>
+            <strong>{connection.allowedToolTitles.join(", ")}</strong>
           </p>
           <Button
             variant="secondary"

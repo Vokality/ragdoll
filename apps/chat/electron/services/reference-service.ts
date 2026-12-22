@@ -44,6 +44,26 @@ function withSignal<T>(
   });
 }
 
+/**
+ * Titles that start with the query come first, then titles with a word that
+ * does. Otherwise “@port” would offer “Renew passport” before “Portuguese”.
+ */
+function bestMatchesFirst(
+  suggestions: ReferenceSuggestion[],
+  query: string,
+): ReferenceSuggestion[] {
+  const typed = query.trim().toLowerCase();
+  if (!typed) return suggestions;
+  const rank = ({ title }: ReferenceSuggestion) => {
+    const value = title.toLowerCase();
+    if (value.startsWith(typed)) return 0;
+    return value.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(typed))
+      ? 1
+      : 2;
+  };
+  return [...suggestions].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Finds and reads the extension items a user can add to a message. */
 export class ReferenceService {
   constructor(
@@ -85,7 +105,7 @@ export class ReferenceService {
           }
         }),
     );
-    return results.flat();
+    return bestMatchesFirst(results.flat(), query);
   }
 
   /** Rejects with a message for the user when the item cannot be read. */

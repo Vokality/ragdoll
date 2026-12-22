@@ -224,6 +224,10 @@ export class ChatService {
     }
   };
 
+  readonly clearError = (): void => {
+    this.publish({ error: null });
+  };
+
   readonly clearConversation = async (): Promise<boolean> => {
     try {
       await this.gateway.clearConversation();

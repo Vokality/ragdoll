@@ -74,7 +74,6 @@ export function ChatScreen({
   );
   const portrait = useRef<CharacterController | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
 
   const {
     settings,
@@ -89,6 +88,7 @@ export function ChatScreen({
       changeTheme,
       changeVariant,
       clearConversation,
+      clearError,
     },
     subscribeToFunctionCalls,
   } = useChatApplication(chatService);
@@ -156,8 +156,6 @@ export function ChatScreen({
     async (message: ChatDraft): Promise<boolean> => {
       if (isLoading) return false;
 
-      setDismissedError(null);
-
       const result = await sendChatMessage(message);
 
       return result.success || result.saved === true;
@@ -188,13 +186,6 @@ export function ChatScreen({
     return true;
   }, [clearConversation]);
 
-  const handleAnswer = useCallback<typeof answerQuestion>(
-    (target, response) => {
-      setDismissedError(null);
-      return answerQuestion(target, response);
-    },
-    [answerQuestion],
-  );
   const focusComposer = useCallback(() => composer.current?.focus(), []);
   const draftMessage = useCallback(
     (text: string) => composer.current?.prepare(text) ?? false,
@@ -203,9 +194,7 @@ export function ChatScreen({
 
   const recovery = getRecovery(visibleItems);
   const visibleError =
-    error && error !== dismissedError && !(recovery && presentation.offline)
-      ? error
-      : null;
+    error && !(recovery && presentation.offline) ? error : null;
 
   return (
     <div
@@ -256,7 +245,7 @@ export function ChatScreen({
               variant="plain"
               type="button"
               className="dismiss"
-              onClick={() => setDismissedError(visibleError)}
+              onClick={clearError}
               aria-label="Dismiss error"
             >
               <Icon name="close" size={14} />
@@ -274,12 +263,11 @@ export function ChatScreen({
           apps: conversationApps,
           onDraft: draftMessage,
           loadPreview: draftMaterials.preview,
-          onAnswer: handleAnswer,
+          onAnswer: answerQuestion,
           onAnswered: focusComposer,
           recovery: isLoading ? undefined : recovery,
           onRetry: () => {
             if (isLoading || recovery?.kind !== "retry") return;
-            setDismissedError(null);
             composer.current?.focus();
             void sendChatMessage(recovery.request);
           },

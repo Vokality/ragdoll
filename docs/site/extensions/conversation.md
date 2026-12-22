@@ -80,7 +80,7 @@ export const bookTable: ToolHandler = (_args, { input }) => {
 
 ## Get approval before deleting something
 
-Set `effect: "destructive"` on a tool that removes data or can’t be undone. Lumen asks the user before each call. Use `confirmation` to name what will be lost, for example “Delete the note “Trip plan”?”. Use `effect: "read"` for tools that change nothing. A tool with no `effect` counts as a write and runs without asking.
+Set `effect: "destructive"` on a tool that removes data or can’t be undone. Lumen asks the user before each call. Use `confirmation` to name what will be lost, for example “Delete the note “Trip plan”?”. The card lists the call’s other arguments under your question and leaves out generated UUIDs. Use `effect: "read"` for tools that change nothing. A tool with no `effect` counts as a write and runs without asking.
 
 ## Stop and show progress
 

@@ -55,6 +55,7 @@ const gateway = {
       origin: input.origin,
       enabled: false,
       allowedTools: [],
+      allowedToolTitles: [],
       status: "disconnected",
       toolCount: 0,
     };
@@ -80,7 +81,10 @@ const gateway = {
     return { success: true };
   },
   resetConnectionApprovals: async (id) => {
-    records.find((record) => record.id === id).allowedTools = [];
+    Object.assign(
+      records.find((record) => record.id === id),
+      { allowedTools: [], allowedToolTitles: [] },
+    );
     emit();
     return { success: true };
   },
@@ -280,12 +284,13 @@ try {
   );
   await act(async () => {
     records[0].allowedTools = ["create_issue", "add_comment"];
+    records[0].allowedToolTitles = ["Create issue", "Add comment"];
     emit();
   });
   check(
     document
       .querySelector(".connection-approvals")
-      .textContent.includes("create_issue, add_comment"),
+      .textContent.includes("Create issue, Add comment"),
     "Always-allowed tools are not listed",
   );
   await act(async () => button("Ask every time").click());

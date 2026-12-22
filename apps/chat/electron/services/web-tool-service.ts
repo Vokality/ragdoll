@@ -44,10 +44,13 @@ export class WebToolService implements AgentToolService {
       throw new Error("Extension tool conflicts with lumen_search_web");
     return [...tools, searchTool];
   }
-  getToolActivity(name: string): ToolActivity | undefined {
+  getToolActivity(
+    name: string,
+    args: Record<string, unknown>,
+  ): ToolActivity | undefined {
     if (name === searchTool.function.name)
       return { label: "Searching the web", icon: "globe" };
-    return this.delegate.getToolActivity?.(name);
+    return this.delegate.getToolActivity?.(name, args);
   }
 
   getToolsForExtension(extensionId: string): readonly ToolDefinition[] {
