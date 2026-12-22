@@ -71,6 +71,7 @@ export type {
   GridPanelConfig,
   CardsPanelConfig,
   DocumentPanelConfig,
+  FormPanelConfig,
   PanelConfig,
 
   // Slot state types
@@ -127,7 +128,12 @@ export {
 // =============================================================================
 
 export { SlotButton, SlotButtonStateless } from "./slot-button.js";
-export { SlotPanel, SlotPanelBase, InlineSlotPanel } from "./slot-panel.js";
+export {
+  SlotPanel,
+  SlotPanelBase,
+  InlineSlotPanel,
+  EmbeddedPanel,
+} from "./slot-panel.js";
 export {
   SlotBar,
   ControlledSlotBar,

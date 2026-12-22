@@ -20,7 +20,7 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages,
+        items: messages,
         isStreaming: false,
       }),
     ),
@@ -36,7 +36,7 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages: messages.slice(1),
+        items: messages.slice(1),
         isStreaming: false,
       }),
     ),
@@ -48,7 +48,7 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages: [
+        items: [
           ...messages,
           { id: "new-message", role: "user", content: "New message" },
         ],

@@ -1,3 +1,4 @@
+import { noMaterials } from "../test-support/messages.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { describe, expect, it } from "bun:test";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
@@ -12,6 +13,7 @@ describe("agent-guided experience", () => {
     const triggers: AgentConversationEvent[] = [];
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent({
         runUserTurn: async () => {},
         runEventTurn: async (_key, _history, trigger) => {
@@ -94,6 +96,7 @@ describe("agent-guided experience", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent({
         runUserTurn: async () => {},
         runEventTurn: async () => {

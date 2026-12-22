@@ -2,10 +2,13 @@ import {
   useSlotState,
   type ExtensionUISlot,
 } from "@vokality/ragdoll-extensions/ui";
-import { Button } from "./ui/button";
+import { Button, IconButton } from "./ui/button";
+import { FilePickerButton } from "./ui/file-picker-button";
 import { Icon } from "./ui/icons";
-import { IconButton } from "./ui/button";
 import { Textarea } from "./ui/input";
+import { Notice } from "./ui/notice";
+import { DraftMaterialList } from "./draft-materials";
+import { MentionPopover } from "./mention-popover";
 import {
   useLayoutEffect,
   useImperativeHandle,
@@ -13,15 +16,23 @@ import {
   useState,
   useRef,
   useEffect,
+  type ClipboardEvent,
   type CSSProperties,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import type { ChatDraft } from "../../shared/conversation";
+import type { ReferenceSuggestion } from "../../shared/message-materials";
+import { completeMention } from "../domain/mention";
+import { useDraft, type DraftMaterials } from "../hooks/use-draft";
+import { useMentions } from "../hooks/use-mentions";
 import { composerFocusShortcutLabel } from "../platform";
 
 export interface DraftEditor {
   focus(): void;
-  prepare(prompt: string): void;
+  /** False when the user is already writing something else. */
+  prepare(prompt: string): boolean;
 }
 function CardDraft({
   slot,
@@ -47,8 +58,9 @@ function CardDraft({
 interface ChatInputProps {
   ref?: Ref<DraftEditor>;
   activeSlot?: ExtensionUISlot | null;
+  materials: DraftMaterials;
   /** True once the host has saved the question, even if the reply fails. */
-  onSend: (message: string) => Promise<boolean>;
+  onSend: (draft: ChatDraft) => Promise<boolean>;
   /** Interrupts the in-flight response. */
   onStop: () => void;
   isBusy: boolean;
@@ -58,19 +70,28 @@ interface ChatInputProps {
 export function ChatInput({
   ref,
   activeSlot,
+  materials,
   onSend,
   onStop,
   isBusy,
   placeholder,
 }: ChatInputProps) {
-  const [message, setMessage] = useState("");
+  const draft = useDraft(materials, onSend);
+  const [caret, setCaret] = useState(0);
+  const [dropping, setDropping] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Where to put the caret once the next text is on screen.
+  const nextCaretRef = useRef<number | null>(null);
+  const mentions = useMentions(draft.text, caret, materials.search);
+  const hasOptions = mentions !== null && mentions.items.length > 0;
 
   function prepare(prompt: string) {
-    setMessage((current) => current || prompt);
+    if (draft.text) return false;
+    draft.setText(prompt);
     const input = textareaRef.current;
     input?.focus();
-    if (input) input.setSelectionRange(input.value.length, input.value.length);
+    nextCaretRef.current = prompt.length;
+    return true;
   }
   useImperativeHandle(ref, () => ({
     prepare,
@@ -100,51 +121,166 @@ export function ChatInput({
     if (textarea) {
       textarea.style.height = "auto";
       textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
+      if (nextCaretRef.current !== null) {
+        textarea.setSelectionRange(nextCaretRef.current, nextCaretRef.current);
+        nextCaretRef.current = null;
+      }
     }
-  }, [message]);
+  }, [draft.text]);
 
-  const handleSubmit = async (e?: FormEvent) => {
+  const handleSubmit = (e?: FormEvent) => {
     e?.preventDefault();
-    const trimmed = message.trim();
-    if (!trimmed || isBusy) return;
-
-    setMessage("");
+    if (!draft.canSend || isBusy) return;
     textareaRef.current?.focus();
+    void draft.send();
+  };
 
-    const sent = await onSend(trimmed);
-    if (!sent) {
-      // Give the failed message back instead of losing it, unless the
-      // user already started typing something else.
-      setMessage((current) => (current === "" ? trimmed : current));
+  const mentionItem = (item: ReferenceSuggestion) => {
+    if (!mentions || !draft.addReference(item)) return;
+    const completed = completeMention(draft.text, mentions.mention, item.title);
+    nextCaretRef.current = completed.caret;
+    draft.setText(completed.text);
+    setCaret(completed.caret);
+    textareaRef.current?.focus();
+  };
+
+  /** True when the key belonged to the open list of items. */
+  const handleMentionKey = (key: string): boolean => {
+    if (!mentions) return false;
+    if (key === "Escape") {
+      mentions.dismiss();
+      return true;
     }
+    if (!hasOptions) return false;
+    if (key === "ArrowDown") mentions.setActiveIndex(mentions.activeIndex + 1);
+    else if (key === "ArrowUp")
+      mentions.setActiveIndex(mentions.activeIndex - 1);
+    else if (key === "Enter" || key === "Tab") {
+      const item = mentions.items[mentions.activeIndex];
+      if (item) mentionItem(item);
+    } else return false;
+    return true;
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.nativeEvent.isComposing) return;
+    if (!e.shiftKey && handleMentionKey(e.key)) {
       e.preventDefault();
-      void handleSubmit();
+      return;
     }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
+  const attach = (files: File[]) => {
+    if (files.length) draft.attach(files);
+    textareaRef.current?.focus();
+  };
+
+  const handlePaste = (e: ClipboardEvent) => {
+    // Copied text can carry a picture of itself. The text is what was meant.
+    if (
+      !e.clipboardData.files.length ||
+      e.clipboardData.types.includes("text/plain")
+    )
+      return;
+    e.preventDefault();
+    attach([...e.clipboardData.files]);
+  };
+
+  const handleDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setDropping(true);
   };
 
   return (
     <form
-      onSubmit={(e) => void handleSubmit(e)}
+      onSubmit={handleSubmit}
       className="chat-input-form"
       style={styles.form}
+      data-dropping={dropping || undefined}
+      onDragOver={handleDragOver}
+      onDragLeave={(e) => {
+        const next = e.relatedTarget;
+        if (!(next instanceof Node && e.currentTarget.contains(next)))
+          setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDropping(false);
+        attach([...e.dataTransfer.files]);
+      }}
     >
-      <div className="chat-input-bar">
+      {draft.problem && (
+        <Notice
+          tone="error"
+          message={draft.problem}
+          action={
+            <IconButton
+              variant="plain"
+              className="dismiss"
+              aria-label="Dismiss"
+              onClick={() => {
+                draft.dismissProblem();
+                textareaRef.current?.focus();
+              }}
+            >
+              <Icon name="close" size={14} />
+            </IconButton>
+          }
+        />
+      )}
+      <DraftMaterialList
+        attachments={draft.attachments}
+        references={draft.references}
+        adding={draft.adding}
+        loadPreview={materials.preview}
+        onRemoveAttachment={(id) => {
+          draft.removeAttachment(id);
+          textareaRef.current?.focus();
+        }}
+        onRemoveReference={(item) => {
+          draft.removeReference(item);
+          textareaRef.current?.focus();
+        }}
+      />
+      <div className="chat-input-bar mention-anchor">
+        {mentions && <MentionPopover list={mentions} onPick={mentionItem} />}
+        <FilePickerButton
+          variant="plain"
+          className="attach-btn"
+          aria-label="Attach files"
+          title="Attach images or text files"
+          onPick={attach}
+        >
+          <Icon name="attach" size={20} />
+        </FilePickerButton>
         <Textarea
           ref={textareaRef}
           className="chat-textarea"
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          value={draft.text}
+          onChange={(e) => {
+            draft.setText(e.target.value);
+            setCaret(e.target.selectionStart);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={handlePaste}
           onKeyDown={handleKeyDown}
+          aria-autocomplete="list"
+          aria-controls={hasOptions ? mentions.id : undefined}
+          aria-activedescendant={
+            hasOptions ? mentions.optionId(mentions.activeIndex) : undefined
+          }
           placeholder={placeholder}
           rows={1}
           aria-label="Message"
           aria-keyshortcuts="Meta+K Control+K"
         />
-        {!message && !isBusy && activeSlot && (
+        {draft.isEmpty && !isBusy && activeSlot && (
           <CardDraft slot={activeSlot} prepare={prepare} />
         )}
         {isBusy ? (
@@ -166,7 +302,7 @@ export function ChatInput({
             variant="plain"
             type="submit"
             className="send-btn"
-            disabled={!message.trim()}
+            disabled={!draft.canSend}
             aria-label="Send message"
             title="Send message (Enter)"
           >
@@ -180,6 +316,9 @@ export function ChatInput({
         </span>
         <span>
           <kbd>Shift+Enter</kbd> for new line
+        </span>
+        <span>
+          <kbd>@</kbd> to mention
         </span>
         <span>
           <kbd>{composerFocusShortcutLabel()}</kbd> to focus

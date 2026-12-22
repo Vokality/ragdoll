@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { HostSignal } from "./host-context.js";
 import type { ExtensionHostEnvironment } from "./types/host-environment.js";
-import type { ExtensionTool, ToolParameterSchema } from "./types.js";
+import type {
+  ExtensionTool,
+  ToolEffect,
+  ToolExecutionContext,
+  ToolParameterSchema,
+  ToolResultView,
+} from "./types.js";
 
 export const skySchema = z.enum([
   "clear",
@@ -83,9 +89,23 @@ export function validatedTool<T extends z.ZodType, R>(
   description: string,
   parameters: ToolParameterSchema,
   schema: T,
-  execute: (args: z.output<T>) => Promise<R> | R,
+  execute: (
+    args: z.output<T>,
+    context: ToolExecutionContext,
+  ) => Promise<R> | R,
+  options: {
+    effect?: ToolEffect;
+    confirmation?: (args: z.output<T>) => string;
+    /** Show the finished call in the conversation. */
+    view?: (data: R, args: z.output<T>) => ToolResultView | undefined;
+  } = {},
 ): ExtensionTool {
+  const { effect, confirmation, view } = options;
   return {
+    effect,
+    ...(confirmation
+      ? { confirmation: (args) => confirmation(schema.parse(args)) }
+      : {}),
     definition: {
       type: "function",
       function: { name, description, parameters },
@@ -96,9 +116,11 @@ export function validatedTool<T extends z.ZodType, R>(
         ? { valid: true }
         : { valid: false, error: result.error.message, retryable: true };
     },
-    handler: async (args) => {
+    handler: async (args, context) => {
       try {
-        return { success: true, data: await execute(schema.parse(args)) };
+        const input = schema.parse(args);
+        const data = await execute(input, context);
+        return { success: true, data, view: view?.(data, input) };
       } catch (error) {
         return {
           success: false,

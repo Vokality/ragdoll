@@ -12,6 +12,7 @@ export type ConnectionGateway = Pick<
   | "disconnectConnection"
   | "setConnectionEnabled"
   | "removeConnection"
+  | "resetConnectionApprovals"
   | "onConnectionsChanged"
 >;
 export class ConnectionManagementService {
@@ -39,6 +40,9 @@ export class ConnectionManagementService {
   }
   remove(id: string) {
     return this.checked(this.api.removeConnection(id));
+  }
+  resetApprovals(id: string) {
+    return this.checked(this.api.resetConnectionApprovals(id));
   }
   private async checked(operation: Promise<OperationResult>): Promise<void> {
     const result = await operation;

@@ -14,7 +14,7 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages: [{ id: "answer", role: "assistant", content, sources }],
+        items: [{ id: "answer", role: "assistant", content, sources }],
         isStreaming: false,
       }),
     ),
@@ -48,7 +48,7 @@ try {
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        messages: projectVisibleConversation([
+        items: projectVisibleConversation([
           {
             id: "legacy-answer",
             role: "assistant",

@@ -51,6 +51,14 @@ export class WindowService {
     }
     this.rendererEvents.attach(window);
 
+    // Apps in the conversation run in frames and get no device access.
+    const { session } = window.webContents;
+    session.setPermissionRequestHandler(
+      (_contents, _permission, decide, { isMainFrame }) => decide(isMainFrame),
+    );
+    session.setPermissionCheckHandler(
+      (_contents, _permission, _origin, { isMainFrame }) => isMainFrame,
+    );
     window.webContents.setWindowOpenHandler(({ url }) => {
       void this.navigation.open(url);
       return { action: "deny" };

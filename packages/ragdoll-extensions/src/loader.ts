@@ -45,6 +45,33 @@ import type {
 // Types
 // =============================================================================
 
+/** What a package may declare that it contributes. */
+export const PACKAGE_CAPABILITIES = [
+  "tools",
+  "slots",
+  "services",
+  "stateChannels",
+  "views",
+  "references",
+] as const;
+export type PackageCapability = (typeof PACKAGE_CAPABILITIES)[number];
+
+/** Describe how a declaration differs from what the extension registered. */
+export function capabilityMismatch(
+  declared: readonly PackageCapability[],
+  contribution: ExtensionContributionMetadata,
+): string | null {
+  const actual = PACKAGE_CAPABILITIES.filter(
+    (capability) => contribution[capability].length > 0,
+  );
+  const missing = declared.filter((capability) => !actual.includes(capability));
+  const undeclared = actual.filter(
+    (capability) => !declared.includes(capability),
+  );
+  if (missing.length === 0 && undeclared.length === 0) return null;
+  return `missing: ${missing.join(", ") || "none"}; undeclared: ${undeclared.join(", ") || "none"}`;
+}
+
 /**
  * Extended ragdollExtension field in package.json
  */
@@ -65,7 +92,7 @@ const ExtensionPackageManifestSchema = z
       ),
     canDisable: z.boolean(),
     capabilities: z
-      .array(z.enum(["tools", "slots", "services", "stateChannels"]))
+      .array(z.enum(PACKAGE_CAPABILITIES))
       .refine((values) => new Set(values).size === values.length, {
         message: "capabilities must not contain duplicates",
       }),
@@ -832,24 +859,10 @@ export class ExtensionLoader {
   ): void {
     if (!declared || !contribution) return;
 
-    type PackageCapability = NonNullable<
-      ExtensionPackageManifest["capabilities"]
-    >[number];
-    const actual = new Set<PackageCapability>();
-    if (contribution.tools.length > 0) actual.add("tools");
-    if (contribution.services.length > 0) actual.add("services");
-    if (contribution.stateChannels.length > 0) actual.add("stateChannels");
-    if (contribution.slots.length > 0) actual.add("slots");
-
-    const expected = new Set(declared);
-    const missing = declared.filter((capability) => !actual.has(capability));
-    const undeclared = [...actual].filter(
-      (capability) => !expected.has(capability),
-    );
-    if (missing.length > 0 || undeclared.length > 0) {
+    const mismatch = capabilityMismatch(declared, contribution);
+    if (mismatch) {
       throw new Error(
-        `Package '${packageName}' capability manifest does not match its runtime contribution` +
-          ` (missing: ${missing.join(", ") || "none"}; undeclared: ${undeclared.join(", ") || "none"}).`,
+        `Package '${packageName}' capability manifest does not match its runtime contribution (${mismatch}).`,
       );
     }
   }

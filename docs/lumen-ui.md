@@ -38,6 +38,8 @@ direct button, input and textarea elements outside the shared controls.
   spinner alongside `loadingLabel` (or the normal children). An explicitly
   disabled button stays disabled when loading ends. `IconButton` requires an
   accessible `aria-label`. An icon-only loading state also needs a label.
+- `file-picker-button.tsx`: `FilePickerButton`, an `IconButton` that opens the
+  system file picker and passes the chosen files to `onPick`.
 - `input.tsx`: `TextInput`, `Textarea`, and `Checkbox` preserve
   native values, events, attributes, and React 19 refs. A numeric input still
   exposes `event.currentTarget.valueAsNumber`; callers validate domain values.

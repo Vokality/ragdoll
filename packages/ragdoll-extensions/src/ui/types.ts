@@ -2,6 +2,7 @@ import type {
   ExtensionSlot,
   CanvasPanelConfig,
   DocumentPanelConfig,
+  FormPanelConfig,
   CardsAnswerInput,
   CardsPanelCardBase,
   CardsPanelConfig,
@@ -30,6 +31,7 @@ import type {
 export type {
   CanvasPanelConfig,
   DocumentPanelConfig,
+  FormPanelConfig,
   CardsAnswerInput,
   CardsPanelCardBase,
   CardsPanelConfig,

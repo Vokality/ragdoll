@@ -22,7 +22,8 @@
     "description": "Example weather lookup tools",
     "capabilities": [
       "tools",
-      "slots"
+      "slots",
+      "views"
     ],
     "requiredCapabilities": [],
     "optionalCapabilities": ["config"],

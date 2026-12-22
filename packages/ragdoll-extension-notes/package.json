@@ -38,7 +38,9 @@
     "description": "Save longer writing on a card so chat stays short",
     "capabilities": [
       "tools",
-      "slots"
+      "slots",
+      "views",
+      "references"
     ],
     "requiredCapabilities": [
       "storage",

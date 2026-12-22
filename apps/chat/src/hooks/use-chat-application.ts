@@ -16,6 +16,7 @@ export function useChatApplication(service: ChatService) {
   const actions = useMemo(
     () => ({
       sendMessage: service.sendMessage,
+      answerQuestion: service.answerQuestion,
       stopStreaming: service.stopStreaming,
       changeTheme: service.changeTheme,
       changeVariant: service.changeVariant,

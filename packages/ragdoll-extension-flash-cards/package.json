@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-flash-cards",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Flash cards extension with typed-answer review for Ragdoll",
   "type": "module",
   "license": "MIT",
@@ -38,7 +38,8 @@
     "description": "Learn with study decks and spaced repetition",
     "capabilities": [
       "tools",
-      "slots"
+      "slots",
+      "references"
     ],
     "requiredCapabilities": [
       "storage",

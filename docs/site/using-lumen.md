@@ -4,7 +4,7 @@ Choose a character, ask for help in chat and open cards to work with the results
 
 ## Choosing a character
 
-Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. Select a color theme below the portraits. Each selection saves automatically. Try **Wink**, **Talk**, **Nod**, or **Shake** in the preview without sending a chat message. Talk animates the mouth without playing audio.
+Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. Select a color theme below the portraits. Each selection saves automatically. Try **Wink**, **Talk**, **Nod**, or **Shake** in the preview without sending a chat message. Talk animates the mouth and hands without playing audio.
 
 <img class="app-shot" src="./public/screenshots/lumen-appearance.png" width="450" height="720" alt="Appearance previews Dr. Pip with four expression controls, five character portraits and four themes.">
 
@@ -15,9 +15,19 @@ Open **Settings → Appearance** to choose Pixel, Milo, Zia, Dr. Pip, or Maple. 
 | Enter          | Send the message                                                               |
 | Shift+Enter    | New line                                                                       |
 | Cmd/Ctrl+K     | Focus the composer                                                             |
+| @              | Pick a note, task or other item to attach                                      |
+| Paperclip      | Attach images or text files. You can also paste or drop them                   |
 | Stop           | Cancel the current reply, and any running tool work that supports cancellation |
 
 When you scroll up to read earlier messages, **Jump to latest** takes you back to the newest reply and resumes following the conversation.
+
+### Attach files and items
+
+Type `@` and part of a name to attach a note, a task or a flash card deck. Lumen sends its current text with your message. You can also attach up to five PNG or JPEG images or text files. Images can be 10 MB and text files 64 KB. Lumen removes location and camera details from photos. PDFs aren’t supported.
+
+### Answer questions and approve actions
+
+Sometimes Lumen needs a detail or your approval to continue. A form or an **Allow** button appears in the conversation. Answer it, or choose **Skip** or **Don’t allow**. The question stays if you restart Lumen. Sending another message closes it. Lumen always asks before deleting a note or a task.
 
 Messages render Markdown: emphasis, lists, quotes, code blocks, tables, and task lists. Images in a message appear as links; Lumen doesn't load remote images on its own. Web search sources show up as pills under the reply.
 
@@ -89,7 +99,7 @@ See summaries from Tasks, Weather, Habits and Garden in one card. **Plan my day*
 
 Notes is for writing you want to keep: plans, summaries, drafts. Ask Lumen to save something as a note, then open Notes from the Cards folder in the toolbar. Pick a title to read the note, and use All notes to go back to the list. Note bodies are plain text with line breaks kept, and the list puts the most recently updated note first.
 
-You can keep up to 40 notes. Titles can be 80 characters and bodies 4,000. Ask Lumen to update a note to change its title or body. Delete removes a note permanently. Notes survive restarts, closing the card, and clearing chat history; only the currently open note resets to the list on restart.
+You can keep up to 40 notes. Titles can be 80 characters and bodies 4,000. Ask Lumen to update a note to change its title or body. Ask Lumen to open a note to see it in the conversation. Delete removes a note permanently. Notes survive restarts, closing the card, and clearing chat history; only the currently open note resets to the list on restart.
 
 The working list is a short snapshot of up to five things to handle next. Clicking a row asks the agent to pick up that item. Clearing the list only clears the snapshot here. The emails or other items it pointed to stay where they are.
 
@@ -126,7 +136,7 @@ Stop cancels what hasn't happened yet. Anything that already finished stays done
 
 ## Where data goes
 
-Conversation history, settings, and extension data stay on your computer. Provider keys and connection credentials are stored encrypted. The parts of the conversation and the tool results the agent needs, including note text when a tool reads it, go to your model provider (OpenAI or xAI). Connected services receive the tool calls addressed to them. Lumen needs a network connection to reach the model.
+Conversation history, settings, and extension data stay on your computer. Provider keys and connection credentials are stored encrypted. The parts of the conversation and the tool results the agent needs, including note text when a tool reads it, go to your model provider (OpenAI or xAI). So do the files and items you attach, the contents of the open card and a short summary of what your extensions report, such as the timer. Connected services receive the tool calls addressed to them. Lumen needs a network connection to reach the model.
 
 ## Your name and personal memory
 
@@ -140,7 +150,7 @@ To remove something, ask Lumen to forget it or open Settings → About you → E
 
 ## Check-ins and character reactions
 
-Click the character in chat or focus it and press Space to see a wink or nod without sending a message. The character reacts while Lumen works, when a turn succeeds or fails, and when a timer ends. If you asked for a specific expression during a turn, that expression wins over the usual end-of-turn reaction.
+Click the character in chat or focus it and press Space to see a wink or nod without sending a message. The character reacts while Lumen works, when a turn succeeds or fails, and when a timer ends. If you asked for a specific expression during a turn, that expression wins over the usual end-of-turn reaction. Between reactions the character breathes, sways and swings its arms. It stands still while another window has focus, or when reduced motion or energy saver is on.
 
 When a timer ends, Lumen may post a short message about it. Once you've done something useful in the app, coming back after 15 minutes or more away can also trigger a check-in, at most once every four hours. The agent stays quiet if it has nothing worth saying, and a check-in never starts a task or timer by itself.
 

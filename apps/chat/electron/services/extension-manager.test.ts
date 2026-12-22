@@ -5,25 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createExtension,
-  createHostContext,
   createSlotState,
   type ConfigSchema,
   type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import type { ExtensionPackageDescriptor } from "@vokality/ragdoll-extensions/loader";
-import { RETIRED_BUILT_IN_IDS } from "../built-in-extensions.js";
-import {
+import type {
   ExtensionManager,
-  type BuiltInExtensionDefinition,
-  type ExtensionManagerEventSink,
+  BuiltInExtensionDefinition,
 } from "./extension-manager.js";
 import { ExtensionStorage } from "../infrastructure/extension-storage.js";
-import { ExtensionMessageBus } from "./extension-message-bus.js";
+import { createTestExtensionManager } from "../test-support/test-extension-manager.js";
 import type { ExtensionConversationEventPublisher } from "./conversation-event-service.js";
 import type { ExtensionHostDataStore } from "../infrastructure/extension-host-data-repository.js";
-import type { OAuthRedirectService } from "./oauth-loopback-service.js";
-import { createHostSchedulerCapability } from "./host-scheduler-capability.js";
-import { createHostTimersCapability } from "./host-timers-capability.js";
 
 const host: ExtensionHostEnvironment = { capabilities: new Set() };
 
@@ -33,20 +27,6 @@ const hostData: ExtensionHostDataStore = {
   loadOAuthTokens: async () => null,
   saveOAuthTokens: async () => undefined,
   clearOAuthTokens: async () => undefined,
-};
-
-const oauthRedirects: OAuthRedirectService = {
-  createSession: async () => {
-    throw new Error("OAuth redirect was not expected");
-  },
-  destroy: () => undefined,
-};
-
-const noOpEvents: ExtensionManagerEventSink = {
-  slotStateChanged: () => undefined,
-  slotsChanged: () => undefined,
-  oauthConnected: () => undefined,
-  oauthFailed: () => undefined,
 };
 
 function descriptor(
@@ -85,39 +65,15 @@ function createManager(
   disabledExtensions: readonly string[] = [],
   storageRoot = "/tmp/ragdoll-extension-manager-test",
 ): ExtensionManager {
-  return new ExtensionManager({
-    retiredExtensionIds: RETIRED_BUILT_IN_IDS,
-    packageRoots: [],
+  return createTestExtensionManager({
     builtInExtensions,
-    fileSystem: {
-      readFile: async () => "",
-      readDirectory: async () => [],
-      pathExists: async () => false,
-    },
-    storage: new ExtensionStorage(storageRoot),
-    messageBus: new ExtensionMessageBus(() => undefined),
     conversationEvents,
-    logger: {
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    },
-    signals: createHostContext(console.error).signals,
-    timers: createHostTimersCapability(),
-    scheduler: createHostSchedulerCapability(createHostTimersCapability()),
-    request: fetch,
-    now: Date.now,
     hostData: hostDataStore,
-    oauthRedirects,
     disabledExtensions,
-    openExternal: async () => {},
-    events: {
-      ...noOpEvents,
-      slotStateChanged: onSlotStateChange
-        ? () => onSlotStateChange()
-        : noOpEvents.slotStateChanged,
-    },
+    storage: new ExtensionStorage(storageRoot),
+    events: onSlotStateChange
+      ? { slotStateChanged: () => onSlotStateChange() }
+      : undefined,
   });
 }
 
@@ -1266,7 +1222,23 @@ it("recovers legacy focus, isolates invalid data, and retries without restarting
     expect(
       (await manager.executeTool("setActiveTask", { taskId: "keep" })).success,
     ).toBe(false);
-    await manager.executeTool("clearCompletedTasks", {});
+    await manager.executeTool(
+      "clearCompletedTasks",
+      {},
+      {
+        exchanges: [
+          {
+            request: {
+              kind: "approval",
+              message: "Remove every completed task?",
+              details: [],
+              canRemember: false,
+            },
+            response: { action: "approve", remember: false },
+          },
+        ],
+      },
+    );
     await manager.destroy();
     manager = create();
     await manager.initialize();

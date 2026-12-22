@@ -82,6 +82,17 @@ Use `registry.getToolActivity(name)` to resolve a registered tool's foreground l
 
 For canvas and grid panels, publish an optional `change: { revision, ids }` with the new content. Use a nonnegative integer revision and up to 100 ordered element or cell IDs. The shared renderer animates only new revisions while mounted. Hosts can display the complete snapshot without animation.
 
+## Working inside a conversation
+
+A tool handler receives `context.signal`, which aborts when the user stops the reply, and `context.reportProgress({ current, total, label })`. Its result can do two more things.
+
+- `view: { id, params }` places one of the extension’s `views` in the conversation. The host saves the ID and parameters, and calls `open(params)` to rebuild the panel after a restart.
+- `inputRequired: { message, fields, submitLabel, state }` asks the user a question. The host calls the handler again with `context.input` once they answer.
+
+Set `effect` to `read`, `write` or `destructive`. Hosts ask for approval before a destructive call and show the text from `confirmation(args)`. Use `references` to offer items the user can attach to a message, and `matchReferences` to search them. Hosts can read state channels and open cards to tell the model what is on screen, so keep secrets out of both.
+
+The [author guide](https://vokality.github.io/ragdoll/extensions/conversation.html) has an example of each.
+
 ## Connecting a remote card
 
 The `/slots` entrypoint owns the interaction contract. Bind each request to the same registration that produced the snapshot. Use the current slot state when delivering an action.

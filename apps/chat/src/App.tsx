@@ -77,6 +77,9 @@ export function App({ services }: AppProps) {
       chatService={services.chat}
       characterCommands={services.characterCommands}
       extensionSlots={services.extensionSlots}
+      conversationPanels={services.conversationPanels}
+      conversationApps={services.conversationApps}
+      draftMaterials={services.draftMaterials}
       connections={services.connections}
       extensions={services.extensions}
       reportError={services.reportError}

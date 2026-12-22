@@ -11,8 +11,8 @@ bun run --filter @example/ragdoll-extension-weather build
 
 ## Package contract
 
-`package.json` declares the extension ID, entrypoint, provided tool and card
-capabilities, config schema, and optional `config` host capability.
+`package.json` declares the extension ID, entrypoint, provided tool, card and
+view capabilities, config schema, and optional `config` host capability.
 `src/index.ts` exports one factory. The loader calls `createExtension`
 and passes the host's stored config values; the runtime also reads
 `host.config` so settings changes apply without a factory-only default.
@@ -65,6 +65,10 @@ await loader.loadPackage("@example/ragdoll-extension-weather", {
 Call `getWeather` for Paris and Tokyo. Both appear in `weather.main`. Each section has a **Switch units** action. The framework includes the city’s section ID when routing a click so only that city changes. The card shows sample data and resets when the extension unloads. Switching units leaves the host’s default unchanged.
 
 The tool and card share a map created during activation. Each lookup or click updates that map and publishes a new panel. The host owns transport, focus, pending feedback and error handling. The package smoke test exercises both directions through the installed framework.
+
+## Conversation view
+
+`getWeather` also returns `view: { id: "city", params: { location, units } }`. The host shows that city in the conversation and saves only the ID and parameters. After a restart it calls `open(params)` on the `city` view to rebuild the panel. `open` checks its parameters and returns `null` for a city it does not know. Switching units there changes only that panel, not the card.
 
 ## Tool
 

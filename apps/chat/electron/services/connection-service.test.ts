@@ -4,17 +4,40 @@ import { describe, expect, it } from "bun:test";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { ConnectionService } from "./connection-service.js";
-import type { McpConnectionFactory } from "./mcp-connection-client.js";
+import {
+  ConnectionToolInputError,
+  type McpConnectionClient,
+  type McpConnectionFactory,
+} from "./mcp-connection-client.js";
+import type { InputResponse } from "../../shared/tool-input.js";
 import { ConnectionToolService } from "./connection-tool-service.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
+/** A read-only tool runs without asking the user. */
+function readClient(
+  call: McpConnectionClient["call"] = async () => ({
+    content: [{ type: "text", text: "done" }],
+  }),
+  close = async () => {},
+): McpConnectionClient {
+  return {
+    tools: [
+      {
+        name: "read",
+        inputSchema: { type: "object" },
+        annotations: { readOnlyHint: true },
+      },
+    ],
+    check: (_name, args) => args,
+    call,
+    readResource: async () => ({ contents: [] }),
+    close,
+  };
+}
+
 function setup(
   factory: McpConnectionFactory = {
-    connect: async () => ({
-      tools: [{ name: "read", inputSchema: { type: "object" } }],
-      call: async () => ({ content: [{ type: "text", text: "done" }] }),
-      close: async () => {},
-    }),
+    connect: async () => readClient(),
   },
 ) {
   const storage = createInMemoryStorageRepository();
@@ -221,13 +244,12 @@ describe("connections", () => {
     const { service } = setup({
       connect: async () => {
         const id = ++opened;
-        return {
-          tools: [{ name: "read", inputSchema: { type: "object" } }],
-          call: async () => firstCall.promise,
-          close: async () => {
+        return readClient(
+          async () => firstCall.promise,
+          async () => {
             closed.push(id);
           },
-        };
+        );
       },
     });
     const saved = await service.save(config);
@@ -245,15 +267,15 @@ describe("connections", () => {
   it("keeps the connection when the server itself rejects one call", async () => {
     let closed = 0;
     const { service } = setup({
-      connect: async () => ({
-        tools: [{ name: "read", inputSchema: { type: "object" } }],
-        call: async () => {
-          throw new McpError(ErrorCode.InvalidParams, "bad arguments");
-        },
-        close: async () => {
-          closed += 1;
-        },
-      }),
+      connect: async () =>
+        readClient(
+          async () => {
+            throw new McpError(ErrorCode.InvalidParams, "bad arguments");
+          },
+          async () => {
+            closed += 1;
+          },
+        ),
     });
     const saved = await service.save(config);
     await service.setEnabled(saved.id, true);
@@ -339,6 +361,7 @@ it("starts local servers offline and resumes only enabled remote connections onc
         id,
         name: id,
         enabled: true,
+        allowedTools: [],
         serverUrl,
         authentication: { type: "none" },
       });
@@ -377,4 +400,117 @@ it("starts local servers offline and resumes only enabled remote connections onc
   } finally {
     await service.destroy();
   }
+});
+
+describe("connection approvals", () => {
+  const input = { type: "object" as const };
+  async function connected() {
+    const sent: string[] = [];
+    const fixture = setup({
+      connect: async () => ({
+        tools: [
+          { name: "read", inputSchema: input, annotations: { readOnlyHint: true } },
+          { name: "send", title: "Send message", inputSchema: input },
+        ],
+        check: (_name, args) => {
+          if ("invalid" in args)
+            throw new ConnectionToolInputError("Invalid tool arguments");
+          return args;
+        },
+        call: async (name) => {
+          sent.push(name);
+          return { content: [{ type: "text", text: "done" }] };
+        },
+        readResource: async () => ({ contents: [] }),
+        close: async () => {},
+      }),
+    });
+    const { id } = await fixture.service.save(config);
+    await fixture.service.setEnabled(id, true);
+    const tools = new ConnectionToolService(
+      {
+        getTools: () => [],
+        getToolsForExtension: () => [],
+        executeTool: async () => ({ success: false, error: "unknown" }),
+      },
+      fixture.service,
+    );
+    const call = (
+      toolName: string,
+      args: Record<string, unknown> = {},
+      response?: InputResponse,
+    ) =>
+      tools.executeTool(
+        "lumen_call_connection_tool",
+        { connectionId: id, toolName, arguments: args },
+        response && {
+          exchanges: [
+            {
+              request: {
+                kind: "approval",
+                message: "Allow?",
+                details: [],
+                canRemember: true,
+              },
+              response,
+            },
+          ],
+        },
+      );
+    return { ...fixture, id, sent, call };
+  }
+
+  it("asks before a tool that can change something, but not to read or for invalid input", async () => {
+    const { service, sent, call } = await connected();
+    expect(await call("read")).toMatchObject({ success: true });
+    expect(await call("send", { to: "Dana", count: 2 })).toMatchObject({
+      status: "input-required",
+      request: {
+        kind: "approval",
+        message: "Allow Workspace to run “Send message”?",
+        details: [
+          { label: "to", value: "Dana" },
+          { label: "count", value: "2" },
+        ],
+        canRemember: true,
+      },
+    });
+    expect(await call("send", { invalid: true })).toMatchObject({
+      success: false,
+      error: "Invalid tool arguments",
+    });
+    expect(sent).toEqual(["read"]);
+    expect(
+      await call("send", {}, { action: "approve", remember: false }),
+    ).toMatchObject({ success: true });
+    expect(sent).toEqual(["read", "send"]);
+    expect(await call("send")).toMatchObject({ status: "input-required" });
+    await service.destroy();
+  });
+
+  it("remembers an approval across restarts until it is reset or the server changes", async () => {
+    const { service, storage, id, call } = await connected();
+    await call("send", {}, { action: "approve", remember: true });
+    expect(await call("send")).toMatchObject({ success: true });
+    expect(storage.snapshot().connections[0]?.allowedTools).toEqual(["send"]);
+    expect(service.list()[0]?.allowedTools).toEqual(["send"]);
+    await service.save({
+      id,
+      name: "Renamed",
+      serverUrl: config.serverUrl,
+      authentication: config.authentication,
+    });
+    expect(service.list()[0]?.allowedTools).toEqual(["send"]);
+    await service.resetApprovals(id);
+    expect(storage.snapshot().connections[0]?.allowedTools).toEqual([]);
+
+    await service.allowTool(id, "send");
+    await service.save({
+      ...config,
+      id,
+      serverUrl: "https://different.example/mcp",
+    });
+    expect(service.list()[0]?.allowedTools).toEqual([]);
+    await service.destroy();
+  });
 });

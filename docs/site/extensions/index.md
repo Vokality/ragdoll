@@ -8,6 +8,7 @@ An extension adds tools, state, and optionally an interactive card to Lumen. Lum
 | ----------------------------------------------------- | ----------------------------------------- |
 | Tools from a remote service that already exists       | An [MCP connection](../mcp/index.md)      |
 | Local logic, saved state, or a card                   | A Ragdoll extension                       |
+| A custom web interface for a remote service           | An MCP connection with an [app](../mcp/index.md#apps-from-a-service) |
 | OS integration, credential storage, or app navigation | A host capability or an app-owned control |
 
 Extensions can have tools and no card. A card doesn't need a tool for every button. When the agent should be able to do something the card does, give it a tool that calls the same function the card's button calls.
@@ -35,4 +36,4 @@ In `package.json`, add a `ragdollExtension` object with a stable ID, the entry f
 
 Extensions can't import Electron, Lumen, or another first-party extension, and the core entrypoints can't import React. Storage, OAuth, configuration, notifications, filesystem access, and imports come from host adapters, where the host provides them.
 
-Start with [your first extension](./first-extension.md), then read [cards and host capabilities](./cards-and-host.md).
+Start with [your first extension](./first-extension.md), then read [cards and host capabilities](./cards-and-host.md) and [working inside the conversation](./conversation.md).

@@ -1,6 +1,6 @@
 # Agent instructions
 
-Ragdoll is a Bun 1.4.5 workspace monorepo: a React character framework, a host-agnostic extension framework, first-party extension packages, and the Electron chat app (`lumen`).
+Ragdoll is a Bun 1.5.0 workspace monorepo: a React character framework, a host-agnostic extension framework, first-party extension packages, and the Electron chat app (`lumen`).
 
 Cursor and Claude Code also load [CLAUDE.md](./CLAUDE.md). Keep the shared engineering rules in both files aligned. Architecture detail lives in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
@@ -21,7 +21,7 @@ Focused work uses workspace filters, for example `bun run --filter @vokality/rag
 
 Browser regressions run in an isolated Electron profile. On headless Linux use `xvfb-run -a bun run test:browser`.
 
-CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.5. Tag workflows (`chat-v*`) run the same checks before packaging.
+CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.5.0. Tag workflows (`chat-v*`) run the same checks before packaging.
 
 ## Boundaries
 
@@ -46,7 +46,7 @@ Decision: export `createExtension(config?)`. The loader does not accept a bare e
 
 Slots contain React-free observable state. Serialize with `serializeSlotState` before IPC; that helper strips callbacks and preserves action availability as `canClick`, `canToggle`, and `canSubmit`. Route action descriptors back to the owning callback. Electron IPC channel names are declared once in `IPC_CHANNELS`.
 
-The maintained package shape is [`examples/extension-weather`](./examples/extension-weather). Host OAuth and config rules: [docs/extension-host-oauth.md](./docs/extension-host-oauth.md). Conversation-event rules: [docs/conversation-events.md](./docs/conversation-events.md).
+The maintained package shape is [`examples/extension-weather`](./examples/extension-weather). Host OAuth and config rules: [docs/extension-host-oauth.md](./docs/extension-host-oauth.md). Conversation-event rules: [docs/conversation-events.md](./docs/conversation-events.md). Rules for views, questions, references and live context: [docs/extension-conversation.md](./docs/extension-conversation.md).
 
 ## Engineering rules
 

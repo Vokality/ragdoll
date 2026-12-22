@@ -1,4 +1,8 @@
-import type { ChatMessageDto } from "../../shared/conversation.js";
+import { noMaterials, textDraft } from "../test-support/messages.js";
+import {
+  isChatMessage,
+  type ConversationItem,
+} from "../../shared/conversation.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { describe, expect, it } from "bun:test";
 import type {
@@ -47,9 +51,10 @@ class StubAgentRunner implements AgentRunner {
 
 function createChat(agent = new StubAgentRunner()) {
   const storage = createInMemoryStorageRepository();
-  const projections: ChatMessageDto[][] = [];
+  const projections: ConversationItem[][] = [];
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent(agent),
     (conversation) => projections.push(conversation),
     ignoreError,
@@ -81,18 +86,19 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       ignoreError,
     );
     const callbacks = { streamingText() {}, streamEnded() {} };
-    const first = chat.sendMessage("First", callbacks);
+    const first = chat.sendMessage(textDraft("First"), callbacks);
     await started;
-    const second = chat.sendMessage("Queued", callbacks);
+    const second = chat.sendMessage(textDraft("Queued"), callbacks);
     await chat.destroy();
     expect(await first).toEqual({ success: true });
     expect(await second).toMatchObject({ success: false });
-    expect(await chat.sendMessage("Late", callbacks)).toMatchObject({
+    expect(await chat.sendMessage(textDraft("Late"), callbacks)).toMatchObject({
       success: false,
     });
     expect(await chat.clearConversation()).toMatchObject({ success: false });
@@ -126,6 +132,7 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       ignoreError,
@@ -169,7 +176,7 @@ describe("ChatApplicationService", () => {
     let streamEnded = 0;
 
     expect(
-      await chat.sendMessage(" Hi ", {
+      await chat.sendMessage(textDraft(" Hi "), {
         streamingText: (text) => streamed.push(text),
         streamEnded: () => {
           streamEnded += 1;
@@ -218,7 +225,7 @@ describe("ChatApplicationService", () => {
       turnPolicy: "record-only",
     });
 
-    await chat.sendMessage("What changed?", {
+    await chat.sendMessage(textDraft("What changed?"), {
       streamingText: () => {},
       streamEnded: () => {},
     });
@@ -272,6 +279,7 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       (error) => reportedErrors.push(error),
@@ -308,6 +316,7 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       (error) => reportedErrors.push(error),
@@ -342,6 +351,7 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(new StubAgentRunner()),
       () => {},
       (error) => reportedErrors.push(error),
@@ -375,6 +385,7 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       ignoreError,
@@ -420,16 +431,17 @@ describe("ChatApplicationService", () => {
       runEventTurn: async () => ({ disposition: "silent" }),
     };
     const storage = createInMemoryStorageRepository();
-    const projections: ChatMessageDto[][] = [];
+    const projections: ConversationItem[][] = [];
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       (conversation) => projections.push(conversation),
       ignoreError,
     );
 
     let streamEnded = 0;
-    const turn = chat.sendMessage("Hi", {
+    const turn = chat.sendMessage(textDraft("Hi"), {
       streamingText: () => {},
       streamEnded: () => {
         streamEnded += 1;
@@ -466,13 +478,14 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       ignoreError,
     );
 
     let streamEnded = 0;
-    const turn = chat.sendMessage("Hi", {
+    const turn = chat.sendMessage(textDraft("Hi"), {
       streamingText: () => {},
       streamEnded: () => {
         streamEnded += 1;
@@ -515,13 +528,14 @@ describe("ChatApplicationService", () => {
     const storage = createInMemoryStorageRepository();
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(agent),
       () => {},
       ignoreError,
     );
     const events = new ConversationEventService(storage, eventDependencies);
 
-    const userTurn = chat.sendMessage("Start", {
+    const userTurn = chat.sendMessage(textDraft("Start"), {
       streamingText: () => {},
       streamEnded: () => {},
     });
@@ -558,6 +572,7 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
   const storage = createInMemoryStorageRepository();
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent(agent),
     () => {},
     ignoreError,
@@ -569,7 +584,7 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
       ended += 1;
     },
   };
-  expect(await chat.sendMessage("Check", events)).toEqual({
+  expect(await chat.sendMessage(textDraft("Check"), events)).toEqual({
     success: false,
     error: "Connection interrupted",
     saved: true,
@@ -581,7 +596,7 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
     incomplete: true,
     recovery: expect.objectContaining({ kind: "retry" }),
   });
-  expect(await chat.sendMessage("Continue", events)).toEqual({ success: true });
+  expect(await chat.sendMessage(textDraft("Continue"), events)).toEqual({ success: true });
   expect(storage.snapshot().conversation).toContainEqual({
     id: expect.any(String),
     role: "assistant",
@@ -593,9 +608,10 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
 it("persists and publishes structured citations with user and event responses", async () => {
   const sources = [{ title: "NASA", url: "https://www.nasa.gov/" }];
   const storage = createInMemoryStorageRepository();
-  const published: ConversationEntry[][] = [];
+  const published: ConversationItem[][] = [];
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async (_key, _history, stream) => {
         stream.onText("News.");
@@ -610,7 +626,7 @@ it("persists and publishes structured citations with user and event responses", 
     (conversation) => published.push(conversation),
     ignoreError,
   );
-  await chat.sendMessage("Search", {
+  await chat.sendMessage(textDraft("Search"), {
     streamingText: () => {},
     streamEnded: () => {},
   });
@@ -651,6 +667,7 @@ it("publishes an acknowledgment before slow work, then a separate final answer w
   const order: string[] = [];
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async (_key, _history, events) => {
         events.onText("I'll check.");
@@ -662,10 +679,11 @@ it("publishes an acknowledgment before slow work, then a separate final answer w
       },
       runEventTurn: async () => ({ disposition: "silent" }),
     }),
-    (conversation) => order.push(conversation.at(-1)?.content ?? ""),
+    (conversation) =>
+      order.push(conversation.filter(isChatMessage).at(-1)?.content ?? ""),
     ignoreError,
   );
-  const turn = chat.sendMessage("Check", {
+  const turn = chat.sendMessage(textDraft("Check"), {
     streamingText: () => {},
     streamEnded: () => order.push("ended"),
   });
@@ -682,7 +700,7 @@ it("publishes an acknowledgment before slow work, then a separate final answer w
   expect(order).toEqual(["Check", "I'll check.", "Found it.", "ended"]);
   expect(
     (await chat.getConversation()).filter(
-      (message) => message.role === "assistant",
+      (item) => isChatMessage(item) && item.role === "assistant",
     ),
   ).toHaveLength(2);
 });
@@ -692,6 +710,7 @@ it("cancels after commentary without duplicating it or manufacturing a final ans
   const storage = createInMemoryStorageRepository();
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async (_key, _history, events, signal) => {
         events.onText("I'll check.");
@@ -712,7 +731,7 @@ it("cancels after commentary without duplicating it or manufacturing a final ans
     ignoreError,
   );
   let ends = 0;
-  const turn = chat.sendMessage("Check", {
+  const turn = chat.sendMessage(textDraft("Check"), {
     streamingText: () => {},
     streamEnded: () => {
       ends++;
@@ -748,6 +767,7 @@ it("processes a job published while the last empty queue snapshot is in flight",
         return snapshot;
       },
     },
+    noMaterials,
     configuredAgent(agent),
     () => {},
     ignoreError,
@@ -788,7 +808,7 @@ it("bounds renderer history and projects legacy citations without changing agent
     content: "Saved news.",
     sources: [{ title: "NASA", url: "https://www.nasa.gov/" }],
   });
-  await chat.sendMessage("Next", {
+  await chat.sendMessage(textDraft("Next"), {
     streamingText: () => {},
     streamEnded: () => {},
   });
@@ -803,6 +823,7 @@ it("claims one retry after restart and keeps the question and partial answer wit
   const callbacks = { streamingText() {}, streamEnded() {} };
   const interrupted = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async (_key, _entries, events) => {
         events.onText("Part");
@@ -813,16 +834,17 @@ it("claims one retry after restart and keeps the question and partial answer wit
     () => {},
     ignoreError,
   );
-  await interrupted.sendMessage("Tell me more", callbacks);
+  await interrupted.sendMessage(textDraft("Tell me more"), callbacks);
   const restored = createInMemoryStorageRepository(storage.snapshot());
   const agent = new StubAgentRunner();
   const chat = new ChatApplicationService(
     restored,
+    noMaterials,
     configuredAgent(agent),
     () => {},
     ignoreError,
   );
-  const before = await chat.getConversation();
+  const before = (await chat.getConversation()).filter(isChatMessage);
   const recovery = before.at(-1)?.recovery;
   if (recovery?.kind !== "retry") throw new Error("Missing retry");
   expect(recovery.request.messageId).toBe(before[0]?.id);
@@ -830,8 +852,10 @@ it("claims one retry after restart and keeps the question and partial answer wit
   const second = chat.sendMessage(recovery.request, callbacks);
   expect(await first).toEqual({ success: true });
   expect((await second).success).toBe(false);
-  expect(agent.userConversations).toEqual([[before[0]]]);
-  const after = await chat.getConversation();
+  expect(agent.userConversations).toEqual([
+    restored.snapshot().conversation.slice(0, 1),
+  ]);
+  const after = (await chat.getConversation()).filter(isChatMessage);
   expect(after.map((m) => m.content)).toEqual([
     "Tell me more",
     "Part",
@@ -848,6 +872,7 @@ it("keeps only the current timer phase while offline and does not repeat an unce
   const processed: string[] = [];
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async () => {},
       runEventTurn: async (_key, _entries, trigger) => {

@@ -178,3 +178,43 @@ it("isolates overlapping writes, failed focus and active removal across reload",
     await r.destroy();
   }
 });
+
+it("offers open tasks first as references and names a task before removing it", async () => {
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: () => undefined,
+  });
+  await registry.register(createExtension(), {
+    host: {
+      capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
+      storage: {
+        read: async () => undefined,
+        write: async () => {},
+        delete: async () => {},
+        list: async () => [],
+      },
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+    },
+  });
+  await registry.executeTool("addTask", { text: "Book flights", status: "done" });
+  await registry.executeTool("addTask", { text: "Pack bags" });
+  const [{ provider } = { provider: undefined }] =
+    registry.getReferenceProviders();
+  const { signal } = new AbortController();
+  const found = await provider?.search("", signal);
+  expect(found).toMatchObject([
+    { title: "Pack bags", detail: "To do" },
+    { title: "Book flights", detail: "Done" },
+  ]);
+  const taskId = found?.[0]?.id ?? "";
+  expect(await provider?.read(taskId, signal)).toMatchObject({
+    title: "Pack bags",
+    text: expect.stringContaining("Status: To do"),
+  });
+  expect(registry.getToolConfirmation("removeTask", { taskId })).toBe(
+    "Remove the task “Pack bags”?",
+  );
+  for (const name of ["removeTask", "clearCompletedTasks", "clearAllTasks"])
+    expect(registry.getToolOwner(name)?.effect).toBe("destructive");
+  await registry.destroy();
+});

@@ -43,6 +43,12 @@ export type {
   // Tool execution types
   ValidationResult,
   ToolResult,
+  ToolCompletion,
+  ToolInputRequired,
+  ToolInputAnswer,
+  ToolResultView,
+  ToolEffect,
+  ToolCallOptions,
   ToolHandler,
   ToolValidator,
   ToolExecutionContext,
@@ -56,6 +62,10 @@ export type {
   ExtensionServiceHandler,
   ExtensionServiceContext,
   ExtensionStateChannel,
+  ExtensionView,
+  ExtensionReferenceProvider,
+  ReferenceItem,
+  ReferenceContent,
   RagdollExtension,
   ExtensionCapabilityType,
   ExtensionContributionMetadata,
@@ -124,6 +134,21 @@ export {
   z,
 } from "./types/config-schema.js";
 
+export {
+  FORM_TEXT_MAX_LENGTH,
+  formFieldsSchema,
+  formValuesSchema,
+  initialFormValues,
+  parseFormValues,
+  toolInputRequestSchema,
+  type FormSubmission,
+  type ToolInputRequest,
+} from "./form.js";
+
+export { matchReferences } from "./references.js";
+
+export { presetIconSchema } from "./preset-icon.js";
+
 // Host config capability
 export type { HostConfigCapability } from "./types/host-environment.js";
 export {
@@ -159,6 +184,7 @@ export type {
   CardsPanelRevealed,
   CardsPanelConfig,
   DocumentPanelConfig,
+  FormPanelConfig,
   PanelConfig,
   SlotState,
   SlotStateCallback,
@@ -175,6 +201,7 @@ export type {
   SerializedGridPanelConfig,
   SerializedCardsPanelConfig,
   SerializedDocumentPanelConfig,
+  SerializedFormPanelConfig,
   SerializedPanelConfig,
   SerializedSlotState,
 } from "./slots.js";

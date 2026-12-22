@@ -1,3 +1,4 @@
+import { noAttachments } from "../test-support/messages.js";
 import { expect, it } from "bun:test";
 import { z } from "zod";
 import {
@@ -127,7 +128,13 @@ for (const id of ["openai", "grok"] as const) {
           getTools: () => registry.getAllTools(),
           getToolsForExtension: (extensionId) =>
             registry.getToolsByExtension(extensionId),
-          executeTool: (name, input) => registry.executeTool(name, input),
+          executeTool: async (name, input) => {
+            const { success, data, error } = await registry.executeTool(
+              name,
+              input,
+            );
+            return { success, data, error };
+          },
         },
         {
           model: provider.info.model,
@@ -138,6 +145,7 @@ for (const id of ["openai", "grok"] as const) {
         },
         provider.sessions,
         new ToolHistoryService(storage),
+        noAttachments,
       );
       await runner.runUserTurn(
         "test-key",
@@ -312,6 +320,7 @@ for (const id of ["openai", "grok"] as const) {
       config,
       provider.sessions,
       new ToolHistoryService(createInMemoryStorageRepository()),
+      noAttachments,
     );
     await runner.runUserTurn(
       `${id}-secret`,

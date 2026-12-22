@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { formValuesSchema, parseFormValues } from "./form.js";
+import type { ConfigValues } from "./types/config-schema.js";
 import type {
   ListPanelItem,
   ListPanelSection,
@@ -17,6 +19,11 @@ export const slotActionRequestSchema = z.discriminatedUnion("actionType", [
     actionType: z.literal("entry-submit"),
     actionId: id,
     payload: z.string().trim().min(1).max(100),
+  }),
+  z.strictObject({
+    actionType: z.literal("form-submit"),
+    actionId: id,
+    payload: formValuesSchema,
   }),
   z.strictObject({ actionType: z.literal("panel-action"), actionId: id }),
   z.strictObject({ actionType: z.literal("cell-click"), actionId: id }),
@@ -64,6 +71,24 @@ export function hydrateSlotState(
     case "canvas":
     case "document":
       return { ...slot, panel: { ...panel, actions } };
+    case "form": {
+      const { canSubmit, ...form } = panel;
+      return {
+        ...slot,
+        panel: {
+          ...form,
+          actions,
+          onSubmit: canSubmit
+            ? (payload: ConfigValues) =>
+                send({
+                  actionType: "form-submit",
+                  actionId: form.formId,
+                  payload,
+                })
+            : undefined,
+        },
+      };
+    }
     case "list": {
       const { canSubmit, ...list } = panel;
       const entry = panel.entry;
@@ -193,6 +218,19 @@ export async function dispatchSlotAction(
       )
         break;
       await panel.onSubmit(request.payload);
+      return;
+    }
+    case "form-submit": {
+      if (
+        panel.type !== "form" ||
+        panel.formId !== actionId ||
+        !panel.onSubmit
+      )
+        break;
+      const submission = parseFormValues(panel.fields, request.payload);
+      if (!submission.success)
+        throw new Error(Object.values(submission.errors).join(". "));
+      await panel.onSubmit(submission.values);
       return;
     }
     case "answer-submit": {

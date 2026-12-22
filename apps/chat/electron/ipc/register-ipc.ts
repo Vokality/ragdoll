@@ -12,6 +12,7 @@ import type { IpcMain, IpcMainInvokeEvent } from "electron";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { ApiKeyService } from "../services/api-key-service.js";
 import type { ChatApplicationService } from "../services/chat-application-service.js";
+import type { ConversationViewService } from "../services/conversation-view-service.js";
 import type { ExtensionManager } from "../services/extension-manager.js";
 import type { ExtensionOperationsService } from "../services/extension-operations-service.js";
 import type { ExternalNavigationService } from "../services/external-navigation-service.js";
@@ -22,6 +23,9 @@ import { registerExtensionIpc } from "./register-extension-ipc.js";
 import { registerSettingsIpc } from "./register-settings-ipc.js";
 import { registerShellIpc } from "./register-shell-ipc.js";
 import { registerCharacterIpc } from "./register-character-ipc.js";
+import type { ConversationAppService } from "../services/conversation-app-service.js";
+import type { AttachmentService } from "../services/attachment-service.js";
+import type { ReferenceService } from "../services/reference-service.js";
 import type { ExtensionMessageBus } from "../services/extension-message-bus.js";
 
 export interface IpcServices {
@@ -32,6 +36,10 @@ export interface IpcServices {
   connections: ConnectionService;
   apiKeys: ApiKeyService;
   chat: ChatApplicationService;
+  views: ConversationViewService;
+  apps: ConversationAppService;
+  attachments: AttachmentService;
+  references: ReferenceService;
   extensions: ExtensionManager;
   cards: ExtensionCardService;
   extensionOperations: ExtensionOperationsService;
@@ -61,7 +69,15 @@ export function registerIpc(
     });
     registerConnectionIpc(registrar, services.connections);
     registerAuthIpc(registrar, services.apiKeys);
-    registerChatIpc(registrar, services.chat, services.activity);
+    registerChatIpc(
+      registrar,
+      services.chat,
+      services.activity,
+      services.views,
+      services.apps,
+      services.attachments,
+      services.references,
+    );
     registerExtensionIpc(
       registrar,
       services.extensions,

@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerAppScheme } from "./app-documents.js";
 import { LumenApplication } from "./lumen-application.js";
 import { createMainProcessConfig } from "./main-process-config.js";
 import { QuitCoordinator } from "./services/quit-coordinator.js";
@@ -24,6 +25,7 @@ function reportFailure(context: string, error: unknown): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  registerAppScheme();
   app.on("before-quit", shutdown.beforeQuit);
   app.on("second-instance", () => {
     if (!shutdown.isQuitting) application?.focusWindow();

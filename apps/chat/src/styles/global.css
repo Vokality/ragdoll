@@ -239,7 +239,7 @@ textarea,
   border-radius: 26px;
   border: 1.5px solid var(--border-strong);
   box-shadow: var(--shadow);
-  padding: 6px 7px 6px 18px;
+  padding: 6px 7px;
   transition:
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
@@ -406,8 +406,9 @@ textarea,
   font-size: 11px;
   color: var(--text-muted);
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
+  gap: 2px 14px;
   transition: opacity var(--transition-fast);
 }
 .input-hint kbd {
@@ -1004,7 +1005,7 @@ dialog.modal-card::backdrop {
 }
 @media (max-width: 399px) {
   .input-hint {
-    gap: 8px;
+    gap: 2px 8px;
     font-size: 10px;
   }
   .suggestion-options .chip {

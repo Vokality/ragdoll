@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { ToolDefinition, ToolResult } from "@vokality/ragdoll-extensions";
+import type { ToolDefinition } from "@vokality/ragdoll-extensions";
+import type {
+  AgentToolCallOptions,
+  AgentToolOutcome,
+} from "../domain/tool-outcome.js";
 import type { AgentToolService } from "./agent-service.js";
 import type { ExtensionCardService } from "./extension-card-service.js";
 
@@ -106,9 +110,10 @@ export class AppToolService implements AgentToolService {
   async executeTool(
     name: string,
     args: Record<string, unknown>,
-  ): Promise<ToolResult> {
+    options?: AgentToolCallOptions,
+  ): Promise<AgentToolOutcome> {
     if (!CARD_TOOLS.some((tool) => tool.function.name === name)) {
-      return this.extensions.executeTool(name, args);
+      return this.extensions.executeTool(name, args, options);
     }
     try {
       if (name === "lumen_open_card") {

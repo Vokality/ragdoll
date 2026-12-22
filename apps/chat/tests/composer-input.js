@@ -6,6 +6,15 @@ import { composerFocusShortcutLabel } from "../src/platform.ts";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const root = createRoot(document.getElementById("root"));
 const sent = [];
+const text = (content) => ({ content, attachmentIds: [], references: [] });
+const materials = {
+  attach: async () => {
+    throw new Error("Unexpected attachment");
+  },
+  discard: () => {},
+  preview: async () => null,
+  search: async () => [],
+};
 const check = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -34,6 +43,7 @@ try {
               console.error,
             ),
           },
+          materials,
           onSend: async (message) => {
             sent.push(message);
             return true;
@@ -102,7 +112,7 @@ try {
   });
   await act(async () => input.dispatchEvent(submit));
   check(
-    sent.length === 1 && sent[0] === "こんにちは",
+    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(text("こんにちは")),
     "Normal Enter must send the completed draft once",
   );
   check(
@@ -116,6 +126,7 @@ try {
           StrictMode,
           null,
           React.createElement(ChatInput, {
+            materials,
             onSend: async () => true,
             onStop: () => {},
             isBusy,

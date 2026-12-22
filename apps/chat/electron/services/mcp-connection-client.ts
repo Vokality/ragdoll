@@ -6,7 +6,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
-import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  Tool,
+  CallToolResult,
+  ReadResourceResult,
+} from "@modelcontextprotocol/sdk/types.js";
+import { APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import type { OAuthRedirectService } from "./oauth-loopback-service.js";
 import {
@@ -16,13 +21,23 @@ import {
 
 export class ConnectionToolInputError extends Error {}
 
+function createClient(): Client {
+  return new Client(
+    { name: "Lumen", version: "1.0.0" },
+    { capabilities: APP_CLIENT_CAPABILITIES },
+  );
+}
+
 export interface McpConnectionClient {
   tools: readonly Tool[];
+  /** Throws a ConnectionToolInputError the model can correct. */
+  check(name: string, args: Record<string, unknown>): Record<string, unknown>;
   call(
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<CallToolResult>;
+  readResource(uri: string, signal?: AbortSignal): Promise<ReadResourceResult>;
   close(): Promise<void>;
 }
 export interface McpConnectionFactory {
@@ -124,7 +139,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
             ? { headers: { Authorization: `Bearer ${stored.bearerToken}` } }
             : undefined,
       });
-    let client = new Client({ name: "Lumen", version: "1.0.0" });
+    let client = createClient();
     const cancel = () => {
       provider?.endInteractive();
       void client.close().catch(() => undefined);
@@ -146,7 +161,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
           throw error;
         await provider.finishAuthorization();
         await client.close();
-        client = new Client({ name: "Lumen", version: "1.0.0" });
+        client = createClient();
         await client.connect(createTransport());
       }
       provider?.endInteractive();
@@ -174,34 +189,42 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
           validator.getValidator<Record<string, unknown>>(tool.inputSchema),
         ]),
       );
+      const check: McpConnectionClient["check"] = (name, args) => {
+        const validate = validators.get(name);
+        if (!validate)
+          throw new ConnectionToolInputError(
+            "Unknown connection tool; discover the available tools first",
+          );
+        const validated = validate(args);
+        if (!validated.valid)
+          throw new ConnectionToolInputError(
+            `Invalid tool arguments: ${validated.errorMessage}`,
+          );
+        return validated.data;
+      };
+      const requestOptions = (callSignal?: AbortSignal) => ({
+        signal: AbortSignal.any([signal, ...(callSignal ? [callSignal] : [])]),
+        timeout: 60_000,
+      });
       return {
         tools,
+        check,
         call: async (name, args, callSignal) => {
           signal.throwIfAborted();
-          const validate = validators.get(name);
-          if (!validate)
-            throw new ConnectionToolInputError(
-              "Unknown connection tool; discover the available tools first",
-            );
-          const validated = validate(args);
-          if (!validated.valid)
-            throw new ConnectionToolInputError(
-              `Invalid tool arguments: ${validated.errorMessage}`,
-            );
+          const checked = check(name, args);
           await provider?.ensureFresh();
           return CallToolResultSchema.parse(
             await client.callTool(
-              { name, arguments: validated.data },
+              { name, arguments: checked },
               CallToolResultSchema,
-              {
-                signal: AbortSignal.any([
-                  signal,
-                  ...(callSignal ? [callSignal] : []),
-                ]),
-                timeout: 60_000,
-              },
+              requestOptions(callSignal),
             ),
           );
+        },
+        readResource: async (uri, callSignal) => {
+          signal.throwIfAborted();
+          await provider?.ensureFresh();
+          return client.readResource({ uri }, requestOptions(callSignal));
         },
         close,
       };

@@ -1,6 +1,6 @@
 {
   "name": "lumen",
-  "version": "0.1.12",
+  "version": "0.1.18",
   "private": true,
   "author": "lemuel@vokality.com",
   "license": "MIT",
@@ -41,10 +41,10 @@
     "test:browser": "bun run scripts/build-renderer.ts && bun run scripts/test-browser.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@fontsource-variable/fredoka": "^5.3.1",
     "@fontsource-variable/nunito": "^5.3.1",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@phosphor-icons/react": "^2.1.10",
     "@vokality/ragdoll": "workspace:*",
     "@vokality/ragdoll-extension-canvas": "workspace:*",
@@ -61,13 +61,13 @@
     "@vokality/ragdoll-extension-working-list": "workspace:*",
     "@vokality/ragdoll-extensions": "workspace:*",
     "mdast-util-from-markdown": "^2.1.0",
-    "openai": "^7.74.0",
+    "openai": "^7.80.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "semver": "^7.8.6",
-    "tar": "^8.1.7",
+    "tar": "^8.1.12",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -75,7 +75,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@types/semver": "^7.8.0",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "typescript": "catalog:"
   }

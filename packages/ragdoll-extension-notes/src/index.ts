@@ -5,22 +5,26 @@
  * - notes_write: Create or replace a note
  * - notes_list: Read titles and excerpts
  * - notes_get: Read one full note
- * - notes_open: Show a note on the card
+ * - notes_open: Show a note in the conversation
  * - notes_delete: Remove a note
  */
 
 import {
   createExtension as defineExtension,
   createOperationQueue,
+  matchReferences,
   z,
   type ExtensionHostEnvironment,
+  type ExtensionReferenceProvider,
   type ExtensionRuntimeContribution,
   type ExtensionTool,
+  type ExtensionView,
   type RagdollExtension,
   type ToolParameterSchema,
   type ToolResult,
 } from "@vokality/ragdoll-extensions";
 import {
+  createDerivedSlotState,
   createSlotState,
   type SlotState,
 } from "@vokality/ragdoll-extensions/slots";
@@ -225,8 +229,10 @@ async function createRuntime(
     schema: T,
     parameters: ToolParameterSchema,
     run: (args: z.output<T>) => Promise<ToolResult>,
+    options: Pick<ExtensionTool, "effect" | "confirmation"> = {},
   ): ExtensionTool {
     return {
+      ...options,
       definition: {
         type: "function",
         function: { name, description, parameters },
@@ -251,11 +257,61 @@ async function createRuntime(
     };
   }
 
+  const noteView: ExtensionView = {
+    id: "note",
+    label: "Note",
+    icon: "notebook",
+    open: (params) => {
+      const parsed = noteIdArgsSchema.safeParse(params);
+      if (!parsed.success) return null;
+      const { noteId } = parsed.data;
+      const find = () => state.notes.find((note) => note.id === noteId);
+      const opened = find();
+      if (!opened) return null;
+      return createDerivedSlotState({
+        getSourceState: find,
+        subscribeToSource: (callback) => slotState.subscribe(callback),
+        deriveState: (note): SlotState => ({
+          badge: null,
+          visible: note !== undefined,
+          panel: {
+            type: "document",
+            title: note?.title ?? opened.title,
+            body: note?.body ?? "This note was deleted.",
+          },
+        }),
+      });
+    },
+  };
+
+  const noteReferences: ExtensionReferenceProvider = {
+    id: "notes",
+    label: "Notes",
+    icon: "notebook",
+    search: (query) =>
+      matchReferences(
+        sortedNotes(state.notes).map((note) => ({
+          id: note.id,
+          title: note.title,
+          detail: excerpt(note.body),
+        })),
+        query,
+      ),
+    read: (noteId) => {
+      const note = state.notes.find((candidate) => candidate.id === noteId);
+      return note
+        ? { title: note.title, text: `Note ID: ${note.id}\n\n${note.body}` }
+        : null;
+    },
+  };
+
   return {
+    views: [noteView],
+    references: [noteReferences],
     tools: [
       tool(
         "notes_write",
-        "Save a longer plain-text note on the notes card instead of putting it in the chat bubble. Use this for plans, summaries, drafts, research, and any writing that would overflow a short message. Then open the card with lumen_open_card using slotId notes.main. Opening is a separate app tool. Pass id to update an existing note. The chat reply should name the note and stay brief; do not paste the body.",
+        "Save a longer plain-text note on the notes card instead of putting it in the chat bubble. Use this for plans, summaries, drafts, research, and any writing that would overflow a short message. Then show it in the conversation with notes_open, or open the card with lumen_open_card using slotId notes.main. Pass id to update an existing note. The chat reply should name the note and stay brief; do not paste the body.",
         writeNoteArgsSchema,
         writeNoteParameters,
         ({ id, title, body }) =>
@@ -325,10 +381,15 @@ async function createRuntime(
       ),
       tool(
         "notes_open",
-        "Show one note's full body on the notes card. Then open the card with lumen_open_card using slotId notes.main if it is not already visible.",
+        "Show one note's full body to the user in the conversation. The panel stays up to date, so do not call this again after editing a note that is already shown.",
         noteIdArgsSchema,
         noteIdParameters,
-        ({ noteId }) => selectNote(noteId),
+        async ({ noteId }) => {
+          const result = await selectNote(noteId);
+          return result.success
+            ? { ...result, view: { id: noteView.id, params: { noteId } } }
+            : result;
+        },
       ),
       tool(
         "notes_delete",
@@ -336,6 +397,17 @@ async function createRuntime(
         noteIdArgsSchema,
         noteIdParameters,
         ({ noteId }) => removeNote(noteId),
+        {
+          effect: "destructive",
+          confirmation: ({ noteId }) => {
+            const note = state.notes.find(
+              (candidate) => candidate.id === noteId,
+            );
+            return note
+              ? `Delete the note “${note.title}”?`
+              : "Delete this note?";
+          },
+        },
       ),
     ],
     slots: [

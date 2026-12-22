@@ -6,7 +6,7 @@ Lumen is the Electron app in the [Ragdoll monorepo](../../README.md). It hosts f
 
 ## Run locally
 
-From the repository root, with Bun 1.4.5 installed:
+From the repository root, with Bun 1.5.0 installed:
 
 ```bash
 bun install --frozen-lockfile

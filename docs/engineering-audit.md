@@ -19,7 +19,7 @@ This audit covered the character framework, extension framework and first-party 
 
 The original audit run (before subsequent workspace changes) passed all six gates below: 637 tests across 11 workspaces, full app/library builds, type checking and architecture checks, repository lint, all nine packed packages, and the Electron suite. `git diff --check` also passed.
 
-Run the repository gates from the root with Bun 1.4.5:
+Run the repository gates from the root with Bun 1.5.0:
 
 ```sh
 bun run build

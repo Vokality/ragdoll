@@ -27,6 +27,8 @@ import { EyeSlashIcon } from "@phosphor-icons/react/dist/csr/EyeSlash";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/dist/csr/GlobeHemisphereWest";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
+import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
 import { KeyIcon } from "@phosphor-icons/react/dist/csr/Key";
 
 const glyphs = {
@@ -61,6 +63,8 @@ const glyphs = {
   external: ArrowUpRightIcon,
   globe: GlobeHemisphereWestIcon,
   key: KeyIcon,
+  attach: PaperclipIcon,
+  file: FileTextIcon,
 };
 
 /** Duotone fills the space inside these strokes, so an X or an arrow looks smudged. */
@@ -72,6 +76,7 @@ const strokes = new Set<keyof typeof glyphs>([
   "close",
   "arrow-right",
   "external",
+  "attach",
 ]);
 
 /** Decorative icons inherit the control's color and accessible name. */

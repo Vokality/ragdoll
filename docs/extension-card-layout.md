@@ -15,7 +15,7 @@ With several visible slots, `SlotDock` opens a group of buttons and focuses the 
 | -------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Identity | `PanelFrame.title`                                          | Fixed header, stable extension name, host-reserved leading avatar space, close control on the right.                                                             |
 | State    | `PanelFrame.status`, `PanelFrame.progress`                  | Compact header state and progress; use these instead of adding status rows to a list or replacing the title with a changing state.                               |
-| Content  | `ListPanelConfig`, `GridPanelConfig`, `CardsPanelConfig`, `CanvasPanelConfig`, `ScenePanelConfig`, or `DocumentPanelConfig` | Takes the remaining height. Lists and documents scroll; boards fit the available width and height; study text scrolls within its face.                                         |
+| Content  | `ListPanelConfig`, `GridPanelConfig`, `CardsPanelConfig`, `CanvasPanelConfig`, `ScenePanelConfig`, `DocumentPanelConfig`, or `FormPanelConfig` | Takes the remaining height. Lists and documents scroll; boards fit the available width and height; study text scrolls within its face.                                         |
 | Controls | `PanelFrame.actions`, study `answerInput`                   | Fixed footer, ordered actions, consistent button sizing. Study answer input and submit occupy this same region. Controls remain available while content scrolls. |
 
 `PanelFrame` is the shared React-free contract inherited by each panel kind.
@@ -43,8 +43,8 @@ Lumen binds actions to the current extension instance. A stale control cannot in
   order; the renderer does not infer priority from an extension-specific ID.
 - Keep section actions attached to their section. Scene controls follow their subject. Other panel actions go in the footer, including empty and completed states.
 - Choose lists for growing collections, documents for long-form text, and small
-  grids for bounded boards. Avoid using list rows to simulate toolbars, progress
-  bars, forms, or a note body.
+  grids for bounded boards. Use a form to collect several answers. Avoid using
+  list rows to simulate toolbars, progress bars, forms, or a note body.
 - Use `answerInput` for study submission. It stays beside the other footer controls;
   the host handles pending and failed submissions without replacing the input.
 - Supply meaningful empty messages that explain the next step in user language.
@@ -97,6 +97,16 @@ The first-party `@vokality/ragdoll-extension-canvas` package owns document persi
 A `DocumentPanelConfig` contributes a plain-text `body` to the standard header/content/footer layout. The renderer preserves line breaks and scrolls the body; it does not interpret markup. `serializeSlotState` copies the body and removes footer callbacks; hosts restore standard `panel-action` handlers as for canvas.
 
 The first-party `@vokality/ragdoll-extension-notes` package owns note persistence and list/detail projection. It contributes `notes.main` and stores a validated `{ notes }` document before publishing a new slot state. Selected-note identity remains runtime view state; opening a note or returning to the list does not write storage. Writing a note does not open the card; use the host's card tools independently.
+
+## Form panels
+
+A `FormPanelConfig` describes up to 12 fields with the same definitions as extension settings: text, number, yes or no, and choice. Secrets are rejected because answers can reach the model. The shared renderer shows labels, defaults and errors, and only submits values that match the fields. `onSubmit` receives those values. Reject it to show an error and keep what the user typed.
+
+Give each form a `formId`. The same ID keeps unfinished input while the panel updates. A new ID clears it. IPC sends `form-submit` with the form ID, so a late submission cannot reach a different form.
+
+## Panels in the conversation
+
+The same panel kinds work inside the conversation through [conversation views](./extension-conversation.md#views). There, a panel grows with its content up to a maximum height and has no close button.
 
 ## List entry and illustrated scenes
 

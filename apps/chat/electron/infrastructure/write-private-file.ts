@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 /** Replace a private file atomically; establish permissions before committing. */
 export async function writePrivateFile(
   filePath: string,
-  contents: string,
+  contents: string | Uint8Array,
 ): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${randomUUID()}.tmp`;

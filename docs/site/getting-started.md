@@ -54,7 +54,7 @@ Next, read about [the other built-in features](./using-lumen.md) or [connect an 
 
 Open the installed app again to pick up where you left off. Lumen stores conversations, settings and extension data locally.
 
-To build from source, install Git and Bun 1.4.5, then run these commands in a terminal.
+To build from source, install Git and Bun 1.5.0, then run these commands in a terminal.
 
 ```bash
 git clone https://github.com/Vokality/ragdoll.git

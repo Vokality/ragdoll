@@ -20,11 +20,14 @@ import {
   useEffect,
   useLayoutEffect,
   useCallback,
+  useId,
   type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from "react";
 import { SLOT_ANSWER_MAX_LENGTH } from "../slot-actions.js";
+import { initialFormValues, parseFormValues } from "../form.js";
+import { FormFields } from "./form-fields.js";
 import { usePanelChange } from "./use-panel-change.js";
 import { CanvasPanel } from "./canvas-panel.js";
 import { downloadCanvasSvg } from "./download-canvas.js";
@@ -40,6 +43,7 @@ import type {
   GridPanelConfig,
   CardsPanelConfig,
   DocumentPanelConfig,
+  FormPanelConfig,
   CardsPanelResult,
   GridPanelCell,
   GridPanelResult,
@@ -185,6 +189,31 @@ export function InlineSlotPanel({
   );
 }
 
+/**
+ * A panel in the flow of a conversation. It has no close button, and it grows
+ * with its content up to a limit instead of filling a fixed card.
+ */
+export function EmbeddedPanel({
+  panel,
+  icon = null,
+}: {
+  panel: PanelConfig;
+  icon?: PresetIconName | null;
+}) {
+  return (
+    <section
+      className="inline-slot-panel embedded-slot-panel"
+      data-panel={panel.type}
+      aria-label={panel.title}
+    >
+      <style>{panelStyles}</style>
+      <PanelIcon value={icon}>
+        <PanelContent panel={panel} />
+      </PanelIcon>
+    </section>
+  );
+}
+
 function CanvasControls({
   panel,
 }: {
@@ -242,7 +271,7 @@ function PanelContent({
   onClose,
 }: {
   panel: PanelConfig;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   switch (panel.type) {
     case "scene": {
@@ -262,6 +291,10 @@ function PanelContent({
         >
           <CanvasPanel document={panel.document} change={panel.change} />
         </PanelLayout>
+      );
+    case "form":
+      return (
+        <FormPanel key={panel.formId} config={panel} onClose={onClose} />
       );
     case "document":
       return <DocumentPanel config={panel} onClose={onClose} />;
@@ -289,7 +322,7 @@ function PanelLayout({
   pending = false,
 }: {
   panel: PanelFrame;
-  onClose: () => void;
+  onClose?: () => void;
   children: ReactNode;
   input?: ReactNode;
   pending?: boolean;
@@ -333,14 +366,16 @@ function PanelLayout({
           )}
         </div>
         {sizeControl}
-        <button
-          type="button"
-          onClick={onClose}
-          className="slot-panel-icon-button slot-panel-close"
-          aria-label="Close"
-        >
-          <CloseIcon />
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="slot-panel-icon-button slot-panel-close"
+            aria-label="Close"
+          >
+            <CloseIcon />
+          </button>
+        )}
       </header>
       {children}
       {(input || !!panel.actions?.length) && (
@@ -456,12 +491,98 @@ function EmptyState({ message }: { message: string }) {
 }
 
 // =============================================================================
+// Form Panel Renderer
+// =============================================================================
+
+function FormPanel({
+  config,
+  onClose,
+}: {
+  config: FormPanelConfig;
+  onClose?: () => void;
+}) {
+  const formId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const [values, setValues] = useState(() => initialFormValues(config.fields));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const submission = usePanelAction();
+  const { onSubmit } = config;
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!onSubmit) return;
+    const result = parseFormValues(config.fields, values);
+    setErrors(result.success ? {} : result.errors);
+    if (result.success) {
+      void submission.run(() => onSubmit(result.values));
+      return;
+    }
+    const first = Object.keys(config.fields).find((key) => result.errors[key]);
+    if (first)
+      form.current
+        ?.querySelector<HTMLElement>(`[data-field="${CSS.escape(first)}"]`)
+        ?.focus();
+  };
+  return (
+    <PanelLayout
+      panel={config}
+      onClose={onClose}
+      pending={submission.pending}
+      input={
+        <button
+          type="submit"
+          form={formId}
+          className="slot-panel-action"
+          data-variant="primary"
+          disabled={!onSubmit}
+          aria-disabled={submission.pending || undefined}
+          aria-busy={submission.pending || undefined}
+        >
+          {submission.pending ? "Sending…" : (config.submitLabel ?? "Submit")}
+        </button>
+      }
+    >
+      <form
+        id={formId}
+        ref={form}
+        noValidate
+        className="slot-panel-body slot-panel-form"
+        style={styles.content}
+        onSubmit={handleSubmit}
+      >
+        {config.message && (
+          <p className="slot-panel-form-message">{config.message}</p>
+        )}
+        <FormFields
+          fields={config.fields}
+          values={values}
+          errors={errors}
+          disabled={!onSubmit}
+          onChange={(key, value) =>
+            setValues((current) => {
+              const next = { ...current };
+              if (value === undefined) delete next[key];
+              else next[key] = value;
+              return next;
+            })
+          }
+        />
+        {submission.error && (
+          <p className="slot-panel-error" role="alert">
+            {submission.error}
+          </p>
+        )}
+      </form>
+    </PanelLayout>
+  );
+}
+
+// =============================================================================
 // Document Panel Renderer
 // =============================================================================
 
 interface DocumentPanelProps {
   config: DocumentPanelConfig;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 function DocumentPanel({ config, onClose }: DocumentPanelProps) {
@@ -495,7 +616,7 @@ function DocumentPanel({ config, onClose }: DocumentPanelProps) {
 
 interface CardsPanelProps {
   config: CardsPanelConfig;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 function useCardAnswer(config: CardsPanelConfig) {
@@ -641,7 +762,7 @@ function CardsResultBanner({ result }: CardsResultBannerProps) {
 
 interface GridPanelProps {
   config: GridPanelConfig;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 function animateMarks(nodes: Element[]) {
@@ -787,7 +908,7 @@ function GridCell({ cell, index, pending, onSelect }: GridCellProps) {
 
 interface ListPanelProps {
   config: ListPanelConfig;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 function ListEntry({
@@ -1611,6 +1732,49 @@ const panelStyles = `
     overflow-wrap: anywhere;
   }
   .slot-panel-footer .slot-panel-error { min-width: 140px; }
+  .slot-panel-form { display: grid; align-content: start; gap: 14px; }
+  .slot-panel-form-message {
+    margin: 0;
+    color: var(--text-primary, #f1f5f9);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .slot-panel-field { display: grid; gap: 5px; min-width: 0; }
+  .slot-panel-field-label { color: var(--text-primary, #f1f5f9); font-size: 13px; font-weight: 700; }
+  .slot-panel-field-optional { color: var(--text-muted, #94a3b8); font-weight: 500; }
+  .slot-panel-field-description { margin: 0; color: var(--text-muted, #94a3b8); font-size: 12px; line-height: 1.4; }
+  .slot-panel-field .slot-panel-input { width: 100%; }
+  .slot-panel-field select.slot-panel-input {
+    appearance: none;
+    padding-right: 32px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .slot-panel-field textarea.slot-panel-input { min-height: 72px; resize: vertical; }
+  .slot-panel-field .slot-panel-input[aria-invalid="true"] { border-color: var(--error, #f87171); }
+  .slot-panel-field-check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+  .slot-panel-field-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent, #5a9bc4); }
+  .slot-panel-field-check input:focus-visible { outline: 2px solid var(--accent, #5a9bc4); outline-offset: 2px; }
+
+  /* In a conversation, text panels grow with their content. Panels that draw to
+     fit their box need a definite height. */
+  .embedded-slot-panel {
+    height: auto;
+    max-height: 420px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong, rgba(148, 163, 184, 0.3));
+    border-radius: 18px;
+    background: var(--bg-secondary, #1e293b);
+    --slot-panel-header-padding: 10px 14px;
+  }
+  .embedded-slot-panel .slot-panel-header { min-height: 0 !important; }
+  .embedded-slot-panel:is([data-panel="grid"], [data-panel="cards"], [data-panel="canvas"], [data-panel="scene"]) { height: 340px; }
+
   .slot-panel-grid-content > .slot-panel-error { padding: 4px 0; text-align: center; }
 
   .slot-panel-grid-result {

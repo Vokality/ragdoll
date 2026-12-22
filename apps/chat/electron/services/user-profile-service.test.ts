@@ -1,3 +1,4 @@
+import { noMaterials } from "../test-support/messages.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { describe, expect, it } from "bun:test";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
@@ -18,6 +19,7 @@ describe("local personal memory", () => {
     });
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent({
         runUserTurn: async () => {},
         runEventTurn: async () => ({ disposition: "silent" }),

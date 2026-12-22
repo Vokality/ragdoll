@@ -1,3 +1,4 @@
+import { noMaterials, textDraft } from "../test-support/messages.js";
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { expect, it } from "bun:test";
@@ -18,6 +19,7 @@ it("finishes and persists a streamed response after its renderer closes", async 
   const storage = createInMemoryStorageRepository();
   const chat = new ChatApplicationService(
     storage,
+    noMaterials,
     configuredAgent({
       runUserTurn: async (_key, _history, stream) => {
         stream.onText("Hello");
@@ -32,7 +34,7 @@ it("finishes and persists a streamed response after its renderer closes", async 
     () => {},
   );
   expect(
-    await chat.sendMessage("Hi", {
+    await chat.sendMessage(textDraft("Hi"), {
       streamingText: (text, id) =>
         sendRendererEvent(contents, IPC_CHANNELS.onStreamingText, text, id),
       streamEnded: () => sendRendererEvent(contents, IPC_CHANNELS.onStreamEnd),

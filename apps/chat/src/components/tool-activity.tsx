@@ -1,5 +1,6 @@
 import { createElement, useEffect, useId, useState } from "react";
 import { getSlotIcon } from "@vokality/ragdoll-extensions/ui";
+import type { PanelProgress } from "@vokality/ragdoll-extensions/slots";
 import type { ToolActivity } from "../../shared/extensions";
 import type { ExperienceService } from "../application/experience-service";
 import "../styles/tool-activity.css";
@@ -49,6 +50,16 @@ function Globe() {
   );
 }
 
+/** The status region already names the tool, so steps are not announced. */
+function ActivityProgress({ current, total, label }: PanelProgress) {
+  return (
+    <span className="activity-progress" aria-hidden="true">
+      <progress value={current} max={total} />
+      {label && <span>{label}</span>}
+    </span>
+  );
+}
+
 export function ActivityIndicator({
   subscribe,
   reportError,
@@ -74,6 +85,7 @@ export function ActivityIndicator({
             <span className="activity-orbit" />
           </span>
           <span className="activity-label">{activity.label}</span>
+          {activity.progress && <ActivityProgress {...activity.progress} />}
         </>
       )}
     </div>

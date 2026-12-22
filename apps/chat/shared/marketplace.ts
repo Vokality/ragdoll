@@ -1,4 +1,4 @@
-// Wire contract v1. Lumen vendors this file in apps/chat/shared/marketplace.ts.
+// Wire contract. Lumen vendors this file in apps/chat/shared/marketplace.ts.
 import { z } from "zod";
 
 const text = (limit: number) =>
@@ -55,25 +55,32 @@ export const listingSchema = z.strictObject({
   minLumenVersion: version,
   releaseNotes: text(500),
   capabilities: z
-    .array(z.enum(["tools", "slots", "services", "stateChannels"]))
+    .array(
+      z.enum([
+        "tools",
+        "slots",
+        "services",
+        "stateChannels",
+        "views",
+        "references",
+      ]),
+    )
     .min(1)
-    .max(4),
+    .max(6),
   requiredCapabilities: z.array(host).max(14),
   optionalCapabilities: z.array(host).max(14),
 });
+export const catalogEntrySchema = listingSchema.extend({
+  icon: z.boolean(),
+  preview: z.boolean(),
+  featured: z.boolean(),
+});
 export const catalogSchema = z
   .strictObject({
-    schemaVersion: z.literal(1),
+    // 1 is the feed for Lumen 0.1.17 and earlier; 2 is the current one.
+    schemaVersion: z.literal([1, 2]),
     revision: z.string().regex(/^[a-f0-9]{40}$/),
-    extensions: z
-      .array(
-        listingSchema.extend({
-          icon: z.boolean(),
-          preview: z.boolean(),
-          featured: z.boolean(),
-        }),
-      )
-      .max(2000),
+    extensions: z.array(catalogEntrySchema).max(2000),
   })
   .refine(
     ({ extensions }) =>
@@ -82,7 +89,7 @@ export const catalogSchema = z
   );
 export type Listing = z.infer<typeof listingSchema>;
 export type Catalog = z.infer<typeof catalogSchema>;
-export type CatalogEntry = Catalog["extensions"][number];
+export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
 export function downloadUrl(
   entry: Pick<Listing, "repository" | "version" | "asset">,
 ) {

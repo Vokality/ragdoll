@@ -2,13 +2,14 @@ import { createHostContext } from "@vokality/ragdoll-extensions";
 import { firstPartyIds } from "../../shared/first-party.js";
 import { InstalledExtensionRepository } from "../infrastructure/installed-extension-repository.js";
 import { ExtensionArchiveService } from "./extension-archive-service.js";
-import { ExtensionCatalog } from "./extension-catalog.js";
+import { ExtensionCatalog, readCatalog } from "./extension-catalog.js";
 import { ExtensionInstaller } from "./extension-installer.js";
 import { installMarketplaceDefaults } from "./marketplace-defaults.js";
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { createExtensionPackageFileSystem } from "../infrastructure/extension-package-file-system.js";
 import { ExtensionStorage } from "../infrastructure/extension-storage.js";
 import {
@@ -125,6 +126,7 @@ function createManager(
     events: {
       slotStateChanged: () => undefined,
       slotsChanged: () => undefined,
+      viewsChanged: () => undefined,
       oauthConnected: () => undefined,
       oauthFailed: () => undefined,
     },
@@ -296,6 +298,31 @@ it("migrates former built-ins offline, restores preferences, and respects remova
   await installMarketplaceDefaults(config, assets, "0.1.12");
   expect(await repository.get("canvas")).toBeNull();
   expect(await repository.list()).toHaveLength(7);
+});
+
+it("lists the extensions it can read when another needs a later Lumen", async () => {
+  const { payload } = z
+    .object({ payload: z.string() })
+    .parse(
+      await Bun.file(
+        join(import.meta.dir, "../../assets/marketplace/catalog.json"),
+      ).json(),
+    );
+  const current = readCatalog(payload);
+  const [first, ...others] = current.entries;
+  if (!first) throw new Error("Missing listings");
+  const later = readCatalog(
+    JSON.stringify({
+      schemaVersion: 2,
+      revision: current.revision,
+      extensions: [
+        { ...first, capabilities: [...first.capabilities, "holograms"] },
+        ...others,
+      ],
+    }),
+  );
+  expect(later).toEqual({ revision: current.revision, entries: others });
+  expect(() => readCatalog(JSON.stringify({ extensions: [] }))).toThrow();
 });
 
 it("rejects altered signed catalog metadata before listing or installing an extension", async () => {

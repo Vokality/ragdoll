@@ -244,8 +244,10 @@ function ConnectionRow({
     }
   };
   const connecting = connection.status === "connecting";
+  const row = useRef<HTMLElement>(null);
   return (
     <article
+      ref={row}
       tabIndex={-1}
       data-connection-id={connection.id}
       className="connection-row"
@@ -284,6 +286,26 @@ function ConnectionRow({
         <p role="alert" className="connections-error">
           {error || connection.error}
         </p>
+      )}
+      {connection.allowedTools.length > 0 && (
+        <div className="connection-approvals">
+          <p>
+            Runs without asking you:{" "}
+            <strong>{connection.allowedTools.join(", ")}</strong>
+          </p>
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() =>
+              void run(async () => {
+                await service.resetApprovals(connection.id);
+                row.current?.focus();
+              })
+            }
+          >
+            Ask every time
+          </Button>
+        </div>
       )}
       <ConnectionActions
         connection={connection}

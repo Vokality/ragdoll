@@ -54,6 +54,7 @@ const gateway = {
       authentication: input.authentication,
       origin: input.origin,
       enabled: false,
+      allowedTools: [],
       status: "disconnected",
       toolCount: 0,
     };
@@ -75,6 +76,11 @@ const gateway = {
   },
   setConnectionEnabled: async (_id, enabled) => {
     records[0].enabled = enabled;
+    emit();
+    return { success: true };
+  },
+  resetConnectionApprovals: async (id) => {
+    records.find((record) => record.id === id).allowedTools = [];
     emit();
     return { success: true };
   },
@@ -268,6 +274,27 @@ try {
     records[0].enabled && document.body.textContent.includes("Agent access on"),
     "Agent switch did not persist access",
   );
+  check(
+    !button("Ask every time"),
+    "Offered to reset approvals before any were given",
+  );
+  await act(async () => {
+    records[0].allowedTools = ["create_issue", "add_comment"];
+    emit();
+  });
+  check(
+    document
+      .querySelector(".connection-approvals")
+      .textContent.includes("create_issue, add_comment"),
+    "Always-allowed tools are not listed",
+  );
+  await act(async () => button("Ask every time").click());
+  check(
+    records[0].allowedTools.length === 0 &&
+      !document.querySelector(".connection-approvals") &&
+      document.activeElement === document.querySelector("article"),
+    "Resetting approvals did not apply or lost focus",
+  );
   const row = document.querySelector("article").getBoundingClientRect();
   check(
     row.width <= 360 && document.documentElement.scrollWidth <= innerWidth,
@@ -283,7 +310,7 @@ try {
   await act(async () => root.unmount());
   check(listeners.size === 0, "Settings leaked a connection subscription");
   document.getElementById("result").textContent =
-    "PASS: featured and live marketplace search, pagination, retry, stale requests, permission boundaries, custom connection form, actual status, cancellable login, explicit agent access, compact layout, removal and cleanup";
+    "PASS: featured and live marketplace search, pagination, retry, stale requests, permission boundaries, custom connection form, actual status, cancellable login, explicit agent access, approval reset, compact layout, removal and cleanup";
 } catch (error) {
   document.getElementById("result").textContent =
     `FAIL: ${error.stack ?? error}`;

@@ -1,0 +1,170 @@
+.message-materials,
+.draft-materials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.message-materials > li,
+.draft-materials > li {
+  min-width: 0;
+  max-width: 100%;
+}
+/* One per line, so the message is only as wide as its widest part. */
+.message-materials {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.message-materials + .message-markdown {
+  margin-top: 8px;
+}
+.message-materials img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: var(--radius-md);
+  background: white;
+}
+.attachment-loading {
+  display: block;
+  width: 160px;
+  height: 120px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.material-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.material-chip > svg {
+  flex-shrink: 0;
+}
+.material-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-materials {
+  padding: 0 4px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+.draft-materials .material-chip {
+  max-width: 260px;
+  min-height: 40px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-bubble);
+  color: var(--text-primary);
+}
+.draft-materials .material-chip[data-image] {
+  padding-left: 5px;
+}
+.draft-materials :is(img, .attachment-loading) {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.draft-materials .material-remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+}
+.draft-materials .material-remove:hover {
+  background: var(--accent-dim);
+  color: var(--text-primary);
+}
+.draft-materials .is-adding {
+  color: var(--text-muted);
+  padding-right: 12px;
+}
+
+.attach-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  transition: background var(--transition-fast);
+}
+.attach-btn:hover {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.chat-input-form[data-dropping] .chat-input-bar {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+
+.mention-anchor {
+  position: relative;
+}
+.mention-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 3;
+  max-width: 440px;
+  max-height: min(280px, 45vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-bubble);
+  box-shadow: var(--shadow);
+}
+.mention-popover p {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mention-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+}
+.mention-option[aria-selected="true"] {
+  background: var(--accent-dim);
+}
+.mention-option .material-name small {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.mention-option > :last-child {
+  color: var(--text-muted);
+  font-size: 12px;
+}

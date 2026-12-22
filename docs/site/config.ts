@@ -38,6 +38,10 @@ export const navigation = [
         path: "extensions/cards-and-host.html",
       },
       {
+        title: "Working inside the conversation",
+        path: "extensions/conversation.html",
+      },
+      {
         title: "Testing and distribution",
         path: "extensions/distribution.html",
       },

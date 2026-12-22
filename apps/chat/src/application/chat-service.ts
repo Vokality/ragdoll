@@ -1,22 +1,27 @@
-import type { ChatRequest } from "../../shared/conversation";
+import {
+  isEmptyDraft,
+  type ChatRequest,
+  type ConversationItem,
+} from "../../shared/conversation";
+import type { InputResponse, InputTarget } from "../../shared/tool-input";
 import type {
   CharacterThemeId,
   CharacterVariantId,
 } from "../../shared/character";
-import { getVisibleMessages, type ChatMessage } from "../domain/chat";
+import { getVisibleItems, type ChatMessage } from "../domain/chat";
 import type { ChatSettings } from "../domain/settings";
 import type { ChatGateway, ChatSendResult } from "./ports/chat-gateway";
 
 export interface ChatSnapshot {
   settings: ChatSettings;
-  visibleMessages: ChatMessage[];
+  visibleItems: ConversationItem[];
   isStreaming: boolean;
   isLoading: boolean;
   error: string | null;
 }
 
 export class ChatService {
-  private messages: ChatMessage[] = [];
+  private items: ConversationItem[] = [];
   private streamingMessage: ChatMessage | null = null;
   private conversationVersion = 0;
   private readonly settingsVersions: Record<keyof ChatSettings, number> = {
@@ -36,7 +41,7 @@ export class ChatService {
   ) {
     this.snapshot = {
       settings: initialSettings,
-      visibleMessages: [],
+      visibleItems: [],
       isStreaming: false,
       isLoading: false,
       error: null,
@@ -73,7 +78,7 @@ export class ChatService {
       onConversationChanged: (conversation) => {
         if (this.lifecycleVersion !== lifecycleVersion) return;
         this.conversationVersion += 1;
-        this.messages = conversation;
+        this.items = conversation;
         const hadStreamingContent = this.streamingMessage !== null;
         this.dropStreamingContentIfPersisted();
         this.publish(
@@ -101,8 +106,31 @@ export class ChatService {
   readonly sendMessage = async (
     message: ChatRequest,
   ): Promise<ChatSendResult> => {
-    const trimmed = typeof message === "string" ? message.trim() : message;
-    if (!trimmed) return { success: false, error: "Message is empty" };
+    if ("content" in message && isEmptyDraft(message))
+      return { success: false, error: "Message is empty" };
+    const result = await this.runTurn(() => this.gateway.sendMessage(message));
+    if (!result.success && !this.snapshot.isLoading)
+      this.publish({ error: result.error });
+    return result;
+  };
+
+  /** Rejects when the answer was not saved. A later failure is a chat error. */
+  readonly answerQuestion = async (
+    target: InputTarget,
+    response: InputResponse,
+  ): Promise<void> => {
+    const result = await this.runTurn(() =>
+      this.gateway.answerQuestion(target, response),
+    );
+    if (result.success) return;
+    if (!result.saved) throw new Error(result.error);
+    this.publish({ error: result.error });
+  };
+
+  /** Follow one reply from the user's action until it finishes. */
+  private async runTurn(
+    start: () => Promise<ChatSendResult>,
+  ): Promise<ChatSendResult> {
     if (this.snapshot.isLoading) {
       return { success: false, error: "Already processing" };
     }
@@ -113,9 +141,9 @@ export class ChatService {
     this.streamingMessage = null;
     this.publish({ isLoading: true, isStreaming: true, error: null });
 
-    let result: Awaited<ReturnType<ChatGateway["sendMessage"]>>;
+    let result: ChatSendResult;
     try {
-      result = await this.gateway.sendMessage(trimmed);
+      result = await start();
     } catch (error) {
       result = { success: false, error: this.getErrorMessage(error) };
     }
@@ -134,7 +162,7 @@ export class ChatService {
             this.lifecycleVersion === recoveryLifecycle &&
             this.conversationVersion === conversationVersion
           ) {
-            this.messages = conversation;
+            this.items = conversation;
             this.conversationVersion += 1;
           }
         } catch (error) {
@@ -149,15 +177,11 @@ export class ChatService {
       if (this.activeSend === send) this.finishStream();
     } else {
       this.streamingMessage = null;
-      this.publish({
-        isLoading: false,
-        isStreaming: false,
-        error: result.error,
-      });
+      this.publish({ isLoading: false, isStreaming: false });
     }
     if (this.activeSend === send) this.activeSend = null;
     return result;
-  };
+  }
 
   readonly stopStreaming = async (): Promise<void> => {
     if (!this.snapshot.isLoading) return;
@@ -204,7 +228,7 @@ export class ChatService {
     try {
       await this.gateway.clearConversation();
       this.conversationVersion += 1;
-      this.messages = [];
+      this.items = [];
       this.streamingMessage = null;
       this.publish({ error: null });
       return true;
@@ -221,13 +245,13 @@ export class ChatService {
   private async hydrate(lifecycleVersion: number): Promise<void> {
     const conversationVersion = this.conversationVersion;
     const settingsVersions = { ...this.settingsVersions };
-    const [settings, messages] = await Promise.all([
+    const [settings, items] = await Promise.all([
       this.gateway.fetchSettings(),
       this.gateway.fetchConversation(),
     ]);
     if (this.lifecycleVersion !== lifecycleVersion) return;
     if (this.conversationVersion === conversationVersion) {
-      this.messages = messages;
+      this.items = items;
     }
     this.publish({
       settings: {
@@ -260,7 +284,7 @@ export class ChatService {
     const streamingMessage = this.streamingMessage;
     if (
       streamingMessage &&
-      this.messages.some((message) => message.id === streamingMessage.id)
+      this.items.some((item) => item.id === streamingMessage.id)
     ) {
       this.streamingMessage = null;
     }
@@ -270,7 +294,7 @@ export class ChatService {
     this.snapshot = {
       ...this.snapshot,
       ...update,
-      visibleMessages: getVisibleMessages(this.messages, this.streamingMessage),
+      visibleItems: getVisibleItems(this.items, this.streamingMessage),
     };
     for (const listener of this.listeners) listener();
   }

@@ -66,6 +66,8 @@ const featureLabels: Record<CatalogEntry["capabilities"][number], string> = {
   slots: "Interactive cards",
   services: "Services",
   stateChannels: "Shared state",
+  views: "Conversation views",
+  references: "@ mentions",
 };
 function Access({
   manifest,

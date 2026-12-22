@@ -13,10 +13,12 @@
 import {
   createExtension as defineExtension,
   createOperationQueue,
+  matchReferences,
   type RagdollExtension,
 } from "@vokality/ragdoll-extensions";
 import type {
   ExtensionHostEnvironment,
+  ExtensionReferenceProvider,
   ExtensionRuntimeContribution,
   ExtensionTool,
   HostConversationEventsCapability,
@@ -717,8 +719,37 @@ async function createRuntime(
     },
   };
 
+  const references: ExtensionReferenceProvider = {
+    id: "decks",
+    label: "Flash card decks",
+    icon: "cards",
+    search: (query) =>
+      matchReferences(
+        manager.listDecks().map((deck) => ({
+          id: deck.id,
+          title: deck.name,
+          detail:
+            deck.cards.length === 1 ? "1 card" : `${deck.cards.length} cards`,
+        })),
+        query,
+      ),
+    read: (deckId) => {
+      const deck = manager.listDecks().find(({ id }) => id === deckId);
+      return deck
+        ? {
+            title: deck.name,
+            text: [
+              `Deck ID: ${deck.id}`,
+              ...deck.cards.map(({ front, back }) => `${front} → ${back}`),
+            ].join("\n"),
+          }
+        : null;
+    },
+  };
+
   return {
     tools: createFlashCardTools(handler),
+    references: [references],
     slots: [
       {
         id: `${DEFAULT_EXTENSION_ID}.main`,
@@ -746,7 +777,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Flash Cards",
-    version: "0.1.0",
+    version: "0.2.0",
     description: "Learn with study decks and spaced repetition",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["lifecycle", "dailyActivity"],
