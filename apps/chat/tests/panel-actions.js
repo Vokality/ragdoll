@@ -1,6 +1,10 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { SlotPanelBase } from "../../../packages/ragdoll-extensions/src/ui/slot-panel.tsx";
+import { createSlotState } from "@vokality/ragdoll-extensions/slots";
+import {
+  InlineSlotPanel,
+  SlotPanelBase,
+} from "../../../packages/ragdoll-extensions/src/ui/slot-panel.tsx";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const root = createRoot(document.getElementById("root"));
 const errors = [];
@@ -169,9 +173,77 @@ try {
     "Answer failure was not shown",
   );
   check(!input.disabled, "Answer remained disabled after failure");
+  const answer = Promise.withResolvers();
+  const study = (face, extra) => ({
+    badge: null,
+    visible: true,
+    panel: {
+      type: "cards",
+      title: "Review",
+      progress: { current: 1, total: 1 },
+      card: { id: "one", attemptId: "two", front: "hola", back: "hello", face },
+      ...extra,
+    },
+  });
+  const state = createSlotState(
+    study("front", {
+      answerInput: { id: "two" },
+      onSubmitAnswer: () => answer.promise,
+      actions: [],
+    }),
+    (error) => {
+      throw error;
+    },
+  );
+  await act(async () =>
+    root.render(
+      React.createElement(InlineSlotPanel, {
+        slot: {
+          id: "study",
+          label: "Study",
+          icon: "cards",
+          priority: 1,
+          state,
+        },
+        onClose: () => {},
+      }),
+    ),
+  );
+  const field = document.querySelector(".slot-panel-answer-input");
+  field.focus();
+  // The test window is hidden, so the browser moves focus without an event.
+  field.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(field, "hello");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => field.form.requestSubmit());
+  check(
+    document.activeElement === field && field.readOnly && !field.disabled,
+    "Checking an answer dropped keyboard focus",
+  );
+  await act(async () =>
+    state.replaceState(
+      study("back", {
+        result: { status: "correct", title: "Correct" },
+        actions: [
+          { id: "again", label: "Again", onClick: () => {} },
+          { id: "easy", label: "Easy", onClick: () => {} },
+        ],
+      }),
+    ),
+  );
+  check(
+    document.activeElement.textContent === "Again",
+    "Turning the card moved focus away from the rating actions",
+  );
+  await act(async () => answer.resolve());
   check(errors.length === 0, "Unhandled promise rejection escaped");
   document.getElementById("result").textContent =
-    "PASS: duplicate action, retries, list controls, section actions, grid cells, and answers";
+    "PASS: duplicate action, retries, list controls, section actions, grid cells, answers, and focus after a card turns";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

@@ -136,7 +136,25 @@ function SlotButtonView({
         }
 
         .extension-slot-button {
-          animation: slotButtonEnter 200ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+          position: relative;
+          display: flex;
+          flex-shrink: 0;
+          align-items: center;
+          justify-content: center;
+          width: var(--slot-button-size, 40px);
+          height: var(--slot-button-size, 40px);
+          padding: 0;
+          border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+          border-radius: var(--radius-md, 10px);
+          background: var(--bg-glass, rgba(30, 41, 59, 0.8));
+          color: var(--text-muted, #94a3b8);
+          cursor: pointer;
+          transition:
+            color 150ms ease,
+            background 150ms ease,
+            border-color 150ms ease,
+            transform 150ms ease;
+          animation: slotButtonEnter 200ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
         }
 
         .extension-slot-button:hover {
@@ -162,9 +180,10 @@ function SlotButtonView({
       `}</style>
       <button
         onClick={onClick}
-        style={styles.button}
+        type="button"
         className={`extension-slot-button ${isActive ? "active" : ""}`}
         aria-label={label}
+        aria-description={hasBadge ? formatBadge(badge) : undefined}
         aria-pressed={isActive}
         title={label}
       >
@@ -180,23 +199,6 @@ function SlotButtonView({
 }
 
 const styles: Record<string, CSSProperties> = {
-  button: {
-    position: "relative",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "var(--slot-button-size, 40px)",
-    height: "var(--slot-button-size, 40px)",
-    borderRadius: "var(--radius-md, 10px)",
-    background: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-    border: "1px solid var(--border, rgba(148, 163, 184, 0.2))",
-    color: "var(--text-muted, #94a3b8)",
-    cursor: "pointer",
-    transition:
-      "color 150ms ease, background 150ms ease, border-color 150ms ease, transform 150ms ease",
-    flexShrink: 0,
-    padding: 0,
-  },
   badge: {
     position: "absolute",
     top: "-4px",
@@ -210,7 +212,7 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: "center",
     fontSize: "10px",
     fontWeight: "600",
-    color: "var(--bg-primary, #0f172a)",
+    color: "var(--on-accent, #0f172a)",
     backgroundColor: "var(--accent, #5a9bc4)",
     borderRadius: "10px",
     boxShadow: "0 2px 4px rgba(0, 0, 0, 0.2)",

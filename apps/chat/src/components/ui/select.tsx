@@ -65,7 +65,7 @@ export function Select<Value extends string>({
         <BaseSelect.Positioner
           className="ui-select-positioner"
           positionMethod="fixed"
-          align="start"
+          align="end"
           alignItemWithTrigger={false}
           sideOffset={5}
           collisionPadding={8}

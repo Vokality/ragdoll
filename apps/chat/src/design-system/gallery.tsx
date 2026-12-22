@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Wordmark } from "../components/sky";
 import { ModalShell } from "../components/modal-shell";
 import { Button, IconButton } from "../components/ui/button";
+import { Disclosure } from "../components/ui/disclosure";
 import { Field } from "../components/ui/field";
 import { Icon } from "../components/ui/icons";
 import { Checkbox, Textarea, TextInput } from "../components/ui/input";
@@ -184,6 +185,9 @@ export function Gallery() {
               <Icon name="settings" />
             </IconButton>
           </div>
+          <Disclosure summary="Optional settings">
+            <p>Use this for settings most people can skip.</p>
+          </Disclosure>
           <h2>Typography</h2>
           <p>Fredoka for headings. Nunito for the controls and conversation.</p>
           <small>Use captions for hints and supporting details.</small>

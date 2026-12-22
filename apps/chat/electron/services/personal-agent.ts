@@ -276,7 +276,7 @@ export class PersonalAgent implements AgentRunner {
         false,
         error instanceof Error
           ? error.message
-          : "Lumen could not finish its check-in. Try again.",
+          : "Lumen couldn’t finish its check-in.",
       );
       throw error;
     }

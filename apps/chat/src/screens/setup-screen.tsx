@@ -3,6 +3,7 @@ import { Sky } from "../components/sky";
 import { Icon } from "../components/ui/icons";
 import { Field } from "../components/ui/field";
 import { Button } from "../components/ui/button";
+import { Notice } from "../components/ui/notice";
 import { Select } from "../components/ui/select";
 import {
   useState,
@@ -154,13 +155,19 @@ export function SetupScreen({
     }
   };
 
+  const returning = providers.some((item) => item.configured);
+
   return (
     <div className="setup-screen" style={styles.container}>
       {/* Drag region for window */}
       <div style={styles.dragRegion} className="drag-region" />
 
       {/* Character */}
-      <div style={styles.characterContainer} className="setup-character">
+      <div
+        style={styles.characterContainer}
+        className="setup-character"
+        data-compact={provider?.configured}
+      >
         <Sky />
         <RagdollCharacter
           onControllerReady={handleControllerReady}
@@ -172,35 +179,37 @@ export function SetupScreen({
 
       {/* Setup card */}
       <div style={styles.card} className="card enter-2">
-        <h1 style={styles.title}>Meet Lumen</h1>
+        <h1 style={styles.title}>{returning ? "AI provider" : "Meet Lumen"}</h1>
         <p style={styles.subtitle}>
           {provider?.configured
             ? "Use your saved key or enter a new one."
             : "Choose a provider and add your API key."}
         </p>
 
-        <Field label="Provider" style={{ marginBottom: 14 }}>
-          {(control) => (
-            <Select
-              {...control}
-              aria-label="Provider"
-              value={provider?.id ?? ""}
-              disabled={isLoading || !provider}
-              onValueChange={(id) => {
-                const selected = providers.find((item) => item.id === id);
-                if (selected) {
-                  setProvider(selected);
-                  setError(null);
-                  removeConfirm.disarm();
-                }
-              }}
-              options={providers.map((item) => ({
-                value: item.id,
-                label: `${item.name} · ${item.model}`,
-              }))}
-            />
-          )}
-        </Field>
+        {provider && (
+          <Field label="Provider" style={{ marginBottom: 14 }}>
+            {(control) => (
+              <Select
+                {...control}
+                aria-label="Provider"
+                value={provider.id}
+                disabled={isLoading}
+                onValueChange={(id) => {
+                  const selected = providers.find((item) => item.id === id);
+                  if (selected) {
+                    setProvider(selected);
+                    setError(null);
+                    removeConfirm.disarm();
+                  }
+                }}
+                options={providers.map((item) => ({
+                  value: item.id,
+                  label: `${item.name} · ${item.model}`,
+                }))}
+              />
+            )}
+          </Field>
+        )}
         {provider?.configured && (
           <Button
             variant="primary"
@@ -225,9 +234,11 @@ export function SetupScreen({
             error={error}
           />
         ) : error ? (
-          <div role="alert">
-            <p>{error}</p>
+          <>
+            <Notice tone="error" message={error} />
             <Button
+              variant="primary"
+              style={{ width: "100%", marginTop: 8 }}
               onClick={() => {
                 setError(null);
                 setAttempt((n) => n + 1);
@@ -235,9 +246,11 @@ export function SetupScreen({
             >
               <Icon name="retry" /> Try again
             </Button>
-          </div>
+          </>
         ) : (
-          <p role="status">Loading providers…</p>
+          <p role="status" style={styles.subtitle}>
+            Loading providers…
+          </p>
         )}
         {provider?.configured && (
           <Button
@@ -266,17 +279,19 @@ export function SetupScreen({
       </div>
 
       {/* Help link */}
-      <Button
-        variant="ghost"
-        disabled={!provider || isLoading}
-        onClick={handleOpenPlatform}
-        style={styles.helpLink}
-        className="no-drag enter-3"
-      >
-        <Icon name="key" size={16} />
-        Get a {provider?.name ?? "provider"} API key
-        <Icon name="external" size={12} />
-      </Button>
+      {provider && (
+        <Button
+          variant="ghost"
+          disabled={isLoading}
+          onClick={handleOpenPlatform}
+          style={styles.helpLink}
+          className="no-drag enter-3"
+        >
+          <Icon name="key" size={16} />
+          Get your {provider.name} API key
+          <Icon name="external" size={12} />
+        </Button>
+      )}
     </div>
   );
 }
@@ -304,7 +319,6 @@ const styles: Record<string, CSSProperties> = {
   },
   characterContainer: {
     width: "min(100%, 280px)",
-    height: "clamp(110px, calc(56vh - 230px), 240px)",
     flexShrink: 0,
     display: "flex",
     alignItems: "center",

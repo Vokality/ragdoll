@@ -16,6 +16,7 @@ import {
 import { Button } from "./ui/button";
 import { Icon } from "./ui/icons";
 import { TextInput } from "./ui/input";
+import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
 import { SegmentedControl } from "./ui/segmented-control";
 import { Select } from "./ui/select";
@@ -48,8 +49,7 @@ function Developers({
   };
   return (
     <div className="library-developer">
-      <details>
-        <summary>Install from GitHub</summary>
+      <Disclosure summary="Install from GitHub">
         <form
           onSubmit={async (event) => {
             event.preventDefault();
@@ -84,7 +84,7 @@ function Developers({
             Install directly
           </Button>
         </form>
-      </details>
+      </Disclosure>
       <Button variant="ghost" onClick={() => void showGuide()}>
         Submit an extension <Icon name="external" size={14} />
       </Button>
@@ -262,10 +262,11 @@ export function ExtensionLibrary({
             />
             {state === "loading" && <p role="status">Loading marketplace…</p>}
             {state === "error" && (
-              <p role="alert">
-                Couldn’t load a verified catalog. Installed extensions are
-                unchanged. <Button onClick={reload}>Try again</Button>
-              </p>
+              <Notice
+                tone="error"
+                message="Couldn’t load a verified catalog. Installed extensions are unchanged."
+                action={<Button onClick={reload}>Try again</Button>}
+              />
             )}
             {state === "ready" && !entries.length && !query && !category && (
               <p className="library-caption">No marketplace releases yet.</p>

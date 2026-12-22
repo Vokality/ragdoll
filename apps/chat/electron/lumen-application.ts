@@ -234,7 +234,7 @@ export class LumenApplication {
         console.error("Failed to process event turn", error);
         this.experience.finished(
           false,
-          "Lumen could not finish its check-in. Check your API key or connection and try again.",
+          "Lumen couldn’t finish its check-in. Check your API key or connection.",
         );
       },
       this.hostContext.backgroundReady,

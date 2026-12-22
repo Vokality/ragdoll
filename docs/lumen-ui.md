@@ -49,8 +49,11 @@ direct button, input and textarea elements outside the shared controls.
 - `segmented-control.tsx` groups a few short, mutually exclusive choices.
   Supply a group label, the visible strings, `value` and `onValueChange`.
   Use Select for longer lists.
+- `disclosure.tsx`: `Disclosure` hides optional content behind a `summary`. It
+  renders native `details`, so the browser handles the keyboard and open state.
 - `notice.tsx` announces `info` as a status and `error` as an alert. Give it
   a message and an optional action. Use a field error for a single invalid value.
+  In a dialog, an error stays pinned below the header while the page scrolls.
 - `switch.tsx`: `Switch` takes `checked` and `onCheckedChange(next)` and
   renders a native button with `role="switch"` and `aria-checked`. Give it a
   stable accessible name. It retains native keyboard activation and disabled
@@ -106,8 +109,14 @@ checkbox with its label. Within a menu, arrows navigate, typing finds options,
 Enter commits, and Escape cancels and returns focus. A second Escape can
 dismiss the enclosing dialog.
 
+`ModalShell` keeps a dialog's top edge in one place and lets its height follow
+the content, up to 720px. Back and Close stay put as people move between pages.
+Back returns one step: it closes an open editor before leaving the page.
+
 Icons use [Phosphor](https://phosphoricons.com/) with the duotone weight,
-inherited theme colors, and decorative SVGs inside named controls. Lumen
+inherited theme colors, and decorative SVGs inside named controls. Arrows,
+carets and the close mark use the bold weight, because duotone has nothing to
+fill in a single stroke. Lumen
 controls use `ui/icons.tsx`; extension icons resolve from the React-free
 `PresetIconName` contract in `ragdoll-extensions/slots` through the `/ui`
 registry. Import individual Phosphor modules so development builds only load

@@ -9,9 +9,20 @@ import {
   type RequestResult,
 } from "../shared/ipc.js";
 
+/** What Electron puts in front of a handler's own error message. */
+const INVOKE_PREFIX = /^Error invoking remote method '[^']*': (?:\w*Error: )?/u;
+
 function request<C extends RequestChannel>(channel: C) {
-  return (...args: RequestArgs<C>): Promise<RequestResult<C>> =>
-    ipcRenderer.invoke(channel, ...args);
+  return async (...args: RequestArgs<C>): Promise<RequestResult<C>> => {
+    try {
+      return await ipcRenderer.invoke(channel, ...args);
+    } catch (error) {
+      // Screens show this message, so leave out the channel name.
+      throw error instanceof Error
+        ? new Error(error.message.replace(INVOKE_PREFIX, ""))
+        : error;
+    }
+  };
 }
 
 function subscribe<C extends EventChannel>(channel: C) {

@@ -5,11 +5,15 @@ import {
 } from "./appearance-settings";
 import { Icon } from "./ui/icons";
 import { Button } from "./ui/button";
+import { Notice } from "./ui/notice";
 import { ExtensionLibrary } from "./extension-library";
 import { Switch } from "./ui/switch";
 import { ProfileSection } from "./profile-section";
 import type { ExperienceService } from "../application/experience-service";
-import { ConnectionsSection } from "./connections-section";
+import {
+  ConnectionsSection,
+  type ConnectionsNavigation,
+} from "./connections-section";
 import type { ConnectionManagementService } from "../application/connection-management-service";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ExtensionConfigModal } from "./extension-config-modal";
@@ -133,6 +137,7 @@ function SettingsContent({
   const extensions = useExtensionSettings(service, true);
   const contentRef = useRef<HTMLDivElement>(null);
   const returnPage = useRef<SettingsPage | null>(null);
+  const connectionsNavigation = useRef<ConnectionsNavigation>(null);
   const navigate = (next: SettingsPage) => {
     setVisited((previous) =>
       previous.includes(next) ? previous : [...previous, next],
@@ -144,6 +149,7 @@ function SettingsContent({
       setDetail(undefined);
       return;
     }
+    if (page === "connections" && connectionsNavigation.current?.back()) return;
     returnPage.current = page;
     navigate(SETTINGS_PAGES[page].parent);
   };
@@ -191,7 +197,12 @@ function SettingsContent({
       case "profile":
         return <ProfileSection service={experience} />;
       case "connections":
-        return <ConnectionsSection service={connections} />;
+        return (
+          <ConnectionsSection
+            ref={connectionsNavigation}
+            service={connections}
+          />
+        );
       case "appearance":
         return page === item ? (
           <AppearanceSettings
@@ -208,6 +219,7 @@ function SettingsContent({
           <IntegrationsSection
             extensions={extensions}
             onConfigure={setConfigModalExtension}
+            onBrowse={() => navigate("library")}
           />
         );
       case "library":
@@ -242,20 +254,21 @@ function SettingsContent({
             </p>
           )}
           {isExtensionPage && extensions.overviewLoad.status === "error" && (
-            <div className="settings-feedback" role="alert">
-              <p>{extensions.overviewLoad.message}</p>
-              <Button
-                variant="secondary"
-                onClick={() => void extensions.refresh()}
-              >
-                Try again
-              </Button>
-            </div>
+            <Notice
+              tone="error"
+              message={extensions.overviewLoad.message}
+              action={
+                <Button onClick={() => void extensions.refresh()}>
+                  Try again
+                </Button>
+              }
+            />
           )}
           {page === "features" && extensions.notice && (
-            <p className="settings-feedback" role="alert">
-              {extensions.notice.text}
-            </p>
+            <Notice
+              tone={extensions.notice.tone}
+              message={extensions.notice.text}
+            />
           )}
 
           {visited.map((item) => (
@@ -364,18 +377,23 @@ function FeatureTogglesSection({
 function IntegrationsSection({
   extensions,
   onConfigure,
+  onBrowse,
 }: {
   extensions: ExtensionSettings;
   onConfigure: (extension: ExtensionInfo) => void;
+  onBrowse: () => void;
 }) {
   return (
     <section className="settings-section">
       {extensions.overviewLoad.status === "ready" &&
         extensions.configurable.length === 0 && (
-          <p className="settings-description">
-            No integrations to configure. You can add more through the extension
-            library.
-          </p>
+          <>
+            <p className="settings-description">
+              No integrations to configure. Extensions that need an account or
+              settings appear here once you install them.
+            </p>
+            <Button onClick={onBrowse}>Open extension library</Button>
+          </>
         )}
       <div style={styles.extensionList}>
         {extensions.configurable.map((extension) => (
@@ -388,6 +406,7 @@ function IntegrationsSection({
             </div>
             <Button
               variant="secondary"
+              aria-label={`Configure ${extension.name}`}
               onClick={() => onConfigure(extension)}
               style={styles.configButton}
             >
@@ -410,6 +429,7 @@ function DataSection({
 
   const [clearing, setClearing] = useState(false);
   const [failed, setFailed] = useState(false);
+  const confirming = confirm.isArmed || clearing;
   const clear = async () => {
     setClearing(true);
     setFailed(false);
@@ -428,21 +448,22 @@ function DataSection({
         memory and extension data stay.
       </p>
       {failed && (
-        <p className="settings-feedback" role="alert">
-          Couldn’t clear your conversation. Check your chat and try again.
-        </p>
+        <Notice
+          tone="error"
+          message="Couldn’t clear your conversation. Check your chat and try again."
+        />
       )}
-      {confirm.isArmed || clearing ? (
-        <div className="animate-fadeIn" style={styles.confirmActions}>
-          <Button
-            variant="danger"
-            onClick={clear}
-            className="confirm"
-            loading={clearing}
-            loadingLabel="Clearing…"
-          >
-            Confirm Clear
-          </Button>
+      <div style={styles.confirmActions}>
+        <Button
+          variant="danger"
+          onClick={confirming ? clear : confirm.arm}
+          className={confirming ? "confirm" : undefined}
+          loading={clearing}
+          loadingLabel="Clearing…"
+        >
+          {confirming ? "Confirm clear" : "Clear conversation"}
+        </Button>
+        {confirming && (
           <Button
             variant="secondary"
             disabled={clearing}
@@ -451,35 +472,13 @@ function DataSection({
           >
             Cancel
           </Button>
-        </div>
-      ) : (
-        <Button variant="danger" onClick={confirm.arm}>
-          Clear Conversation
-        </Button>
-      )}
+        )}
+      </div>
     </section>
   );
 }
 
 const styles: Record<string, CSSProperties> = {
-  sectionTitle: {
-    fontSize: "17px",
-    fontWeight: "600",
-    color: "var(--text-dim)",
-    fontFamily: "var(--font-display)",
-    margin: "0 0 8px 0",
-  },
-  smallButton: {
-    padding: "6px 10px",
-    fontSize: "12px",
-    width: "auto",
-    flexShrink: 0,
-  },
-  confirmHint: {
-    marginTop: "8px",
-    fontSize: "12px",
-    color: "var(--text-muted)",
-  },
   extensionList: {
     display: "flex",
     flexDirection: "column",
@@ -535,14 +534,6 @@ const styles: Record<string, CSSProperties> = {
     padding: "6px 10px",
     fontSize: "12px",
     flexShrink: 0,
-  },
-  emptyState: {
-    padding: "16px",
-    textAlign: "center",
-    fontSize: "13px",
-    color: "var(--text-dim)",
-    background: "var(--field-bg)",
-    borderRadius: "var(--radius-md)",
   },
   extensionNameRow: {
     display: "flex",

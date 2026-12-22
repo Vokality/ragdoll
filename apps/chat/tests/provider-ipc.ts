@@ -55,7 +55,10 @@ export async function verifyProviderIpc(preload: string): Promise<void> {
       for (const invalid of [{provider:"unknown",key}, {provider:"grok",key:42}, {provider:"grok",key,baseURL:"https://example.com"}]) {
         try { await api.setApiKey(invalid); checks.push(false); } catch { checks.push(true); }
       }
-      try { await api.selectModelProvider("unknown"); checks.push(false); } catch { checks.push(true); }
+      try { await api.selectModelProvider("unknown"); checks.push(false); } catch (error) {
+        checks.push(true);
+        checks.push(error.message.length > 0 && !error.message.includes("Error invoking remote method"));
+      }
       checks.push((await api.selectModelProvider("grok")).success);
       checks.push((await api.clearApiKey("grok")).success);
       checks.push(!(await api.hasApiKey()));
@@ -63,14 +66,14 @@ export async function verifyProviderIpc(preload: string): Promise<void> {
     })()`);
     assert(
       Array.isArray(result) &&
-        result.length === 13 &&
+        result.length === 14 &&
         result.every((check) => check === true),
       "Provider IPC assertions failed",
     );
     assert.deepEqual(validations, ["grok:xai-test-key-123456789012345"]);
     assert.deepEqual(storage.snapshot().providerKeysEncrypted, {});
     console.log(
-      "PASS: real preload and provider IPC validate credentials, selection, removal and unknown inputs",
+      "PASS: real preload and provider IPC validate credentials, selection, removal, unknown inputs and readable errors",
     );
   } finally {
     await registrar.dispose();

@@ -54,7 +54,7 @@ export function ExtensionConfigModal({
   return (
     <ModalShell
       title={`Configure ${extensionName}`}
-      maxWidth={420}
+      maxWidth={400}
       onClose={onClose}
       onBack={onBack}
     >
@@ -122,7 +122,7 @@ function ConfigurationFields({
         loadingLabel="Saving…"
         style={styles.saveButton}
       >
-        Save Configuration
+        Save configuration
       </Button>
     </section>
   );
@@ -268,19 +268,19 @@ function OAuthStatusCard({
   onDisconnect,
 }: OAuthStatusCardProps) {
   const getStatusDisplay = () => {
-    if (!state) return { label: "Loading...", color: "var(--text-muted)" };
+    if (!state) return { label: "Loading…", color: "var(--text-muted)" };
 
     switch (state.status) {
       case "connected":
         return { label: "Connected", color: "var(--success)" };
       case "connecting":
-        return { label: "Connecting...", color: "var(--accent)" };
+        return { label: "Connecting…", color: "var(--accent)" };
       case "expired":
-        return { label: "Session Expired", color: "var(--warning)" };
+        return { label: "Session expired", color: "var(--warning)" };
       case "error":
         return { label: "Error", color: "var(--error)" };
       default:
-        return { label: "Not Connected", color: "var(--text-muted)" };
+        return { label: "Not connected", color: "var(--text-muted)" };
     }
   };
 

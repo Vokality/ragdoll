@@ -32,6 +32,8 @@ Keep section IDs unique in the card, and action and item IDs unique among their 
 
 Reuse an ID only while the operation and target remain the same. Notes uses `delete:<noteId>` so a delayed delete cannot remove a different note. While a footer or section action is pending, the button retains keyboard focus, exposes its busy state and ignores further activations.
 
+When an update removes the focused control, focus moves to the document body, the answer field, the first available footer action or the first selectable row, in that order. Close receives focus only when the card has none of these. A study answer field keeps focus while its answer is checked, and the rating actions become available when the card turns over.
+
 Lumen binds actions to the current extension instance. A stale control cannot invoke its replacement. The renderer keeps healthy stores subscribed while another card is unavailable. A valid update from the same registration restores the missing card.
 
 ## Authoring
@@ -46,13 +48,15 @@ Lumen binds actions to the current extension instance. A stale control cannot in
 - Use `answerInput` for study submission. It stays beside the other footer controls;
   the host handles pending and failed submissions without replacing the input.
 - Supply meaningful empty messages that explain the next step in user language.
+  The renderer centers the message in the card under the slot's icon.
 
 Lumen supplies the card bounds and avatar inset. The shared renderer determines
 body geometry from those bounds, including board aspect ratio. It does not rely
 on a Lumen-specific board width or a bottom-sheet viewport calculation. Extra
 footer actions remain reachable by horizontal scrolling; content never pushes
 the footer out of the card. Hosts should provide enough height for the fixed
-header and controls plus a usable content area; Lumen adjusts card height to the window and available chat space.
+header and controls plus a usable content area; Lumen adjusts card height to the window and available chat space. Before a
+conversation starts, the card uses the free space up to 520px.
 
 `apps/chat/tests/character-card.html` exercises both 480×800 and 400×600 hosts,
 including long lists, long study text, board containment, pinned controls,

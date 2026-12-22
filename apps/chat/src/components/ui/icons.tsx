@@ -63,6 +63,17 @@ const glyphs = {
   key: KeyIcon,
 };
 
+/** Duotone fills the space inside these strokes, so an X or an arrow looks smudged. */
+const strokes = new Set<keyof typeof glyphs>([
+  "back",
+  "next",
+  "retry",
+  "latest",
+  "close",
+  "arrow-right",
+  "external",
+]);
+
 /** Decorative icons inherit the control's color and accessible name. */
 export function Icon({
   name,
@@ -74,11 +85,13 @@ export function Icon({
   color?: string;
 }) {
   const Glyph = glyphs[name];
+  const weight =
+    name === "stop" ? "fill" : strokes.has(name) ? "bold" : "duotone";
   return (
     <Glyph
       size={size}
       color={color}
-      weight={name === "stop" ? "fill" : "duotone"}
+      weight={weight}
       aria-hidden="true"
       focusable={false}
       style={{ flexShrink: 0 }}

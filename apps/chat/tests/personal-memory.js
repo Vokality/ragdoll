@@ -140,6 +140,10 @@ try {
       .find((b) => b.textContent === "Edit memory")
       .click(),
   );
+  check(
+    document.activeElement === document.querySelector("form input"),
+    "Editing memory did not focus the form",
+  );
   const detail = document.querySelector("textarea");
   const memoryType = document.querySelector("[role=combobox]");
   check(
@@ -172,6 +176,10 @@ try {
   failSave = false;
   await act(async () => document.querySelector("form").requestSubmit());
   check(snapshot.profile.notes.length === 0, "Forgotten detail remained saved");
+  check(
+    document.activeElement.textContent === "Edit memory",
+    "Saving memory lost keyboard focus",
+  );
   check(
     document.getElementById("root").scrollWidth <= 340,
     "Profile overflowed compact settings",
