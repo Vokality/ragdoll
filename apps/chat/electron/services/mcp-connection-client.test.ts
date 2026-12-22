@@ -22,6 +22,7 @@ async function fixture(
   const calls: string[] = [];
   const tokenRequests: URLSearchParams[] = [];
   const authorizations: URL[] = [];
+  const clientCapabilities: unknown[] = [];
   let accessToken = "access-one";
   let challenge = "";
   const rpc = z.object({
@@ -111,6 +112,14 @@ async function fixture(
       const message = rpc.parse(await request.json());
       calls.push(message.method);
       if (message.id === undefined) return new Response(null, { status: 202 });
+      if (message.method === "initialize")
+        clientCapabilities.push(message.params?.capabilities);
+      if (message.method === "resources/read")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { contents: [{ uri: message.params?.uri, text: "Hello" }] },
+        });
       const result =
         message.method === "initialize"
           ? {
@@ -143,6 +152,7 @@ async function fixture(
     id: crypto.randomUUID(),
     name: "Fixture",
     enabled: true,
+    allowedTools: [],
     serverUrl: new URL("/mcp", server.url).href,
     authentication:
       options.auth === false ? { type: "none" } : { type: "oauth" },
@@ -191,6 +201,7 @@ async function fixture(
     calls,
     tokenRequests,
     authorizations,
+    clientCapabilities,
     close: () => {
       redirects.destroy();
       server.stop(true);
@@ -199,6 +210,32 @@ async function fixture(
 }
 
 describe("MCP SDK connection transport", () => {
+  it("offers to show apps and reads the resources behind them", async () => {
+    const test = await fixture({ auth: false });
+    try {
+      const client = await test.factory.connect(
+        test.connection,
+        false,
+        new AbortController().signal,
+      );
+      expect(test.clientCapabilities).toEqual([
+        {
+          extensions: {
+            "io.modelcontextprotocol/ui": {
+              mimeTypes: ["text/html;profile=mcp-app"],
+            },
+          },
+        },
+      ]);
+      expect(await client.readResource("ui://demo/app")).toEqual({
+        contents: [{ uri: "ui://demo/app", text: "Hello" }],
+      });
+      await client.close();
+    } finally {
+      test.close();
+    }
+  });
+
   it("performs discovery, PKCE, issuer validation, exchange, pagination and validated remote calls", async () => {
     const test = await fixture();
     try {

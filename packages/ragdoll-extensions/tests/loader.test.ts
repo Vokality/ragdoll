@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { createLoader, parseExtensionPackageJson } from "../src/loader.js";
+import {
+  createLoader,
+  parseExtensionPackageJson,
+  type PackageCapability,
+} from "../src/loader.js";
 import { createRegistry } from "../src/registry.js";
 import type {
   ExtensionHostEnvironment,
@@ -14,7 +18,7 @@ const registryDependencies = {
 
 function packageManifest(
   id: string,
-  capabilities: Array<"tools" | "slots" | "services" | "stateChannels">,
+  capabilities: PackageCapability[],
   requiredCapabilities: Array<
     | "storage"
     | "notifications"

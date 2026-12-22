@@ -32,7 +32,7 @@ function Sample() {
       state.isLoading ? "Thinking" : "Idle",
     ),
     React.createElement(ConversationBubbles, {
-      messages: state.visibleMessages,
+      items: state.visibleItems,
       isStreaming: state.isStreaming,
     }),
   );
@@ -60,7 +60,11 @@ try {
   await act(async () => root.render(React.createElement(Sample)));
   let turn;
   await act(async () => {
-    turn = service.sendMessage("Search");
+    turn = service.sendMessage({
+      content: "Search",
+      attachmentIds: [],
+      references: [],
+    });
   });
   check(
     !document.querySelector(".typing-dots"),

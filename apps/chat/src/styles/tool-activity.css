@@ -74,6 +74,31 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+.activity-progress {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  max-width: 88px;
+  font: 520 12px/1.2 var(--font-display);
+}
+.activity-progress progress {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.activity-progress progress::-webkit-progress-bar {
+  background: var(--bg-tertiary);
+}
+.activity-progress progress::-webkit-progress-value {
+  background: var(--accent);
+  transition: width 180ms var(--ease-out);
+}
+.character-stage[data-panel-open="true"] .activity-progress span {
+  display: none;
+}
 .character-stage[data-panel-open="true"] .tool-activity {
   top: 29px;
   right: auto;

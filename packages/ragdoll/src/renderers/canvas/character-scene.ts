@@ -1,5 +1,5 @@
 import type { RenderData } from "../../components/render-data";
-import { drawBody } from "./body";
+import { drawStance, drawTorso, tipFromHips } from "./body";
 import { drawFace } from "./face";
 import { drawHuman, drawPanda, drawRobot } from "./heads";
 import { Paint } from "./paint";
@@ -39,14 +39,16 @@ export class CharacterScene {
     ctx.scale(scale, scale);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.save();
-    drawBody(paint, data);
-    ctx.restore();
+    drawStance(paint, data);
+    // The head rides on the torso, so both share one tip from the hips.
+    tipFromHips(paint, data.body);
+    drawTorso(paint, data);
 
     const turn = Math.sin(data.yaw);
     const tilt = Math.sin(data.pitch);
     ctx.translate(turn * 10, 121 + data.breathingOffsetY * 4 + tilt * 24);
-    ctx.rotate(data.headRoll + turn * 0.09);
+    // Keep the eyes closer to level than the shoulders.
+    ctx.rotate(data.headRoll + turn * 0.09 - data.body.lean * 0.5);
     ctx.scale(
       ((1 - turn * turn * 0.12) * data.breathingScale * data.dims.headWidth) /
         140,

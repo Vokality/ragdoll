@@ -12,6 +12,13 @@ import type { HostSignals } from "@vokality/ragdoll-extensions";
  * - Syncs state changes to the renderer via IPC
  */
 
+import {
+  approvalDetails,
+  isApproved,
+  type AgentToolCallOptions,
+  type AgentToolOutcome,
+} from "../domain/tool-outcome.js";
+import { conversationViewSourceSchema } from "../domain/conversation.js";
 import type {
   SlotTarget,
   SlotChangeEvent,
@@ -22,16 +29,19 @@ import type { OperationResult } from "../../shared/operation.js";
 import {
   dispatchSlotAction,
   type SlotActionRequest,
+  type SlotStateStore,
 } from "@vokality/ragdoll-extensions/slots";
 import { pathToFileURL } from "node:url";
 import {
   createRegistry,
   type ExtensionRegistry,
   type ToolDefinition,
-  type ToolResult,
+  type ToolInputAnswer,
+  type JsonValue,
+  type NotificationRequest,
+  toolInputRequestSchema,
   type ExtensionHostEnvironment,
   type ExtensionHostCapability,
-  type NotificationCallback,
   type ExtensionManifest,
   type HostTimersCapability,
   type HostSchedulerCapability,
@@ -50,6 +60,7 @@ import {
   type ExtensionLoaderConfig,
   type ExtensionPackageDescriptor,
   type LoadResult,
+  capabilityMismatch,
   wrapExtensionWithPackageManifest,
 } from "@vokality/ragdoll-extensions/loader";
 import { OAuthManager } from "./oauth-manager.js";
@@ -67,7 +78,11 @@ import type { ServiceLogger } from "./service-logger.js";
 
 export interface ExtensionManagerConfig {
   events: ExtensionManagerEventSink;
-  onNotification?: NotificationCallback;
+  /** `slotId` is the card to open when the user selects the notification. */
+  onNotification?: (
+    notification: NotificationRequest,
+    slotId: string | null,
+  ) => void;
   packageRoots: ExtensionLoaderConfig["packageRoots"];
   disabledExtensions: readonly string[];
   /** Imports a package entry. Defaults to a fresh import on every load. */
@@ -94,6 +109,8 @@ export interface ExtensionManagerConfig {
 export interface ExtensionManagerEventSink {
   slotStateChanged(event: SlotChangeEvent): void;
   slotsChanged(): void;
+  /** An extension's views became available or went away. */
+  viewsChanged(extensionId: string): void;
   oauthConnected(extensionId: string): void;
   oauthFailed(extensionId: string, error: string): void;
 }
@@ -106,6 +123,16 @@ export interface BuiltInExtensionDefinition {
 // =============================================================================
 // Extension Manager
 // =============================================================================
+
+/** A resumed handler receives the answer to the last form it returned. */
+function toolInputAnswer(
+  exchanges: AgentToolCallOptions["exchanges"] = [],
+): ToolInputAnswer | undefined {
+  const last = exchanges.at(-1);
+  if (last?.request.kind !== "form" || last.response.action !== "submit")
+    return undefined;
+  return { values: last.response.values, state: last.state };
+}
 
 let moduleLoads = 0;
 
@@ -324,9 +351,15 @@ export class ExtensionManager {
     const storage = requestedCapabilities.has("storage")
       ? this.createStorageCapability(extensionId)
       : undefined;
-    const notifications = requestedCapabilities.has("notifications")
-      ? this.config.onNotification
-      : undefined;
+    const { onNotification } = this.config;
+    const notifications =
+      requestedCapabilities.has("notifications") && onNotification
+        ? (request: NotificationRequest) =>
+            onNotification(
+              request,
+              this.notificationSlot(extensionId, request.slotId),
+            )
+        : undefined;
     const ipc = requestedCapabilities.has("ipc")
       ? this.createIpcCapability(extensionId)
       : undefined;
@@ -393,6 +426,18 @@ export class ExtensionManager {
       oauth,
       config,
     };
+  }
+
+  /** An extension can only point a notification at one of its own cards. */
+  private notificationSlot(
+    extensionId: string,
+    requested?: string,
+  ): string | null {
+    const slots =
+      this.registry.getContributionMetadata(extensionId)?.slots ?? [];
+    if (requested !== undefined)
+      return slots.includes(requested) ? requested : null;
+    return slots.length === 1 ? (slots[0] ?? null) : null;
   }
 
   private createStorageCapability(extensionId: string) {
@@ -655,22 +700,11 @@ export class ExtensionManager {
           `Built-in extension '${extension.manifest.id}' was not registered`,
         );
       }
-      const expected = [...descriptor.capabilities].sort();
-      const received = [
-        ...(actual.tools.length > 0 ? (["tools"] as const) : []),
-        ...(actual.services.length > 0 ? (["services"] as const) : []),
-        ...(actual.stateChannels.length > 0
-          ? (["stateChannels"] as const)
-          : []),
-        ...(actual.slots.length > 0 ? (["slots"] as const) : []),
-      ].sort();
-      if (
-        expected.length !== received.length ||
-        expected.some((capability, index) => capability !== received[index])
-      ) {
+      const mismatch = capabilityMismatch(descriptor.capabilities, actual);
+      if (mismatch) {
         await this.registry.unregister(extension.manifest.id);
         throw new Error(
-          `Built-in extension '${extension.manifest.id}' declared ${expected.join(", ")} but registered ${received.join(", ")}`,
+          `Built-in extension '${extension.manifest.id}' does not match its declared capabilities (${mismatch})`,
         );
       }
 
@@ -777,6 +811,8 @@ export class ExtensionManager {
       this.slotStateUnsubscribers.set(event.capabilityId, unsubscribe);
       this.config.events.slotsChanged();
     }
+    if (event.capabilityType === "view")
+      this.config.events.viewsChanged(event.extensionId);
   }
 
   private unsubscribeFromCapability(event: RegistryCapabilityEvent): void {
@@ -786,6 +822,8 @@ export class ExtensionManager {
     unsubscribe?.();
     subscriptions?.delete(event.capabilityId);
     if (event.capabilityType === "slot") this.config.events.slotsChanged();
+    if (event.capabilityType === "view")
+      this.config.events.viewsChanged(event.extensionId);
   }
 
   // ===========================================================================
@@ -819,8 +857,105 @@ export class ExtensionManager {
   async executeTool(
     toolName: string,
     args: Record<string, unknown>,
-  ): Promise<ToolResult> {
-    return this.registry.executeTool(toolName, args);
+    { signal, onProgress, exchanges }: AgentToolCallOptions = {},
+  ): Promise<AgentToolOutcome> {
+    const owner = this.registry.getToolOwner(toolName);
+    if (
+      owner?.effect === "destructive" &&
+      !isApproved(exchanges) &&
+      // Let invalid calls fail below instead of asking about them.
+      this.registry.validateTool(toolName, args).valid
+    )
+      return {
+        status: "input-required",
+        success: false,
+        request: {
+          kind: "approval",
+          message:
+            this.registry.getToolConfirmation(toolName, args) ??
+            `Allow ${owner.extensionName} to run ${toolName}?`,
+          details: approvalDetails(args),
+          canRemember: false,
+        },
+      };
+    const { view, inputRequired, ...result } = await this.registry.executeTool(
+      toolName,
+      args,
+      {
+        signal,
+        reportProgress: onProgress,
+        input: toolInputAnswer(exchanges),
+      },
+    );
+    if (inputRequired) {
+      const parsed = toolInputRequestSchema.safeParse(inputRequired);
+      if (!parsed.success)
+        return {
+          success: false,
+          error: `The tool asked a question Lumen cannot show: ${parsed.error.message}`,
+          retryable: false,
+        };
+      const { state, ...form } = parsed.data;
+      return {
+        status: "input-required",
+        success: false,
+        request: { kind: "form", ...form },
+        state,
+      };
+    }
+    if (!view || !owner) return result;
+    const definition = this.registry.getView(owner.extensionId, view.id)?.view;
+    if (!definition) {
+      this.config.logger.warn(
+        `[${owner.extensionId}]`,
+        `Tool '${toolName}' returned unknown view '${view.id}'`,
+      );
+      return result;
+    }
+    const source = conversationViewSourceSchema.safeParse({
+      type: "extension",
+      extensionId: owner.extensionId,
+      viewId: view.id,
+      icon: definition.icon,
+      params: view.params,
+    });
+    // The action already happened. A view Lumen cannot save must not undo it.
+    if (!source.success) {
+      this.config.logger.warn(
+        `[${owner.extensionId}]`,
+        `Tool '${toolName}' returned a view Lumen cannot save`,
+        source.error,
+      );
+      return result;
+    }
+    return {
+      ...result,
+      view: { label: definition.label, source: source.data },
+    };
+  }
+
+  getReferenceProviders() {
+    return this.registry.getReferenceProviders();
+  }
+
+  /** Rebuild a conversation view, or null when nothing can provide it now. */
+  openView(
+    extensionId: string,
+    viewId: string,
+    params: JsonValue,
+  ): SlotStateStore | null {
+    try {
+      return (
+        this.registry.getView(extensionId, viewId)?.view.open(params) ?? null
+      );
+    } catch (error) {
+      this.config.logger.error(
+        `[${extensionId}]`,
+        `Could not open view '${viewId}'`,
+        error,
+      );
+      return null;
+    }
   }
 
   onToolsChanged(callback: () => void): () => void {
@@ -965,18 +1100,13 @@ export class ExtensionManager {
   // Public API - State Channels
   // ===========================================================================
 
-  getAllStateChannels() {
+  getStateChannels() {
     return this.registry.getStateChannels().map(({ extensionId, channel }) => ({
       extensionId,
       channelId: channel.id,
-      state: channel.getState(),
+      description: channel.description,
+      getState: () => channel.getState(),
     }));
-  }
-
-  getStateChannelState(channelId: string) {
-    const channels = this.registry.getStateChannels();
-    const entry = channels.find(({ channel }) => channel.id === channelId);
-    return entry ? entry.channel.getState() : null;
   }
 
   // ===========================================================================

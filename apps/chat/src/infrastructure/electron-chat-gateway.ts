@@ -1,9 +1,9 @@
+import type { ConversationItem } from "../../shared/conversation";
 import type { ElectronAPI } from "../../shared/ipc";
 import type {
   ChatGateway,
   StreamingHandlers,
 } from "../application/ports/chat-gateway";
-import type { ChatMessage } from "../domain/chat";
 import type { ChatSettings } from "../domain/settings";
 
 async function requireSuccess(
@@ -23,15 +23,17 @@ export function createElectronChatGateway(api: ElectronAPI): ChatGateway {
     async persistSettings(settings: Partial<ChatSettings>): Promise<void> {
       await requireSuccess(api.setSettings(settings));
     },
-    async fetchConversation(): Promise<ChatMessage[]> {
-      const conversation = await api.getConversation();
-      return conversation;
+    async fetchConversation(): Promise<ConversationItem[]> {
+      return api.getConversation();
     },
     async clearConversation(): Promise<void> {
       await requireSuccess(api.clearConversation());
     },
     async sendMessage(message) {
       return api.sendMessage(message);
+    },
+    async answerQuestion(target, response) {
+      return api.answerQuestion(target, response);
     },
     async cancelMessage() {
       await requireSuccess(api.cancelMessage());

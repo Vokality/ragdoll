@@ -33,13 +33,14 @@ The default entrypoint is React-free. It owns:
 
 - extension and tool contracts;
 - lifecycle and transactional registration;
-- capability indexes for tools, services, state channels, and slots;
+- capability indexes for tools, services, state channels, slots, conversation views, and references;
 - host capability contracts;
 - config and OAuth schemas;
 - serializable slot state.
 
-Services are an in-process contribution type. First-party packages currently
-contribute tools, slots, and state channels.
+Services are an in-process contribution type with no first-party users. First-party
+packages contribute tools, slots, state channels, conversation views and
+references. See [extensions in the conversation](docs/extension-conversation.md).
 
 Runtime-specific features are separate entrypoints:
 
@@ -102,7 +103,7 @@ The agent tracks foreground work by execution ID. The registry resolves extensio
 
 All panel kinds share `PanelFrame`: fixed identity/status/progress in the header, bounded content, and host-rendered controls. Scene panels show the selected subject’s action in the illustration. Other panels use the fixed footer. The host supplies card bounds and avatar space; the shared renderer owns sizing and scrolling. See [extension card layout](docs/extension-card-layout.md) for region and authoring rules.
 
-Extensions contribute React-free observable slot state. The shared [slot action contract](packages/ragdoll-extensions/src/slot-actions.ts) owns callback hydration, request validation and dispatch for list, grid, cards, canvas and document panels. Only data crosses IPC. Each action resolves against the current visible slot and its owning section or answer attempt.
+Extensions contribute React-free observable slot state. The shared [slot action contract](packages/ragdoll-extensions/src/slot-actions.ts) owns callback hydration, request validation and dispatch for list, grid, cards, canvas, document and form panels. Only data crosses IPC. Each action resolves against the current visible slot and its owning section or answer attempt.
 
 Lumen binds each read, update and action to a slot ID and a registry instance ID. Replacing an extension invalidates controls from the prior registration. A failed card read leaves other cards subscribed and the next valid update restores the affected card. Unrelated registrations reuse live stores.
 
@@ -139,7 +140,10 @@ flowchart LR
   Events --> Storage
   Host --> Storage
   Turns -->|messages and stream| Bridge
-  Extensions -->|serialized slots| Bridge
+  Extensions -->|serialized slots and views| Bridge
+  Agent -->|tool with an app| Apps[ConversationAppService]
+  Apps -->|sandboxed page| Frames[App frames]
+  Frames -->|MCP Apps messages| Renderer
 ```
 
 #### Process boundaries
@@ -152,9 +156,11 @@ flowchart LR
 
 [`ChatApplicationService`](apps/chat/electron/services/chat-application-service.ts) serializes user turns, clears and event work. A user message is saved before inference. Each assistant message keeps its ID across streaming and storage, including a separate acknowledgment before a tool call. The renderer replaces a live bubble when the saved message arrives. Cancellation preserves partial text.
 
+A tool can wait for the user. The question is saved with its execution, the turn ends, and the answer resumes the same call, including after a restart. A new message closes open questions. See [extensions in the conversation](docs/extension-conversation.md) for the contracts and data flow.
+
 Extension events and check-ins persist their trigger and pending job together. A new scheduling request during the last storage read causes another scan before the worker goes idle. Failed jobs stay pending for a later batch. Shutdown stops accepting turns, interrupts the active turn and waits for outstanding work before unloading extensions.
 
-[`projectVisibleConversation`](apps/chat/electron/domain/conversation.ts) selects the latest 100 user and assistant messages, normalizes legacy citations and omits tool executions and event records. The full history remains available to the agent. The renderer counts a live reply within the same limit.
+[`projectVisibleConversation`](apps/chat/electron/domain/conversation.ts) selects the latest 100 messages, views and questions, normalizes legacy citations and omits other tool executions and event records. The full history remains available to the agent. The renderer counts a live reply within the same limit.
 
 #### Extensions and connections
 
@@ -164,7 +170,7 @@ Extension events and check-ins persist their trigger and pending job together. A
 
 Character, Task Manager, Working List and Notes are built in. On first launch, `installMarketplaceDefaults` uses the signed snapshot and release archives in `apps/chat/assets/marketplace` for the eight preinstalled extensions. It preserves storage-only directories from earlier versions, honors saved disabled IDs and skips previously removed or installed packages. Current marketplace updates always require the signed feed. See [distribution and maintenance](docs/site/extensions/distribution.md).
 
-MCP connections have their own credentials, session lifecycle and agent access policy. Only the client that owns the current session may change its status after a tool failure. See [Connections](docs/connections.md).
+MCP connections have their own credentials, session lifecycle and agent access policy. Only the client that owns the current session may change its status after a tool failure. Tools that can change something ask for approval. A tool can also open its server’s app in the conversation. Each app runs in a sandboxed frame with its own `lumen-app://` origin and content policy. See [Connections](docs/connections.md).
 
 ### Model providers
 

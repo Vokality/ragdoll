@@ -6,10 +6,12 @@ import type {
   ExtensionConfig,
   ExtensionContext,
   ExtensionHostEnvironment,
+  ExtensionReferenceProvider,
   ExtensionRuntimeContribution,
   ExtensionServiceDefinition,
   ExtensionStateChannel,
   ExtensionTool,
+  ExtensionView,
   RagdollExtension,
 } from "./types.js";
 
@@ -45,10 +47,12 @@ function validateConfig(config: ExtensionConfig): void {
     !config.tools &&
     !config.services &&
     !config.stateChannels &&
-    !config.slots
+    !config.slots &&
+    !config.views &&
+    !config.references
   ) {
     throw new Error(
-      `Extension '${config.id}' must provide at least one capability (tools, services, stateChannels, slots) or a createRuntime() factory`,
+      `Extension '${config.id}' must provide at least one capability (tools, services, stateChannels, slots, views, references) or a createRuntime() factory`,
     );
   }
 }
@@ -97,12 +101,26 @@ export function createExtension(config: ExtensionConfig): RagdollExtension {
         ...(runtimeFromFactory?.slots ?? []),
         ...resolveList(config.slots, host, context),
       ];
+      const views: ExtensionView[] = [
+        ...(runtimeFromFactory?.views ?? []),
+        ...resolveList<ExtensionView>(config.views, host, context),
+      ];
+      const references: ExtensionReferenceProvider[] = [
+        ...(runtimeFromFactory?.references ?? []),
+        ...resolveList<ExtensionReferenceProvider>(
+          config.references,
+          host,
+          context,
+        ),
+      ];
 
       const hasCapability =
         tools.length > 0 ||
         services.length > 0 ||
         stateChannels.length > 0 ||
-        slots.length > 0;
+        slots.length > 0 ||
+        views.length > 0 ||
+        references.length > 0;
       if (!hasCapability) {
         throw new Error(
           `Extension '${config.id}' did not register any capabilities during activation`,
@@ -114,6 +132,8 @@ export function createExtension(config: ExtensionConfig): RagdollExtension {
         services,
         stateChannels,
         slots,
+        views,
+        references,
         metadata: runtimeFromFactory?.metadata,
         dispose: runtimeFromFactory?.dispose,
       };

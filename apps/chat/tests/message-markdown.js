@@ -22,7 +22,7 @@ const content =
 const render = (messages, isStreaming = false) =>
   act(async () =>
     root.render(
-      React.createElement(ConversationBubbles, { messages, isStreaming }),
+      React.createElement(ConversationBubbles, { items: messages, isStreaming }),
     ),
   );
 try {

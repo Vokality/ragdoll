@@ -20,6 +20,13 @@ import { createModelProviders } from "./services/provider-catalog.js";
 import { WebToolService } from "./services/web-tool-service.js";
 import { ToolHistoryService } from "./services/tool-history-service.js";
 import { ExtensionCardService } from "./services/extension-card-service.js";
+import { getAppOrigin, serveAppDocuments } from "./app-documents.js";
+import { ConversationAppService } from "./services/conversation-app-service.js";
+import { AttachmentRepository } from "./infrastructure/attachment-repository.js";
+import { AttachmentService } from "./services/attachment-service.js";
+import { MessageMaterialService } from "./services/message-material-service.js";
+import { ReferenceService } from "./services/reference-service.js";
+import { LiveContextService } from "./services/live-context-service.js";
 import { AppToolService } from "./services/app-tool-service.js";
 import { app, Notification, ipcMain, safeStorage, shell } from "electron";
 import { mkdir } from "node:fs/promises";
@@ -50,6 +57,8 @@ import { createHostTimersCapability } from "./services/host-timers-capability.js
 import { OAuthLoopbackService } from "./services/oauth-loopback-service.js";
 import { RendererEventService } from "./services/renderer-event-service.js";
 import { WindowService } from "./services/window-service.js";
+import { ConversationViewService } from "./services/conversation-view-service.js";
+import { NotificationService } from "./services/notification-service.js";
 
 export class LumenApplication {
   private readonly rendererEvents = new RendererEventService();
@@ -65,6 +74,13 @@ export class LumenApplication {
   private readonly profile;
   private readonly experience;
   private readonly cards;
+  private readonly views;
+  private readonly apps;
+  private stopServingApps: () => void = () => {};
+  private readonly liveContext;
+  private readonly attachments;
+  private readonly references;
+  private readonly materials;
   private readonly connections;
   private readonly windows;
   private readonly oauthRedirects;
@@ -145,6 +161,11 @@ export class LumenApplication {
       this.rendererEvents.functionCall(name, args),
     );
     const messageBus = this.messageBus;
+    const notifications = new NotificationService(
+      (options) => new Notification(options),
+      (slotId) => this.openCard(slotId),
+      (error) => console.error("Could not open a notification", error),
+    );
     this.installed = new InstalledExtensionRepository(
       config.extensionsRegistryPath,
       config.userExtensionsPath,
@@ -181,6 +202,7 @@ export class LumenApplication {
           this.rendererEvents.slotsChanged();
           this.cards.reconcile();
         },
+        viewsChanged: (extensionId) => this.views.extensionChanged(extensionId),
         oauthConnected: (extensionId) => {
           this.rendererEvents.oauthConnected({ extensionId });
           this.rendererEvents.focus();
@@ -189,11 +211,29 @@ export class LumenApplication {
           this.rendererEvents.oauthFailed({ extensionId, error }),
       },
       onNotification: Notification.isSupported()
-        ? (request) => new Notification(request).show()
+        ? (request, slotId) => notifications.show(request, slotId)
         : undefined,
     });
     this.cards = new ExtensionCardService(this.extensions, (slotId) =>
       this.rendererEvents.activeCardChanged(slotId),
+    );
+    this.apps = new ConversationAppService(
+      storage,
+      this.connections,
+      getAppOrigin,
+      console,
+    );
+    this.liveContext = new LiveContextService(
+      this.extensions,
+      this.cards,
+      this.apps,
+      console,
+    );
+    this.views = new ConversationViewService(
+      storage,
+      this.extensions,
+      (change) => this.rendererEvents.conversationViewChanged(change),
+      console,
     );
     this.windows = new WindowService(
       config,
@@ -206,8 +246,17 @@ export class LumenApplication {
       safeStorage,
       createModelProviders(),
     );
+    this.attachments = new AttachmentService(
+      new AttachmentRepository(join(config.userDataPath, "attachments")),
+    );
+    this.references = new ReferenceService(this.extensions, console);
+    this.materials = new MessageMaterialService(
+      this.attachments,
+      this.references,
+    );
     this.chat = new ChatApplicationService(
       this.storage,
+      this.materials,
       new ProviderAgentFactory(
         this.apiKeys,
         this.config.chat,
@@ -226,10 +275,16 @@ export class LumenApplication {
             config,
             sessions,
             new ToolHistoryService(this.storage),
+            this.attachments,
+            this.liveContext,
             this.activity,
           ),
       ),
-      (conversation) => this.rendererEvents.conversationChanged(conversation),
+      (conversation) => {
+        this.views.retain(conversation);
+        this.apps.retain(conversation);
+        this.rendererEvents.conversationChanged(conversation);
+      },
       (error) => {
         console.error("Failed to process event turn", error);
         this.experience.finished(
@@ -282,6 +337,14 @@ export class LumenApplication {
     this.windows.focus();
   }
 
+  /** Bring Lumen forward, on a card when one is still available. */
+  private async openCard(slotId: string | null): Promise<void> {
+    await this.windows.create();
+    this.windows.focus();
+    if (slotId && this.cards.list().some((card) => card.slotId === slotId))
+      this.cards.select(slotId);
+  }
+
   async destroy(): Promise<void> {
     const pendingIpc = this.disposeIpc?.();
     this.disposeIpc = null;
@@ -293,6 +356,8 @@ export class LumenApplication {
       this.connections.destroy(),
       pendingIpc,
     ]);
+    this.stopServingApps();
+    this.views.destroy();
     await this.extensions.destroy();
   }
 
@@ -325,6 +390,12 @@ export class LumenApplication {
         error,
       );
     }
+    try {
+      await this.materials.retain((await this.storage.read()).conversation);
+    } catch (error) {
+      console.error("Could not remove unused attachments", error);
+    }
+    this.stopServingApps = serveAppDocuments((id) => this.apps.getDocument(id));
     await this.extensions.initialize();
     await this.connections.initialize();
     void this.chat.schedulePendingEventTurns();
@@ -344,6 +415,10 @@ export class LumenApplication {
         connections: this.connections,
         apiKeys: this.apiKeys,
         chat: this.chat,
+        views: this.views,
+        apps: this.apps,
+        attachments: this.attachments,
+        references: this.references,
         extensions: this.extensions,
         cards: this.cards,
         extensionOperations,

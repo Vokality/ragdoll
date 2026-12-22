@@ -1,20 +1,32 @@
-import type { ChatRequest } from "../../shared/conversation.js";
+import type {
+  ChatRequest,
+  SourceCitation,
+} from "../../shared/conversation.js";
 import {
   isConversationMessage,
   isToolExecution,
   type ConversationEntry,
+  type ConversationMessage,
 } from "./conversation.js";
+import { dismissQuestions } from "./tool-input.js";
 
 /** Retry only the current attempt. An earlier tool may have committed a remote effect. */
 export function admitQuestion(
   entries: ConversationEntry[],
   request: ChatRequest,
   questionId: string,
+  material: Pick<ConversationMessage, "attachments" | "references">,
 ) {
   const latest = lastMessage(entries);
-  if (typeof request === "string") {
+  if ("content" in request) {
     if (latest) delete latest.recovery;
-    entries.push({ id: questionId, role: "user", content: request.trim() });
+    dismissQuestions(entries, Date.now());
+    entries.push({
+      id: questionId,
+      role: "user",
+      content: request.content.trim(),
+      ...material,
+    });
     return;
   }
   const recovery = latest?.recovery;
@@ -28,6 +40,27 @@ export function admitQuestion(
     throw new Error("This reply is no longer available to retry.");
   }
   delete latest.recovery;
+}
+
+/**
+ * What tools already found for the reply to the last message. A reply that
+ * stopped for a question can still cite it when it continues.
+ */
+export function replySources(
+  entries: readonly ConversationEntry[],
+): SourceCitation[] {
+  const question = entries
+    .map((entry) => isConversationMessage(entry) && entry.role === "user")
+    .lastIndexOf(true);
+  return entries
+    .slice(question + 1)
+    .flatMap((entry) =>
+      isToolExecution(entry) &&
+      entry.origin.type === "user" &&
+      entry.outcome.status === "completed"
+        ? (entry.outcome.result.sources ?? [])
+        : [],
+    );
 }
 
 function lastMessage(entries: ConversationEntry[]) {

@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../domain/chat";
+import { isChatMessage } from "../../shared/conversation";
 import { describe, expect, it } from "bun:test";
 import type {
   ChatGateway,
@@ -6,6 +7,12 @@ import type {
   StreamingHandlers,
 } from "./ports/chat-gateway";
 import { ChatService } from "./chat-service";
+
+const textDraft = (content: string) => ({
+  content,
+  attachmentIds: [],
+  references: [],
+});
 
 function createGateway() {
   let streamingHandlers: StreamingHandlers | null = null;
@@ -23,10 +30,11 @@ function createGateway() {
     ],
     clearConversation: async () => undefined,
     sendMessage: async (message) => {
-      if (typeof message !== "string") throw new Error("Unexpected retry");
-      sentMessage = message;
+      if (!("content" in message)) throw new Error("Unexpected retry");
+      sentMessage = message.content;
       return { success: true };
     },
+    answerQuestion: async () => ({ success: true }),
     subscribeToStreaming: (handlers) => {
       streamingHandlers = handlers;
       return () => {
@@ -70,7 +78,7 @@ describe("ChatService", () => {
       variant: "human",
     });
     await service.start();
-    const send = service.sendMessage("Hi");
+    const send = service.sendMessage(textDraft("Hi"));
     const retiredHandlers = testGateway.getStreamingHandlers();
     retiredHandlers?.onText("Complete", "assistant-complete-answer");
     service.stop();
@@ -86,7 +94,7 @@ describe("ChatService", () => {
       isLoading: false,
       isStreaming: false,
       error: null,
-      visibleMessages: [
+      visibleItems: [
         { id: "user-hi", role: "user", content: "Hi" },
         {
           id: "assistant-complete-answer",
@@ -115,9 +123,9 @@ describe("ChatService", () => {
         variant: "human",
       });
       await service.start();
-      const first = service.sendMessage("First");
+      const first = service.sendMessage(textDraft("First"));
       testGateway.getStreamingHandlers()?.onStreamEnd();
-      const second = service.sendMessage("Second");
+      const second = service.sendMessage(textDraft("Second"));
       testGateway
         .getStreamingHandlers()
         ?.onText("New answer", "assistant-new-answer");
@@ -128,9 +136,7 @@ describe("ChatService", () => {
         isStreaming: true,
         error: null,
       });
-      expect(service.getSnapshot().visibleMessages.at(-1)?.content).toBe(
-        "New answer",
-      );
+      expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({ content: "New answer" });
       current.resolve({ success: true });
       await second;
       expect(service.getSnapshot().isLoading).toBe(false);
@@ -158,7 +164,7 @@ describe("ChatService", () => {
       variant: "human",
     });
     await service.start();
-    const send = service.sendMessage("Hi");
+    const send = service.sendMessage(textDraft("Hi"));
     service.stop();
     await service.start();
     completion.resolve({ success: true });
@@ -178,7 +184,7 @@ describe("ChatService", () => {
       },
     ]);
     await send;
-    expect(service.getSnapshot().visibleMessages).toEqual([
+    expect(service.getSnapshot().visibleItems).toEqual([
       {
         id: "assistant-newer-event-reply",
         role: "assistant",
@@ -245,7 +251,7 @@ describe("ChatService", () => {
       variant: "einstein",
     });
 
-    await service.sendMessage("Hi");
+    await service.sendMessage(textDraft("Hi"));
     expect(testGateway.getSentMessage()).toBe("Hi");
     testGateway.getStreamingHandlers()?.onConversationChanged([
       { id: "assistant-hello", role: "assistant", content: "Hello" },
@@ -255,9 +261,7 @@ describe("ChatService", () => {
     testGateway
       .getStreamingHandlers()
       ?.onText("Hello back", "assistant-hello-back");
-    expect(service.getSnapshot().visibleMessages.at(-1)?.content).toBe(
-      "Hello back",
-    );
+    expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({ content: "Hello back" });
     testGateway.getStreamingHandlers()?.onStreamEnd();
     testGateway.getStreamingHandlers()?.onConversationChanged([
       { id: "assistant-hello", role: "assistant", content: "Hello" },
@@ -266,7 +270,7 @@ describe("ChatService", () => {
     ]);
 
     expect(service.getSnapshot().isLoading).toBe(false);
-    expect(service.getSnapshot().visibleMessages.at(-1)).toEqual({
+    expect(service.getSnapshot().visibleItems.at(-1)).toEqual({
       id: "assistant-hello-back",
       role: "assistant",
       content: "Hello back",
@@ -284,7 +288,7 @@ describe("ChatService", () => {
     await service.start();
     testGateway.getStreamingHandlers()?.onConversationChanged([]);
 
-    await service.sendMessage("Hi");
+    await service.sendMessage(textDraft("Hi"));
     testGateway
       .getStreamingHandlers()
       ?.onConversationChanged([{ id: "user-hi", role: "user", content: "Hi" }]);
@@ -295,7 +299,7 @@ describe("ChatService", () => {
     // Stream end arrives before the persisted conversation: the streamed
     // text must stay visible instead of blanking for a frame.
     testGateway.getStreamingHandlers()?.onStreamEnd();
-    expect(service.getSnapshot().visibleMessages.at(-1)).toEqual({
+    expect(service.getSnapshot().visibleItems.at(-1)).toEqual({
       id: "assistant-hello-back",
       role: "assistant",
       content: "Hello back",
@@ -308,7 +312,9 @@ describe("ChatService", () => {
     ]);
     const assistantMessages = service
       .getSnapshot()
-      .visibleMessages.filter((message) => message.role === "assistant");
+      .visibleItems.filter(
+        (item) => isChatMessage(item) && item.role === "assistant",
+      );
     expect(assistantMessages).toEqual([
       { id: "assistant-hello-back", role: "assistant", content: "Hello back" },
     ]);
@@ -339,7 +345,7 @@ describe("ChatService", () => {
       { id: "user-search", role: "user", content: "Search" },
       response,
     ]);
-    expect(service.getSnapshot().visibleMessages).toEqual([
+    expect(service.getSnapshot().visibleItems).toEqual([
       { id: "user-search", role: "user", content: "Search" },
       response,
     ]);
@@ -357,7 +363,7 @@ describe("ChatService", () => {
     await service.stopStreaming();
     expect(testGateway.getCancelCount()).toBe(0);
 
-    void service.sendMessage("Hi");
+    void service.sendMessage(textDraft("Hi"));
     expect(service.getSnapshot().isLoading).toBe(true);
     await service.stopStreaming();
     expect(testGateway.getCancelCount()).toBe(1);
@@ -416,7 +422,7 @@ it("keeps loading during work after a completed acknowledgment and renders the a
     variant: "human",
   });
   await service.start();
-  const sending = service.sendMessage("Check");
+  const sending = service.sendMessage(textDraft("Check"));
   const handlers = testGateway.getStreamingHandlers();
   const user = {
     id: "user-check",
@@ -435,7 +441,7 @@ it("keeps loading during work after a completed acknowledgment and renders the a
   expect(service.getSnapshot()).toMatchObject({
     isLoading: true,
     isStreaming: false,
-    visibleMessages: [user, ack],
+    visibleItems: [user, ack],
   });
   handlers?.onText("Done.", "assistant-done");
   expect(service.getSnapshot().isStreaming).toBe(true);
@@ -452,7 +458,7 @@ it("keeps loading during work after a completed acknowledgment and renders the a
   expect(service.getSnapshot()).toMatchObject({
     isLoading: false,
     isStreaming: false,
-    visibleMessages: [user, ack, final],
+    visibleItems: [user, ack, final],
   });
   service.stop();
 });
@@ -479,10 +485,10 @@ it("uses message identity to preserve repeated replies and hand off normalized t
   handlers?.onText("  Same reply  ", final.id);
   handlers?.onStreamEnd();
   expect(
-    service.getSnapshot().visibleMessages.map((message) => message.id),
+    service.getSnapshot().visibleItems.map((message) => message.id),
   ).toEqual([earlier.id, final.id]);
   handlers?.onConversationChanged([earlier, final]);
-  expect(service.getSnapshot().visibleMessages).toEqual([earlier, final]);
+  expect(service.getSnapshot().visibleItems).toEqual([earlier, final]);
   service.stop();
 });
 
@@ -498,6 +504,6 @@ it("does not restore cleared messages from a slow initial snapshot", async () =>
   expect(await service.clearConversation()).toBe(true);
   history.resolve([{ id: "stale", role: "user", content: "Already cleared" }]);
   await starting;
-  expect(service.getSnapshot().visibleMessages).toEqual([]);
+  expect(service.getSnapshot().visibleItems).toEqual([]);
   service.stop();
 });

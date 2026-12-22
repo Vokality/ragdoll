@@ -97,7 +97,11 @@ describe("Flash cards package boundaries", () => {
       "lifecycle",
       "dailyActivity",
     ]);
-    expect(descriptor?.capabilities).toEqual(["tools", "slots"]);
+    expect(descriptor?.capabilities).toEqual([
+      "tools",
+      "slots",
+      "references",
+    ]);
   });
 
   it("loads its initial state from required host storage", async () => {
@@ -553,4 +557,32 @@ it("rejects impossible new answers and can split legacy answers without losing c
   const cards = manager.listDueCards();
   expect(cards.map((c) => c.back.length)).toEqual([2000, 1]);
   expect(cards.map((c) => c.back).join("")).toBe(back);
+});
+
+it("offers decks with their cards as references", async () => {
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: () => undefined,
+  });
+  await registry.register(createExtension(), { host: createHost() });
+  try {
+    await registry.executeTool("addDeck", { name: "Spanish" });
+    const [{ provider } = { provider: undefined }] =
+      registry.getReferenceProviders();
+    const { signal } = new AbortController();
+    const [deck] = (await provider?.search("span", signal)) ?? [];
+    expect(deck).toMatchObject({ title: "Spanish", detail: "0 cards" });
+    await registry.executeTool("addCard", {
+      deckId: deck?.id,
+      front: "hola",
+      back: "hello",
+    });
+    expect(await provider?.read(deck?.id ?? "", signal)).toMatchObject({
+      title: "Spanish",
+      text: expect.stringContaining("hola → hello"),
+    });
+    expect(await provider?.read("missing", signal)).toBeNull();
+  } finally {
+    await registry.destroy();
+  }
 });

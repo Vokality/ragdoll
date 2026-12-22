@@ -1,7 +1,10 @@
 import type { ToolActivity } from "../../shared/extensions.js";
 import { z } from "zod";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
-import type { AgentToolResult } from "../domain/source-citation.js";
+import type {
+  AgentToolCallOptions,
+  AgentToolOutcome,
+} from "../domain/tool-outcome.js";
 import type { AgentToolService } from "./agent-service.js";
 import type { WebSearchService } from "./web-search-service.js";
 
@@ -53,14 +56,17 @@ export class WebToolService implements AgentToolService {
   async executeTool(
     name: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal,
-  ): Promise<AgentToolResult> {
+    options: AgentToolCallOptions = {},
+  ): Promise<AgentToolOutcome> {
     if (name !== searchTool.function.name)
-      return this.delegate.executeTool(name, args, signal);
+      return this.delegate.executeTool(name, args, options);
     const parsed = querySchema.safeParse(args);
     if (!parsed.success)
       return { success: false, error: parsed.error.message, retryable: true };
-    const result = await this.search.search(parsed.data.query, signal);
+    const result = await this.search.search(
+      parsed.data.query,
+      options.signal,
+    );
     return {
       success: true,
       data: { query: parsed.data.query, answer: result.text },

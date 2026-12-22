@@ -6,16 +6,20 @@ import { scopeHostSignals } from "./scope-host-signals.js";
 import type {
   ExtensionContributionMetadata,
   ExtensionContext,
+  ExtensionReferenceProvider,
   ExtensionRuntimeContribution,
   ExtensionServiceDefinition,
   ExtensionStateChannel,
   ExtensionTool,
+  ExtensionView,
   RagdollExtension,
   RegisterOptions,
   RegistryEvent,
   RegistryEventCallback,
   RegistryEventType,
+  ToolCallOptions,
   ToolDefinition,
+  ToolEffect,
   ToolExecutionContext,
   ToolResult,
   ValidationResult,
@@ -64,6 +68,25 @@ interface SlotEntry {
   slot: ExtensionSlot;
 }
 
+interface ViewEntry {
+  extensionId: string;
+  view: ExtensionView;
+}
+
+interface ReferenceEntry {
+  extensionId: string;
+  provider: ExtensionReferenceProvider;
+}
+
+interface ContributedCapabilities {
+  tools: string[];
+  services: string[];
+  stateChannels: string[];
+  slots: string[];
+  views: string[];
+  references: string[];
+}
+
 interface RegisteredExtension {
   releaseSignals(): void;
   extension: RagdollExtension;
@@ -71,12 +94,7 @@ interface RegisteredExtension {
   context: ExtensionContext;
   contribution: ExtensionRuntimeContribution;
   registeredAt: number;
-  capabilities: {
-    tools: string[];
-    services: string[];
-    stateChannels: string[];
-    slots: string[];
-  };
+  capabilities: ContributedCapabilities;
 }
 
 class RegistryEventBus {
@@ -162,11 +180,13 @@ function assertHasCapabilities(
     (contribution.tools && contribution.tools.length > 0) ||
     (contribution.services && contribution.services.length > 0) ||
     (contribution.stateChannels && contribution.stateChannels.length > 0) ||
-    (contribution.slots && contribution.slots.length > 0),
+    (contribution.slots && contribution.slots.length > 0) ||
+    (contribution.views && contribution.views.length > 0) ||
+    (contribution.references && contribution.references.length > 0),
   );
   if (!hasCapability) {
     throw new Error(
-      `Extension '${extensionId}' did not register any tools, services, state channels, or slots.`,
+      `Extension '${extensionId}' did not register any tools, services, state channels, slots, views, or references.`,
     );
   }
 }
@@ -192,13 +212,15 @@ function assertUniqueCapabilityIds(
   }
 }
 
+const toolEffectSchema = z.enum(["read", "write", "destructive"]);
+const contributionLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .regex(/^[^\r\n]+$/);
 const activitySchema = z.strictObject({
-  label: z
-    .string()
-    .trim()
-    .min(1)
-    .max(48)
-    .regex(/^[^\r\n]+$/),
+  label: contributionLabelSchema,
   slotId: z.string().min(1).optional(),
 });
 
@@ -221,12 +243,22 @@ function assertValidContribution(
     capabilities.stateChannels,
   );
   assertUniqueCapabilityIds(extensionId, "slot", capabilities.slots);
+  assertUniqueCapabilityIds(extensionId, "view", capabilities.views);
+  assertUniqueCapabilityIds(extensionId, "reference", capabilities.references);
   assertHasCapabilities(extensionId, contribution);
   for (const slot of contribution.slots ?? []) {
     presetIconSchema.parse(slot.icon);
     if (slot.suggestion !== undefined) draftSchema.parse(slot.suggestion);
   }
-  for (const { activity } of contribution.tools ?? []) {
+  for (const { label, icon } of [
+    ...(contribution.views ?? []),
+    ...(contribution.references ?? []),
+  ]) {
+    presetIconSchema.parse(icon);
+    contributionLabelSchema.parse(label);
+  }
+  for (const { activity, effect } of contribution.tools ?? []) {
+    if (effect !== undefined) toolEffectSchema.parse(effect);
     if (activity === undefined || activity === false) continue;
     const { slotId } = activitySchema.parse(activity);
     if (slotId && !capabilities.slots.includes(slotId)) {
@@ -271,12 +303,9 @@ async function deactivateExtension(
   }
 }
 
-function summarizeCapabilities(contribution: ExtensionRuntimeContribution): {
-  tools: string[];
-  services: string[];
-  stateChannels: string[];
-  slots: string[];
-} {
+function summarizeCapabilities(
+  contribution: ExtensionRuntimeContribution,
+): ContributedCapabilities {
   return {
     tools:
       contribution.tools?.map((tool) => tool.definition.function.name) ?? [],
@@ -284,6 +313,8 @@ function summarizeCapabilities(contribution: ExtensionRuntimeContribution): {
     stateChannels:
       contribution.stateChannels?.map((channel) => channel.id) ?? [],
     slots: contribution.slots?.map((slot) => slot.id) ?? [],
+    views: contribution.views?.map((view) => view.id) ?? [],
+    references: contribution.references?.map((provider) => provider.id) ?? [],
   };
 }
 
@@ -495,6 +526,8 @@ export class ExtensionRegistry {
       services: registered.capabilities.services,
       stateChannels: registered.capabilities.stateChannels,
       slots: registered.capabilities.slots,
+      views: registered.capabilities.views,
+      references: registered.capabilities.references,
     };
   }
 
@@ -553,6 +586,31 @@ export class ExtensionRegistry {
     return activity && { ...activity };
   }
 
+  /** Who owns a tool and what it does. An undeclared effect is a write. */
+  getToolOwner(
+    toolName: string,
+  ):
+    { extensionId: string; extensionName: string; effect: ToolEffect } | undefined {
+    const entry = this.toolIndex.get(toolName);
+    const owner = entry && this.extensions.get(entry.extensionId);
+    return (
+      entry &&
+      owner && {
+        extensionId: entry.extensionId,
+        extensionName: owner.extension.manifest.name,
+        effect: entry.tool.effect ?? "write",
+      }
+    );
+  }
+
+  /** The extension's own wording for approving a call. Validate `args` first. */
+  getToolConfirmation(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): string | undefined {
+    return this.toolIndex.get(toolName)?.tool.confirmation?.(args);
+  }
+
   hasTool(toolName: string): boolean {
     return this.toolIndex.has(toolName);
   }
@@ -578,7 +636,7 @@ export class ExtensionRegistry {
   async executeTool(
     toolName: string,
     args: Record<string, unknown>,
-    metadata?: Record<string, unknown>,
+    options: ToolCallOptions = {},
   ): Promise<ToolResult> {
     const entry = this.toolIndex.get(toolName);
     if (!entry) {
@@ -599,7 +657,10 @@ export class ExtensionRegistry {
 
       const context: ToolExecutionContext = {
         extensionId: entry.extensionId,
-        metadata,
+        signal: options.signal ?? new AbortController().signal,
+        reportProgress: options.reportProgress ?? (() => {}),
+        input: options.input,
+        metadata: options.metadata,
       };
       return await entry.tool.handler(args, context);
     } catch (error) {
@@ -860,6 +921,14 @@ export class ExtensionRegistry {
         capabilityId,
         capabilityType: "slot" as const,
       })),
+      ...capabilities.views.map((capabilityId) => ({
+        capabilityId,
+        capabilityType: "view" as const,
+      })),
+      ...capabilities.references.map((capabilityId) => ({
+        capabilityId,
+        capabilityType: "reference" as const,
+      })),
     ];
 
     for (const entry of entries) {
@@ -884,6 +953,24 @@ export class ExtensionRegistry {
    */
   getSlot(slotId: string): SlotEntry | undefined {
     return this.slotIndex.get(slotId);
+  }
+
+  /** Views and reference providers are unique within their extension. */
+  getView(extensionId: string, viewId: string): ViewEntry | undefined {
+    const view = this.extensions
+      .get(extensionId)
+      ?.contribution.views?.find(({ id }) => id === viewId);
+    return view && { extensionId, view };
+  }
+
+  getReferenceProviders(): ReferenceEntry[] {
+    return Array.from(this.extensions).flatMap(
+      ([extensionId, { contribution }]) =>
+        (contribution.references ?? []).map((provider) => ({
+          extensionId,
+          provider,
+        })),
+    );
   }
 
   /**

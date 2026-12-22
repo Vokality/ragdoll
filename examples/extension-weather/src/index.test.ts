@@ -102,3 +102,40 @@ it("keeps each activation's sample card independent and rejects unsupported loca
   ).toMatchObject({ sections: [] });
   await registry.destroy();
 });
+
+it("rebuilds a city in the conversation from saved parameters", async () => {
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: (error) => {
+      throw error;
+    },
+  });
+  await registry.register(createExtension(), {
+    host: { capabilities: new Set() },
+  });
+  const { view } = await registry.executeTool("getWeather", {
+    location: "Paris",
+    units: "celsius",
+  });
+  expect(view).toEqual({
+    id: "city",
+    params: { location: "paris", units: "celsius" },
+  });
+  const city = registry.getView("weather", "city")?.view;
+  const store = city?.open(view?.params ?? null);
+  const section = () => {
+    const panel = store?.getState().panel;
+    return panel?.type === "list" ? panel.sections?.[0] : undefined;
+  };
+  expect(section()?.items[0]?.label).toBe("18°C · rainy");
+  await section()?.actions?.[0]?.onClick();
+  expect(section()?.items[0]?.label).toBe("64°F · rainy");
+  // The card keeps its own units.
+  expect(
+    registry.getSlot("weather.main")?.slot.state.getState().panel,
+  ).toMatchObject({
+    sections: [{ id: "paris", items: [{ label: "18°C · rainy" }] }],
+  });
+  expect(city?.open({ location: "Atlantis", units: "celsius" })).toBeNull();
+  await registry.destroy();
+});

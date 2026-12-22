@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
 import type {
   DraftSuggestion,
+  PanelProgress,
   PresetIconName,
 } from "@vokality/ragdoll-extensions/slots";
 
@@ -10,6 +11,7 @@ import type {
 export interface ToolActivity {
   label: string;
   icon: PresetIconName | "globe";
+  progress?: PanelProgress;
 }
 
 export interface ExtensionInfo {

@@ -27,6 +27,11 @@ import { useExtensionSlots } from "../hooks/use-extension-slots";
 import type { ChatService } from "../application/chat-service";
 import type { CharacterCommandService } from "../application/character-command-service";
 import type { ExtensionSlotService } from "../application/extension-slot-service";
+import type { ConversationPanelService } from "../application/conversation-panel-service";
+import type { ConversationAppClient } from "../application/conversation-app-client";
+import type { DraftMaterialService } from "../application/draft-material-service";
+import type { ChatDraft } from "../../shared/conversation";
+import { getRecovery } from "../domain/chat";
 import type { ExtensionManagementService } from "../application/extension-management-service";
 import { isApplePlatform } from "../platform";
 
@@ -36,6 +41,9 @@ interface ChatScreenProps {
   chatService: ChatService;
   characterCommands: CharacterCommandService;
   extensionSlots: ExtensionSlotService;
+  conversationPanels: ConversationPanelService;
+  conversationApps: ConversationAppClient;
+  draftMaterials: DraftMaterialService;
   extensions: ExtensionManagementService;
   connections: ConnectionManagementService;
   reportError: (error: unknown) => void;
@@ -47,6 +55,9 @@ export function ChatScreen({
   chatService,
   characterCommands,
   extensionSlots: extensionSlotService,
+  conversationPanels,
+  conversationApps,
+  draftMaterials,
   extensions,
   connections,
   reportError,
@@ -67,12 +78,13 @@ export function ChatScreen({
 
   const {
     settings,
-    visibleMessages,
+    visibleItems,
     isStreaming,
     isLoading: isChatLoading,
     error,
     actions: {
       sendMessage: sendChatMessage,
+      answerQuestion,
       stopStreaming,
       changeTheme,
       changeVariant,
@@ -141,7 +153,7 @@ export function ChatScreen({
   }, []);
 
   const handleSendMessage = useCallback(
-    async (message: string): Promise<boolean> => {
+    async (message: ChatDraft): Promise<boolean> => {
       if (isLoading) return false;
 
       setDismissedError(null);
@@ -176,7 +188,20 @@ export function ChatScreen({
     return true;
   }, [clearConversation]);
 
-  const recovery = visibleMessages.at(-1)?.recovery;
+  const handleAnswer = useCallback<typeof answerQuestion>(
+    (target, response) => {
+      setDismissedError(null);
+      return answerQuestion(target, response);
+    },
+    [answerQuestion],
+  );
+  const focusComposer = useCallback(() => composer.current?.focus(), []);
+  const draftMessage = useCallback(
+    (text: string) => composer.current?.prepare(text) ?? false,
+    [],
+  );
+
+  const recovery = getRecovery(visibleItems);
   const visibleError =
     error && error !== dismissedError && !(recovery && presentation.offline)
       ? error
@@ -242,18 +267,26 @@ export function ChatScreen({
 
       <CharacterView
         motion={presentation.motion}
-        recovery={isLoading ? undefined : recovery}
-        onRetry={() => {
-          if (isLoading || recovery?.kind !== "retry") return;
-          setDismissedError(null);
-          composer.current?.focus();
-          void sendChatMessage(recovery.request);
+        conversation={{
+          items: visibleItems,
+          isStreaming,
+          panels: conversationPanels,
+          apps: conversationApps,
+          onDraft: draftMessage,
+          loadPreview: draftMaterials.preview,
+          onAnswer: handleAnswer,
+          onAnswered: focusComposer,
+          recovery: isLoading ? undefined : recovery,
+          onRetry: () => {
+            if (isLoading || recovery?.kind !== "retry") return;
+            setDismissedError(null);
+            composer.current?.focus();
+            void sendChatMessage(recovery.request);
+          },
         }}
         watchActivity={experience.watchActivity}
         activeSlot={activeSlot}
         onClosePanel={closePanel}
-        messages={visibleMessages}
-        isStreaming={isStreaming}
         themeId={settings.theme}
         variantId={settings.variant}
         onControllerReady={handleControllerReady}
@@ -276,14 +309,14 @@ export function ChatScreen({
           }
         />
       )}
-      {(visibleMessages.length === 0 || personal?.needsFirstAction) &&
+      {(visibleItems.length === 0 || personal?.needsFirstAction) &&
         !activeSlot &&
         !visibleError &&
         !recovery &&
         !personal?.error && (
           <SuggestionChips
             disabled={isLoading}
-            empty={visibleMessages.length === 0}
+            empty={visibleItems.length === 0}
             slots={visibleSlots}
             onPick={(prompt) => composer.current?.prepare(prompt)}
           />
@@ -292,6 +325,7 @@ export function ChatScreen({
       <ChatInput
         ref={composer}
         activeSlot={activeSlot}
+        materials={draftMaterials}
         onSend={handleSendMessage}
         onStop={() => {
           if (isChatLoading) void stopStreaming();

@@ -62,7 +62,12 @@ describe("Notes", () => {
     ]);
     expect(descriptor?.optionalCapabilities).toEqual([]);
     expect(createExtension().manifest.optionalCapabilities).toEqual([]);
-    expect(descriptor?.capabilities).toEqual(["tools", "slots"]);
+    expect(descriptor?.capabilities).toEqual([
+      "tools",
+      "slots",
+      "views",
+      "references",
+    ]);
   });
 
   it("rejects corrupt stored state before exposing tools", async () => {
@@ -334,4 +339,51 @@ describe("Notes", () => {
       await registry.destroy();
     }
   });
+});
+
+it("shows a live note in the conversation and offers notes as references", async () => {
+  const { registry } = await setup();
+  const write = (id: string, title: string, body: string) =>
+    registry.executeTool("notes_write", { id, title, body });
+  await write("trip", "Trip plan", "Pack a coat.");
+  await write("food", "Groceries", "Oats for the trip");
+  const { view } = await registry.executeTool("notes_open", { noteId: "trip" });
+  expect(view).toEqual({ id: "note", params: { noteId: "trip" } });
+  const definition = registry.getView("notes", "note")?.view;
+  const store = definition?.open(view?.params ?? null);
+  let changes = 0;
+  store?.subscribe(() => changes++);
+  expect(store?.getState().panel).toMatchObject({
+    title: "Trip plan",
+    body: "Pack a coat.",
+  });
+  await write("trip", "Trip plan", "Pack a coat and boots.");
+  expect(changes).toBeGreaterThan(0);
+  expect(store?.getState().panel).toMatchObject({
+    body: "Pack a coat and boots.",
+  });
+
+  const [{ provider } = { provider: undefined }] =
+    registry.getReferenceProviders();
+  const signal = new AbortController().signal;
+  expect(
+    (await provider?.search("trip", signal))?.map(({ title }) => title),
+  ).toEqual(["Trip plan", "Groceries"]);
+  expect(await provider?.read("trip", signal)).toEqual({
+    title: "Trip plan",
+    text: "Note ID: trip\n\nPack a coat and boots.",
+  });
+
+  expect(registry.getToolOwner("notes_delete")?.effect).toBe("destructive");
+  expect(registry.getToolConfirmation("notes_delete", { noteId: "trip" })).toBe(
+    "Delete the note “Trip plan”?",
+  );
+  await registry.executeTool("notes_delete", { noteId: "trip" });
+  expect(store?.getState().panel).toMatchObject({
+    title: "Trip plan",
+    body: "This note was deleted.",
+  });
+  expect(definition?.open({ noteId: "trip" })).toBeNull();
+  expect(await provider?.read("trip", signal)).toBeNull();
+  await registry.destroy();
 });

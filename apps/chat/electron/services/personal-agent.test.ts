@@ -1,3 +1,4 @@
+import { noAttachments } from "../test-support/messages.js";
 import { describe, expect, it } from "bun:test";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import type { AgentConversationEvent } from "../domain/conversation.js";
@@ -58,6 +59,8 @@ const expressionTool: ToolDefinition = {
   },
 };
 
+const nothingOnScreen = { describe: () => "" };
+
 describe("personal agent", () => {
   it("saves user-disclosed memory, injects it on the next turn, and records only successful useful actions", async () => {
     const storage = createInMemoryStorageRepository();
@@ -101,6 +104,8 @@ describe("personal agent", () => {
       config,
       sessions,
       new ToolHistoryService(storage),
+      noAttachments,
+      { describe: () => `"Open card: Tasks": ${prompts.length}` },
     );
     await agent.runUserTurn("test", [], {
       onText() {},
@@ -114,6 +119,8 @@ describe("personal agent", () => {
       onMessage: async () => {},
     });
     expect(prompts[1]).toContain('"name":"Sam"');
+    expect(prompts[0]).toEndWith('"Open card: Tasks": 0');
+    expect(prompts[1]).toEndWith('"Open card: Tasks": 1');
     expect(storage.snapshot().experience.firstSuccess?.toolName).toBe(
       "addTask",
     );
@@ -154,6 +161,8 @@ describe("personal agent", () => {
       config,
       sessions,
       new ToolHistoryService(storage),
+      noAttachments,
+      nothingOnScreen,
     );
     await agent.runUserTurn("test", [], {
       onText() {},
@@ -201,6 +210,8 @@ describe("personal agent", () => {
       config,
       sessions,
       new ToolHistoryService(storage),
+      noAttachments,
+      nothingOnScreen,
     );
     const trigger: AgentConversationEvent = {
       kind: "extension-event",
@@ -263,6 +274,8 @@ it("cancels an onboarding turn without a fabricated response or a stuck busy sta
       }),
     },
     new ToolHistoryService(storage),
+    noAttachments,
+    nothingOnScreen,
   );
   const trigger: AgentConversationEvent = {
     kind: "app-event",
@@ -348,6 +361,8 @@ it("routes memory retrieval, explicit use, and model summaries without injecting
     config,
     sessions,
     new ToolHistoryService(storage),
+    noAttachments,
+    nothingOnScreen,
   );
   await agent.runUserTurn(
     "test",
@@ -416,6 +431,8 @@ it("saves multiple long-term facts before making one summary request after the r
       }),
     },
     new ToolHistoryService(storage),
+    noAttachments,
+    nothingOnScreen,
   );
   await agent.runUserTurn("test", [], {
     onText() {},

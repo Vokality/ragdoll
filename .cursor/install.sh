@@ -4,7 +4,7 @@
 # dependencies and builds every workspace so libraries and apps are ready.
 set -euo pipefail
 
-BUN_VERSION="1.4.5"
+BUN_VERSION="1.5.0"
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 

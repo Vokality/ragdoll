@@ -36,6 +36,6 @@ it("exposes live search independently and forwards other tools and citations", a
   const abort = new AbortController();
   abort.abort();
   await expect(
-    tools.executeTool("lumen_search_web", { query: "News" }, abort.signal),
+    tools.executeTool("lumen_search_web", { query: "News" }, { signal: abort.signal }),
   ).rejects.toThrow();
 });

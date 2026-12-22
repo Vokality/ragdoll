@@ -55,6 +55,8 @@ export const connectionConfigSchema = z.strictObject({
 export const connectionRecordSchema = connectionConfigSchema.extend({
   id: z.uuid(),
   enabled: z.boolean(),
+  /** Tools the user lets Lumen call without asking each time. */
+  allowedTools: z.array(z.string().min(1)).default([]),
 });
 export const connectionSaveSchema = connectionConfigSchema
   .extend({

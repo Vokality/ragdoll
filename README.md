@@ -26,7 +26,7 @@ Read the [user guide](https://vokality.github.io/ragdoll/using-lumen.html) or [t
 
 ## Get started from source
 
-You need Git, Bun 1.4.5, a desktop environment that can run Electron with secure credential storage, and an OpenAI or xAI API key with access to the configured model. An internet connection is required for model requests and remote services.
+You need Git, Bun 1.5.0, a desktop environment that can run Electron with secure credential storage, and an OpenAI or xAI API key with access to the configured model. An internet connection is required for model requests and remote services.
 
 ```bash
 git clone https://github.com/Vokality/ragdoll.git

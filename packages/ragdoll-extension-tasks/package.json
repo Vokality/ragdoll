@@ -39,7 +39,8 @@
     "capabilities": [
       "tools",
       "stateChannels",
-      "slots"
+      "slots",
+      "references"
     ],
     "requiredCapabilities": [
       "storage",

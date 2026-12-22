@@ -1,7 +1,11 @@
-import {
-  citedResponse,
-  type AgentToolResult,
-} from "../domain/source-citation.js";
+import { replySources } from "../domain/reply-recovery.js";
+import { citedResponse } from "../domain/source-citation.js";
+import type {
+  AgentToolCallOptions,
+  AgentToolInputRequired,
+  AgentToolOutcome,
+  AgentToolResult,
+} from "../domain/tool-outcome.js";
 import type {
   AgentResponse,
   SourceCitation,
@@ -13,8 +17,11 @@ import type {
 import { z } from "zod";
 import {
   isConversationMessage,
+  isConversationView,
   isToolExecution,
+  type InputExchange,
   type ToolCall,
+  type ToolExecution,
   type ToolExecutionOrigin,
   type ConversationEntry,
   type EventTurnOutcome,
@@ -23,6 +30,11 @@ import {
 
 import type { ToolActivity } from "../../shared/extensions.js";
 import type { ToolActivityService } from "./tool-activity-service.js";
+import {
+  readMessageContents,
+  type AttachmentReader,
+  type ModelContentPart,
+} from "./message-content.js";
 import type { AgentToolHistory } from "./tool-history-service.js";
 
 export interface AgentModelConfig {
@@ -34,11 +46,16 @@ export interface AgentModelConfig {
 }
 
 export interface AgentRunner {
+  /**
+   * Reply to the conversation. When the user just answered a call's question,
+   * pass that call as `answered` to finish it before the reply continues.
+   */
   runUserTurn(
     apiKey: string,
     conversation: readonly ConversationEntry[],
     events: AgentTurnEvents,
     signal?: AbortSignal,
+    answered?: ToolExecution,
   ): Promise<void>;
   runEventTurn(
     apiKey: string,
@@ -55,8 +72,8 @@ export interface AgentToolService {
   executeTool(
     name: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal,
-  ): Promise<AgentToolResult>;
+    options?: AgentToolCallOptions,
+  ): Promise<AgentToolOutcome>;
 }
 
 export type PendingToolCall = ToolCall;
@@ -64,6 +81,8 @@ export type PendingToolCall = ToolCall;
 export interface AgentTurnEvents {
   onText(text: string): void;
   onMessage(message: AgentResponse): Promise<void>;
+  /** A call added a view or a question to the conversation. */
+  onShown?(conversation: readonly ConversationEntry[]): void;
 }
 
 export interface ModelMessage {
@@ -71,6 +90,12 @@ export interface ModelMessage {
   role: "user" | "assistant" | "developer";
   content: string;
   phase?: "commentary" | "final_answer" | null;
+}
+/** A user message with files or extension items. */
+export interface ModelUserMessage {
+  type?: "message";
+  role: "user";
+  content: ModelContentPart[];
 }
 export interface ModelToolCall {
   type: "function_call";
@@ -80,6 +105,7 @@ export interface ModelToolCall {
 }
 export type ModelInput =
   | ModelMessage
+  | ModelUserMessage
   | ModelToolCall
   | {
       type: "function_call_output";
@@ -131,6 +157,12 @@ interface ExecutedToolCall {
   call: PendingToolCall;
   content: string;
   result: AgentToolResult;
+}
+
+interface ToolRound {
+  executed: ExecutedToolCall[];
+  /** The reply stops here until the user answers. */
+  waiting: boolean;
 }
 
 const EVENT_RESPOND_TOOL = "lumen_event_respond";
@@ -210,6 +242,17 @@ function parseArguments(value: string): Record<string, unknown> {
   return z.record(z.string(), z.unknown()).parse(parsed);
 }
 
+/** Undefined when the model did not send a JSON object. */
+function readArguments(
+  call: PendingToolCall,
+): Record<string, unknown> | undefined {
+  try {
+    return parseArguments(call.arguments);
+  } catch {
+    return undefined;
+  }
+}
+
 function serializeExtensionEvent(event: AgentConversationEvent): string {
   return JSON.stringify({
     source: event.kind === "app-event" ? "lumen" : event.extensionId,
@@ -219,12 +262,21 @@ function serializeExtensionEvent(event: AgentConversationEvent): string {
   });
 }
 
-function toModelInput(
+async function toModelInput(
   conversation: readonly ConversationEntry[],
-): ModelInput[] {
+  attachments: AttachmentReader,
+): Promise<ModelInput[]> {
+  const contents = await readMessageContents(conversation, attachments);
+  const shown = new Map(
+    conversation
+      .filter(isConversationView)
+      .map(({ executionId, label }) => [executionId, label]),
+  );
   return conversation.flatMap((entry): ModelInput[] => {
     if (isConversationMessage(entry)) {
       if (entry.incomplete) return [];
+      const parts = contents.get(entry.id);
+      if (parts) return [{ role: "user", content: parts }];
       return [
         entry.role === "assistant"
           ? {
@@ -246,18 +298,12 @@ function toModelInput(
         {
           type: "function_call_output",
           call_id: entry.id,
-          output: JSON.stringify(
-            entry.outcome.status === "completed"
-              ? entry.outcome.result
-              : {
-                  status: "unknown",
-                  error:
-                    "Execution started, but no result was recorded. The action may have completed. Check current state before considering another action; do not assume failure or repeat it blindly.",
-                },
-          ),
+          output: JSON.stringify(replayedOutcome(entry, shown.get(entry.id))),
         },
       ];
     }
+    // The call that opened a view names it in its output.
+    if (isConversationView(entry)) return [];
     return [
       {
         role: "developer",
@@ -269,34 +315,83 @@ function toModelInput(
   });
 }
 
+function replayedOutcome(
+  { exchanges, outcome }: ToolExecution,
+  shownToUser: string | undefined,
+) {
+  switch (outcome.status) {
+    case "completed":
+      return {
+        ...outcome.result,
+        ...(shownToUser === undefined ? {} : { shownToUser }),
+        ...(exchanges ? { userAnswers: exchanges.map(toUserAnswer) } : {}),
+      };
+    case "input-required":
+      return {
+        status: "waiting-for-user",
+        question: outcome.request.message,
+        note: "Lumen is showing the user this question. The action has not run. Do not answer it yourself or call the tool again.",
+      };
+    case "started":
+      return {
+        status: "unknown",
+        error:
+          "Execution started, but no result was recorded. The action may have completed. Check current state before considering another action; do not assume failure or repeat it blindly.",
+      };
+  }
+}
+
+function toUserAnswer({ request, response }: InputExchange) {
+  return {
+    question: request.message,
+    answer: response.action === "submit" ? response.values : response.action,
+  };
+}
+
 async function executeToolCall(
-  extensionManager: AgentToolService,
+  tools: AgentToolService,
   call: PendingToolCall,
-  signal?: AbortSignal,
-): Promise<ExecutedToolCall> {
-  let args: Record<string, unknown>;
-  try {
-    args = parseArguments(call.arguments);
-  } catch {
-    const result: AgentToolResult = {
+  options: AgentToolCallOptions,
+): Promise<AgentToolOutcome> {
+  const args = readArguments(call);
+  if (!args)
+    return {
       success: false,
       error:
         "Tool arguments must be a valid JSON object. Correct the arguments and retry.",
       retryable: true,
     };
-    return { call, content: JSON.stringify({ result }), result };
-  }
-  let result: AgentToolResult;
   try {
-    result = await extensionManager.executeTool(call.name, args, signal);
+    return await tools.executeTool(call.name, args, options);
   } catch (error) {
-    result = {
+    return {
       success: false,
       error: `Tool execution failed; completion is unknown. Do not repeat the action without checking its state. ${error instanceof Error ? error.message : String(error)}`,
       retryable: false,
     };
   }
-  return { call, content: JSON.stringify({ args, result }), result };
+}
+
+/** The model sees which view is on screen, not how Lumen reopens it. */
+function toolOutput(
+  call: PendingToolCall,
+  { view, ...result }: AgentToolResult,
+): string {
+  return JSON.stringify({
+    args: readArguments(call),
+    result: { ...result, ...(view ? { shownToUser: view.label } : {}) },
+  });
+}
+
+/** No one is waiting on an event turn, so its tools cannot ask a question. */
+function unansweredInBackground({
+  request,
+}: AgentToolInputRequired): AgentToolResult {
+  return {
+    success: false,
+    error: `This action was not run because it needs the user: ${request.message} Tell the user what you need. They can ask you to do it in the conversation.`,
+    retryable: false,
+  };
 }
 
 function isEventDecisionTool(call: PendingToolCall): boolean {
@@ -321,18 +416,25 @@ export class ToolCallingAgentRunner implements AgentRunner {
     private readonly config: AgentModelConfig,
     private readonly responseSessions: AgentResponseSessionFactory,
     private readonly toolHistory: AgentToolHistory,
+    private readonly attachments: AttachmentReader,
     private readonly activity?: ToolActivityService,
   ) {}
 
   async runUserTurn(
     apiKey: string,
-    conversation: readonly ConversationEntry[],
+    saved: readonly ConversationEntry[],
     events: AgentTurnEvents,
     signal?: AbortSignal,
+    answered?: ToolExecution,
   ): Promise<void> {
+    const conversation = answered
+      ? await this.finishAnsweredCall(saved, answered, events, signal)
+      : saved;
+    // The call asked something else, so the user has the next move again.
+    if (!conversation) return;
     const session = this.responseSessions.create(apiKey, this.config);
-    const input = toModelInput(conversation);
-    const sources: SourceCitation[] = [];
+    const input = await toModelInput(conversation, this.attachments);
+    const sources = replySources(conversation);
     let retryToolName: string | null = null;
     let recoveringEmpty = false;
     for (let round = 0; round <= this.config.maxToolRounds; round += 1) {
@@ -362,12 +464,14 @@ export class ToolCallingAgentRunner implements AgentRunner {
       const calls = toolCalls(response);
       if (calls.length) {
         this.assertToolRoundCanContinue(round, calls);
-        const executed = await this.appendToolResults(
+        const { executed, waiting } = await this.appendToolResults(
           input,
           calls,
           { type: "user" },
           signal,
+          events.onShown,
         );
+        if (waiting) return;
         sources.push(...executed.flatMap(({ result }) => result.sources ?? []));
         retryToolName =
           executed.find(({ result }) => !result.success && result.retryable)
@@ -415,7 +519,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         ? (trigger.requiredToolName ?? null)
         : null;
     const input: ModelInput[] = [
-      ...toModelInput(conversation),
+      ...(await toModelInput(conversation, this.attachments)),
       {
         role: "developer",
         content:
@@ -559,7 +663,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         });
       }
       if (extensionCalls.length > 0) {
-        const executed = await this.appendToolResults(
+        const { executed } = await this.appendToolResults(
           input,
           extensionCalls,
           {
@@ -594,6 +698,35 @@ export class ToolCallingAgentRunner implements AgentRunner {
     throw new Error("Event turn ended without a decision");
   }
 
+  private async finishAnsweredCall(
+    conversation: readonly ConversationEntry[],
+    answered: ToolExecution,
+    events: AgentTurnEvents,
+    signal?: AbortSignal,
+  ): Promise<readonly ConversationEntry[] | null> {
+    const outcome = await this.execute(
+      answered.id,
+      answered.call,
+      { type: "user" },
+      signal,
+      answered.exchanges,
+    );
+    if (outcome.status === "input-required") {
+      events.onShown?.(
+        await this.toolHistory.requestInput(answered.id, outcome),
+      );
+      return null;
+    }
+    const recorded = await this.toolHistory.complete(answered.id, outcome);
+    if (outcome.view) events.onShown?.(recorded);
+    const before = new Set(conversation.map(({ id }) => id));
+    return recorded.filter(
+      (entry) =>
+        before.has(entry.id) ||
+        (isConversationView(entry) && entry.executionId === answered.id),
+    );
+  }
+
   private assertToolRoundCanContinue(
     round: number,
     calls: PendingToolCall[],
@@ -617,8 +750,9 @@ export class ToolCallingAgentRunner implements AgentRunner {
     calls: PendingToolCall[],
     origin: ToolExecutionOrigin,
     signal?: AbortSignal,
-  ): Promise<ExecutedToolCall[]> {
-    const results: ExecutedToolCall[] = [];
+    onShown?: AgentTurnEvents["onShown"],
+  ): Promise<ToolRound> {
+    const executed: ExecutedToolCall[] = [];
     for (const call of calls) {
       signal?.throwIfAborted();
       // eslint-disable-next-line react-doctor/async-await-in-loop -- Tools may depend on earlier mutations; persist each execution and honor cancellation before starting the next.
@@ -631,28 +765,53 @@ export class ToolCallingAgentRunner implements AgentRunner {
         });
         signal.throwIfAborted();
       }
-      const description =
-        origin.type === "user"
-          ? this.extensions.getToolActivity?.(call.name)
-          : undefined;
-      const end =
-        description && this.activity?.begin(executionId, description, signal);
-      let executed: ExecutedToolCall;
-      try {
-        executed = await executeToolCall(this.extensions, call, signal);
-      } finally {
-        end?.();
+      const outcome = await this.execute(executionId, call, origin, signal);
+      if (outcome.status === "input-required" && origin.type === "user") {
+        // Later calls in this round may depend on this one. The model sees the
+        // recorded outcome when the reply resumes and can issue them again.
+        onShown?.(await this.toolHistory.requestInput(executionId, outcome));
+        return { executed, waiting: true };
       }
-      await this.toolHistory.complete(executionId, executed.result);
-      results.push(executed);
+      const result =
+        outcome.status === "input-required"
+          ? unansweredInBackground(outcome)
+          : outcome;
+      const recorded = await this.toolHistory.complete(executionId, result);
+      if (result.view) onShown?.(recorded);
+      executed.push({ call, content: toolOutput(call, result), result });
     }
     input.push(
-      ...results.map(({ call, content }): ModelInput => ({
+      ...executed.map(({ call, content }): ModelInput => ({
         type: "function_call_output",
         call_id: call.id,
         output: content,
       })),
     );
-    return results;
+    return { executed, waiting: false };
+  }
+
+  /** Run one recorded call, with its cue when the user is waiting for it. */
+  private async execute(
+    executionId: string,
+    call: PendingToolCall,
+    origin: ToolExecutionOrigin,
+    signal?: AbortSignal,
+    exchanges?: readonly InputExchange[],
+  ): Promise<AgentToolOutcome> {
+    const description =
+      origin.type === "user"
+        ? this.extensions.getToolActivity?.(call.name)
+        : undefined;
+    const activity =
+      description && this.activity?.begin(executionId, description, signal);
+    try {
+      return await executeToolCall(this.extensions, call, {
+        signal,
+        exchanges,
+        onProgress: activity?.progress,
+      });
+    } finally {
+      activity?.end();
+    }
   }
 }

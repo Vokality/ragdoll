@@ -1,5 +1,11 @@
 import { verifyDesignSystem } from "./design-system.js";
-import { browserPages, designSystemPage } from "./browser-pages.js";
+import {
+  browserPages,
+  conversationAppPage,
+  designSystemPage,
+} from "./browser-pages.js";
+import { registerAppScheme } from "../electron/app-documents.js";
+import { verifyConversationApp } from "./conversation-app-window.js";
 import { verifyProductionRenderer } from "./production-renderer.js";
 import { app, BrowserWindow } from "electron";
 import { verifyProviderIpc } from "./provider-ipc.js";
@@ -20,6 +26,7 @@ if (
   throw new Error("Run browser tests through the test:browser script");
 }
 app.setPath("userData", profile);
+registerAppScheme();
 app.on("window-all-closed", () => {});
 
 async function run(): Promise<void> {
@@ -60,6 +67,13 @@ async function run(): Promise<void> {
         await verifyDesignSystem(window);
         console.log(
           "PASS: design system layout, nested menu keyboard navigation and focus restoration",
+        );
+        continue;
+      }
+      if (page === conversationAppPage) {
+        await verifyConversationApp(window);
+        console.log(
+          "PASS: a sandboxed app runs, asks for approval and cannot reach Lumen, other apps or undeclared addresses",
         );
         continue;
       }

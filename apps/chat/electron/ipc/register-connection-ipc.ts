@@ -32,4 +32,7 @@ export function registerConnectionIpc(
   ipc.handle(IPC_CHANNELS.removeConnection, (_event, value: unknown) =>
     connections.remove(id.parse(value)),
   );
+  ipc.handle(IPC_CHANNELS.resetConnectionApprovals, (_event, value: unknown) =>
+    connections.resetApprovals(id.parse(value)),
+  );
 }

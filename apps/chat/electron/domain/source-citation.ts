@@ -4,11 +4,6 @@ import {
   type AgentResponse,
 } from "../../shared/conversation.js";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { ToolResult } from "@vokality/ragdoll-extensions";
-
-export interface AgentToolResult extends ToolResult {
-  sources?: SourceCitation[];
-}
 
 /** Normalize old inline citations as well as structured search results. */
 export function citedResponse(

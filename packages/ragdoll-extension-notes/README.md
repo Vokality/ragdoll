@@ -1,11 +1,12 @@
 # @vokality/ragdoll-extension-notes
 
 Long-form notes the agent writes instead of putting them in the chat bubble.
-After `notes_write`, open the card with `lumen_open_card` using `notes.main`.
+`notes_open` shows a note in the conversation, where it follows later edits.
 
 Notes is a built-in, always-enabled Lumen extension. It requires host `storage`
-and `logger` capabilities and contributes tools and one slot. It has no account
-or configuration requirements.
+and `logger` capabilities and contributes tools, one slot, a `note` view and a
+`notes` reference provider, so users can attach a note by typing `@`. It has no
+account or configuration requirements.
 
 ## Tools
 
@@ -14,8 +15,8 @@ or configuration requirements.
 | `notes_write` | `title`, `body`, optional `id` | Creates a note or replaces the note with that ID; returns its ID, title, excerpt, and update time. Selects the saved note in the slot. |
 | `notes_list` | None | Returns the selected note ID and summaries ordered by most recent update. |
 | `notes_get` | `noteId` | Returns the full note, including body and timestamps. |
-| `notes_open` | `noteId` | Selects the note for display and returns the current summaries. |
-| `notes_delete` | `noteId` | Deletes the note and returns the current summaries. |
+| `notes_open` | `noteId` | Shows the note in the conversation, selects it on the card and returns the current summaries. |
+| `notes_delete` | `noteId` | Deletes the note and returns the current summaries. The host asks the user first. |
 
 Keep the ID from `notes_write` to update a note instead of creating another.
 Read with `notes_get` before editing when the full content is needed. Tool

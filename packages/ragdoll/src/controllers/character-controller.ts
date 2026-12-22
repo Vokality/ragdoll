@@ -1,6 +1,7 @@
 import { RagdollSkeleton } from "../models/ragdoll-skeleton";
 import { RagdollGeometry } from "../models/ragdoll-geometry";
 import type { ExpressionConfig, HeadOffset } from "../models/ragdoll-geometry";
+import type { BodyPose } from "../models/body-pose";
 import { ExpressionController } from "./expression-controller";
 import { HeadPoseController } from "./head-pose-controller";
 import { ActionController } from "./action-controller";
@@ -225,6 +226,11 @@ export class CharacterController {
 
   public getActionHeadOffset(): Readonly<HeadOffset> {
     return this.actionController.getHeadOffset();
+  }
+
+  /** Body movement the current action adds for rendering. */
+  public getActionBodyPose(): Readonly<BodyPose> {
+    return this.actionController.getBodyPose();
   }
 
   public getGeometry(): RagdollGeometry {

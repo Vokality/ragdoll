@@ -1,6 +1,9 @@
 import type { HostPresentation } from "../../shared/host-presentation.js";
 import type { CharacterReaction } from "../../shared/profile.js";
-import type { ChatMessageDto } from "../../shared/conversation.js";
+import type {
+  ConversationItem,
+  ConversationViewChange,
+} from "../../shared/conversation.js";
 import type {
   OAuthConnectedEvent,
   OAuthFailedEvent,
@@ -45,8 +48,12 @@ export class RendererEventService {
     this.send(IPC_CHANNELS.onFunctionCall, name, args);
   }
 
-  conversationChanged(conversation: ChatMessageDto[]): void {
+  conversationChanged(conversation: ConversationItem[]): void {
     this.send(IPC_CHANNELS.onConversationChanged, conversation);
+  }
+
+  conversationViewChanged(change: ConversationViewChange): void {
+    this.send(IPC_CHANNELS.onConversationViewChanged, change);
   }
 
   slotStateChanged(event: SlotChangeEvent): void {

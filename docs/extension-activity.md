@@ -28,6 +28,8 @@ The agent already serializes tools and records execution IDs. Use that ID to cle
 
 - Omit `ExtensionTool.activity` to use the extension name and its sole slot icon. With zero or multiple slots, the host uses a generic icon. A tool can opt out with `false` or supply a short, static present-tense label and an optional owned slot ID, for example `activity: { label: "Checking forecasts", slotId: "weather.week" }`. The registry checks ownership at registration. The slot selects an icon and confers no control over navigation.
 - Publish `change: { revision, ids }` with a canvas or grid snapshot to identify affected elements or cells in display order. Use stable IDs and advance the revision on each edit. Omit the hint for resets, restores and undo. The complete snapshot must work without the hint. Hosts can ignore motion entirely.
+- For a long call, use `context.reportProgress({ current, total, label })`. Lumen shows it with the activity while the call runs.
+- Pass `context.signal` to requests and check it in long loops. It aborts when the user presses Stop. Work that already happened stays done, so return what finished.
 - For work that continues independently, publish actual state through the existing `PanelFrame.status` and `progress` fields. A background timer belongs in its card. An extension never supplies animation code, markup, frame timings, raw arguments or tool results to the activity channel.
 
 ## Interaction rules

@@ -23,7 +23,10 @@ import type {
   NotificationCallback,
   NotificationRequest,
 } from "./types/host-environment.js";
-import type { ExtensionSlot } from "./slots.js";
+import type { ExtensionSlot, PanelProgress, SlotStateStore } from "./slots.js";
+import type { ConfigValues } from "./types/config-schema.js";
+import type { ToolInputRequest } from "./form.js";
+import type { PresetIconName } from "./preset-icon.js";
 
 // =============================================================================
 // Tool Definition Types (OpenAI-compatible)
@@ -98,16 +101,55 @@ export interface ValidationResult {
   retryable?: boolean;
 }
 
-/**
- * Result of executing a tool
- */
-export interface ToolResult {
+/** Places one of the extension's registered views in the conversation. */
+export interface ToolResultView {
+  /** ID of a view this extension contributes. */
+  id: string;
+  /** Saved with the conversation and passed back to `open` after a restart. */
+  params: JsonValue;
+}
+
+/** A tool that finished, successfully or not. */
+export interface ToolCompletion {
   success: boolean;
   data?: unknown;
   error?: string;
   /** Whether an agent should correct the call and retry this tool. */
   retryable?: boolean;
+  view?: ToolResultView;
+  inputRequired?: undefined;
 }
+
+/**
+ * A tool that needs an answer from the user before it can finish. The host
+ * saves the question and calls the handler again with `context.input`.
+ */
+export interface ToolInputRequired {
+  success: false;
+  inputRequired: ToolInputRequest;
+  data?: undefined;
+  error?: undefined;
+  retryable?: undefined;
+  view?: undefined;
+}
+
+/**
+ * Result of executing a tool
+ */
+export type ToolResult = ToolCompletion | ToolInputRequired;
+
+/** The user's answer to the question this tool asked on its previous call. */
+export interface ToolInputAnswer {
+  values: ConfigValues;
+  /** The request's `state`, unchanged. */
+  state?: JsonValue;
+}
+
+/**
+ * What a tool does to data the user cares about. Hosts ask for approval before
+ * a destructive tool runs. An undeclared tool is treated as a write.
+ */
+export type ToolEffect = "read" | "write" | "destructive";
 
 /**
  * Handler function for executing a tool
@@ -130,9 +172,20 @@ export type ToolValidator<TArgs = Record<string, unknown>> = (
 export interface ToolExecutionContext {
   /** ID of the extension that owns this tool */
   extensionId: string;
+  /** Aborts when the user stops the reply. Pass it to requests and long work. */
+  signal: AbortSignal;
+  /** Show how far along this call is. */
+  reportProgress(progress: PanelProgress): void;
+  /** Present when the call resumes after the user answered its question. */
+  input?: ToolInputAnswer;
   /** Optional metadata from the caller */
   metadata?: Record<string, unknown>;
 }
+
+/** Caller-supplied parts of a tool execution. */
+export type ToolCallOptions = Partial<
+  Omit<ToolExecutionContext, "extensionId">
+>;
 
 // =============================================================================
 // Extension Types
@@ -144,6 +197,9 @@ export interface ToolExecutionContext {
 export interface ExtensionTool<TArgs = Record<string, unknown>> {
   /** Static foreground description. Omit for the owner default, false for silent tools. */
   activity?: false | { label: string; slotId?: string };
+  effect?: ToolEffect;
+  /** The question a host shows before running a destructive call. */
+  confirmation?: (args: TArgs) => string;
   /** Tool definition in OpenAI format */
   definition: ToolDefinition;
   /** Handler function to execute the tool */
@@ -184,7 +240,7 @@ export interface ExtensionManifest {
  * Supported capability types tracked by the registry.
  */
 export type ExtensionCapabilityType =
-  "tool" | "service" | "stateChannel" | "slot";
+  "tool" | "service" | "stateChannel" | "slot" | "view" | "reference";
 
 /**
  * Context exposed to service handlers.
@@ -227,6 +283,54 @@ export interface ExtensionStateChannel<TState = unknown> {
 }
 
 /**
+ * A panel that tool results can place in the conversation.
+ *
+ * The host saves only the view ID and parameters, so `open` must rebuild the
+ * panel from them and the extension's own state.
+ */
+export interface ExtensionView {
+  /** Unique within this extension. */
+  id: string;
+  /** Names the view when its content is unavailable. */
+  label: string;
+  icon: PresetIconName;
+  /** Return null when the parameters are invalid or their subject is gone. */
+  open(params: JsonValue): SlotStateStore | null;
+}
+
+export interface ReferenceItem {
+  /** Unique within its provider and stable across restarts. */
+  id: string;
+  title: string;
+  detail?: string;
+}
+
+export interface ReferenceContent {
+  title: string;
+  /** Plain text given to the model with the user's message. */
+  text: string;
+}
+
+/** Items the user can attach to a message by typing `@`. */
+export interface ExtensionReferenceProvider {
+  /** Unique within this extension. */
+  id: string;
+  /** Names the kind of item, such as "Notes". */
+  label: string;
+  icon: PresetIconName;
+  /** Best matches first. An empty query lists recent or notable items. */
+  search(
+    query: string,
+    signal: AbortSignal,
+  ): Promise<ReferenceItem[]> | ReferenceItem[];
+  /** Return null when the item no longer exists. */
+  read(
+    itemId: string,
+    signal: AbortSignal,
+  ): Promise<ReferenceContent | null> | ReferenceContent | null;
+}
+
+/**
  * Runtime contribution produced when an extension is activated.
  */
 export interface ExtensionRuntimeContribution {
@@ -234,6 +338,8 @@ export interface ExtensionRuntimeContribution {
   services?: ExtensionServiceDefinition[];
   stateChannels?: ExtensionStateChannel[];
   slots?: ExtensionSlot[];
+  views?: ExtensionView[];
+  references?: ExtensionReferenceProvider[];
   metadata?: Record<string, unknown>;
   dispose?: () => Promise<void> | void;
 }
@@ -274,6 +380,8 @@ export interface ExtensionContributionMetadata {
   services: string[];
   stateChannels: string[];
   slots: string[];
+  views: string[];
+  references: string[];
 }
 
 /**
@@ -346,6 +454,18 @@ export interface ExtensionConfig {
         host: ExtensionHostEnvironment,
         context: ExtensionContext,
       ) => ExtensionSlot[]);
+  views?:
+    | ExtensionView[]
+    | ((
+        host: ExtensionHostEnvironment,
+        context: ExtensionContext,
+      ) => ExtensionView[]);
+  references?:
+    | ExtensionReferenceProvider[]
+    | ((
+        host: ExtensionHostEnvironment,
+        context: ExtensionContext,
+      ) => ExtensionReferenceProvider[]);
   createRuntime?: (
     host: ExtensionHostEnvironment,
     context: ExtensionContext,

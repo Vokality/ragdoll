@@ -15,10 +15,12 @@
 import {
   createExtension as defineExtension,
   createOperationQueue,
+  matchReferences,
   type RagdollExtension,
 } from "@vokality/ragdoll-extensions";
 import type {
   ExtensionHostEnvironment,
+  ExtensionReferenceProvider,
   ExtensionRuntimeContribution,
   ExtensionStateChannel,
   ExtensionTool,
@@ -108,6 +110,8 @@ export interface TaskToolHandler {
   ): Promise<ToolResult> | ToolResult;
   clearAllTasks(args: ClearAllTasksArgs): Promise<ToolResult> | ToolResult;
   listTasks(args: ListTasksArgs): Promise<ToolResult> | ToolResult;
+  /** Names a task when asking the user to confirm removing it. */
+  describeTask(taskId: string): string | undefined;
 }
 
 // =============================================================================
@@ -265,6 +269,11 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
       validate: (args) => validateArguments(parseTaskId, args),
     },
     {
+      effect: "destructive",
+      confirmation: (args) => {
+        const text = handler.describeTask(parseTaskId(args).taskId);
+        return text ? `Remove the task “${text}”?` : "Remove this task?";
+      },
       definition: {
         type: "function",
         function: {
@@ -301,6 +310,8 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
       validate: validateNoArgs,
     },
     {
+      effect: "destructive",
+      confirmation: () => "Remove every completed task?",
       definition: {
         type: "function",
         function: {
@@ -316,6 +327,8 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
       validate: validateNoArgs,
     },
     {
+      effect: "destructive",
+      confirmation: () => "Remove every task, including unfinished ones?",
       definition: {
         type: "function",
         function: {
@@ -356,6 +369,13 @@ const DEFAULT_TASK_STATE: TaskState = {
   tasks: [],
   activeTaskId: null,
   isExpanded: false,
+};
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: "To do",
+  in_progress: "In progress",
+  blocked: "Blocked",
+  done: "Done",
 };
 
 const DEFAULT_EXTENSION_ID = "tasks";
@@ -508,6 +528,41 @@ async function createRuntime(
       const state = manager.getState();
       return { success: true, data: state };
     },
+
+    describeTask: (taskId) =>
+      manager.getState().tasks.find((task) => task.id === taskId)?.text,
+  };
+
+  const references: ExtensionReferenceProvider = {
+    id: "tasks",
+    label: "Tasks",
+    icon: "checklist",
+    search: (query) => {
+      const { tasks } = manager.getState();
+      const open = tasks.filter((task) => task.status !== "done");
+      const done = tasks.filter((task) => task.status === "done");
+      return matchReferences(
+        [...open, ...done].map((task) => ({
+          id: task.id,
+          title: task.text,
+          detail: STATUS_LABELS[task.status],
+        })),
+        query,
+      );
+    },
+    read: (taskId) => {
+      const task = manager
+        .getState()
+        .tasks.find((candidate) => candidate.id === taskId);
+      if (!task) return null;
+      const lines = [
+        `Task ID: ${task.id}`,
+        `Status: ${STATUS_LABELS[task.status]}`,
+        ...(task.blockedReason ? [`Blocked by: ${task.blockedReason}`] : []),
+        `Task: ${task.text}`,
+      ];
+      return { title: task.text, text: lines.join("\n") };
+    },
   };
 
   const stateChannel: ExtensionStateChannel<TaskState> = {
@@ -610,6 +665,7 @@ async function createRuntime(
 
   return {
     tools: createTaskTools(handler),
+    references: [references],
     stateChannels: [stateChannel],
     slots: [
       {

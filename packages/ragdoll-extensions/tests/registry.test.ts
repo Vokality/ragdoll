@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { createExtension } from "../src/create-extension.js";
-import { createSlotState } from "../src/slots.js";
+import { createSlotState, type PanelProgress } from "../src/slots.js";
 import { createRegistry } from "../src/registry.js";
 import type {
   ExtensionHostEnvironment,
   ExtensionRuntimeContribution,
   RagdollExtension,
+  ToolExecutionContext,
 } from "../src/types.js";
 
 const host: ExtensionHostEnvironment = {
@@ -272,6 +273,97 @@ describe("ExtensionRegistry capability integrity", () => {
       success: false,
       error: "validator crashed",
     });
+  });
+
+  it("gives handlers the caller's stop signal, progress reporter and saved answer", async () => {
+    const registry = createRegistry(registryDependencies);
+    const abort = new AbortController();
+    const progress: PanelProgress[] = [];
+    let received: ToolExecutionContext | undefined;
+    await registry.register(
+      extension("import", {
+        tools: [
+          {
+            ...tool("import_notes"),
+            effect: "destructive",
+            confirmation: ({ count }) => `Replace ${String(count)} notes?`,
+            handler: (_args, context) => {
+              received = context;
+              context.reportProgress({ current: 1, total: 4 });
+              return { success: true };
+            },
+          },
+          tool("plain"),
+        ],
+      }),
+      { host },
+    );
+
+    await registry.executeTool(
+      "import_notes",
+      {},
+      {
+        signal: abort.signal,
+        reportProgress: (value) => progress.push(value),
+        input: { values: { folder: "Work" }, state: { page: 2 } },
+      },
+    );
+    expect(received?.extensionId).toBe("import");
+    expect(received?.input).toEqual({
+      values: { folder: "Work" },
+      state: { page: 2 },
+    });
+    expect(progress).toEqual([{ current: 1, total: 4 }]);
+    abort.abort();
+    expect(received?.signal.aborted).toBe(true);
+
+    expect(registry.getToolOwner("import_notes")).toEqual({
+      extensionId: "import",
+      extensionName: "import",
+      effect: "destructive",
+    });
+    expect(registry.getToolOwner("plain")?.effect).toBe("write");
+    expect(registry.getToolConfirmation("import_notes", { count: 3 })).toBe(
+      "Replace 3 notes?",
+    );
+  });
+
+  it("scopes views and reference providers to their extension and removes them with it", async () => {
+    const registry = createRegistry(registryDependencies);
+    const view = {
+      id: "item",
+      label: "Item",
+      icon: "star" as const,
+      open: () => null,
+    };
+    const provider = {
+      id: "items",
+      label: "Items",
+      icon: "star" as const,
+      search: () => [{ id: "1", title: "First" }],
+      read: () => null,
+    };
+    await registry.register(
+      extension("first", { views: [view], references: [provider] }),
+      { host },
+    );
+    await registry.register(
+      extension("second", { views: [view], references: [provider] }),
+      { host },
+    );
+    expect(registry.getView("first", "item")?.extensionId).toBe("first");
+    expect(registry.getView("first", "missing")).toBeUndefined();
+    expect(
+      registry.getReferenceProviders().map(({ extensionId }) => extensionId),
+    ).toEqual(["first", "second"]);
+
+    await registry.unregister("first");
+    expect(registry.getView("first", "item")).toBeUndefined();
+    expect(registry.getReferenceProviders()).toHaveLength(1);
+
+    await expect(
+      registry.register(extension("twice", { views: [view, view] }), { host }),
+    ).rejects.toThrow("duplicate view");
   });
 
   it("rejects a host that advertises a capability without implementing it", async () => {

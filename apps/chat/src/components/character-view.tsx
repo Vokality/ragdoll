@@ -18,8 +18,10 @@ import {
   InlineSlotPanel,
   type ExtensionUISlot,
 } from "@vokality/ragdoll-extensions/ui";
-import { ConversationBubbles } from "./conversation-bubbles";
-import type { ChatMessage } from "../domain/chat";
+import {
+  ConversationBubbles,
+  type ConversationBubblesProps,
+} from "./conversation-bubbles";
 
 interface CharacterStageProps {
   motion?: HostPresentation["motion"];
@@ -33,28 +35,17 @@ interface CharacterStageProps {
 }
 
 interface CharacterViewProps extends CharacterStageProps {
-  recovery?: ChatMessage["recovery"];
-  onRetry?: () => void;
-  messages: ChatMessage[];
-  isStreaming: boolean;
+  conversation: ConversationBubblesProps;
 }
 
-export function CharacterView({
-  messages,
-  isStreaming,
-  recovery,
-  onRetry,
-  ...stage
-}: CharacterViewProps) {
+export function CharacterView({ conversation, ...stage }: CharacterViewProps) {
+  const { motion } = stage;
   return (
     <div className="chat-content">
       <CharacterStage {...stage} />
-      <ConversationBubbles
-        messages={messages}
-        isStreaming={isStreaming}
-        recovery={recovery}
-        onRetry={onRetry}
-      />
+      <PanelMotion value={motion !== "paused" && motion !== "reduced"}>
+        <ConversationBubbles {...conversation} />
+      </PanelMotion>
     </div>
   );
 }

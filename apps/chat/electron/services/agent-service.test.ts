@@ -1,7 +1,8 @@
+import { noAttachments, noMaterials, textDraft } from "../test-support/messages.js";
 import type { AgentResponse } from "../../shared/conversation.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import type { AgentModelConfig } from "./agent-service.js";
-import type { AgentToolResult } from "../domain/source-citation.js";
+import type { AgentToolResult } from "../domain/tool-outcome.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { ToolActivityService } from "./tool-activity-service.js";
 import { WebToolService } from "./web-tool-service.js";
@@ -157,6 +158,7 @@ function createRunner(
       config,
       sessions,
       new ToolHistoryService(storage),
+      noAttachments,
     ),
     session,
     executed,
@@ -554,6 +556,7 @@ it("stops the remaining tool batch when cancelled during an action", async () =>
       create: () => session,
     },
     new ToolHistoryService(createInMemoryStorageRepository()),
+    noAttachments,
   );
   await expect(
     runner.runUserTurn("key", [], observe(), abort.signal),
@@ -598,6 +601,7 @@ it("clears foreground search on failure without transmitting the query or replay
     config,
     { create: () => session },
     new ToolHistoryService(createInMemoryStorageRepository()),
+    noAttachments,
     activity,
   );
   await runner.runUserTurn("key", [], observe());
@@ -615,15 +619,15 @@ it("a late tool completion cannot clear a newer activity and abort hides it imme
     if (next) shown.resolve();
   });
   const abort = new AbortController();
-  const finishOld = activity.begin("old", { label: "Old", icon: "star" });
+  const old = activity.begin("old", { label: "Old", icon: "star" });
   const drawing = { label: "Drawing", icon: "canvas" } as const;
-  const finishNew = activity.begin("new", drawing, abort.signal);
+  const latest = activity.begin("new", drawing, abort.signal);
   await shown.promise;
-  finishOld();
+  old.end();
   expect(activity.snapshot()).toEqual(drawing);
   abort.abort();
   expect(activity.snapshot()).toBeNull();
-  finishNew();
+  latest.end();
 });
 
 describe("durable tool history", () => {
@@ -643,11 +647,12 @@ describe("durable tool history", () => {
     );
     const chat = new ChatApplicationService(
       storage,
+      noMaterials,
       configuredAgent(runner),
       () => {},
       () => {},
     );
-    const result = await chat.sendMessage("Draw", {
+    const result = await chat.sendMessage(textDraft("Draw"), {
       streamingText() {},
       streamEnded() {},
     });
@@ -854,6 +859,64 @@ it("streams and saves source citations even when the final model reply omits the
   expect(
     storage.snapshot().conversation.filter(isToolExecution)[0]?.outcome,
   ).toMatchObject({ status: "completed", result: { sources } });
+});
+
+it("cites what it found before stopping for a question", async () => {
+  const sources = [{ title: "Guide", url: "https://example.com/guide" }];
+  const storage = createInMemoryStorageRepository();
+  const tools: AgentToolService = {
+    getTools: () => [],
+    getToolsForExtension: () => [],
+    executeTool: async (name, _args, options) => {
+      if (name === "search") return { success: true, data: "Found", sources };
+      if (options?.exchanges) return { success: true };
+      return {
+        status: "input-required",
+        success: false,
+        request: {
+          kind: "approval",
+          message: "Apply it?",
+          details: [],
+          canRemember: false,
+        },
+      };
+    },
+  };
+  const session = new ScriptedResponseSession([
+    round(toolCall("one", "search", {})),
+    round(toolCall("two", "apply", {})),
+    responseRound("Applied, as the guide says."),
+  ]);
+  const chat = new ChatApplicationService(
+    storage,
+    noMaterials,
+    configuredAgent(
+      new ToolCallingAgentRunner(
+        tools,
+        config,
+        { create: () => session },
+        new ToolHistoryService(storage),
+        noAttachments,
+      ),
+    ),
+    () => {},
+    (error) => {
+      throw error;
+    },
+  );
+  const events = { streamingText: () => {}, streamEnded: () => {} };
+  await chat.sendMessage(textDraft("Follow the guide"), events);
+  const waiting = storage.snapshot().conversation.at(-1);
+  if (!waiting || !isToolExecution(waiting)) throw new Error("Not waiting");
+  await chat.answerQuestion(
+    { executionId: waiting.id, index: 0 },
+    { action: "approve", remember: false },
+    events,
+  );
+  expect(storage.snapshot().conversation.at(-1)).toMatchObject({
+    content: "Applied, as the guide says.",
+    sources,
+  });
 });
 
 it("persists commentary before tools and passes each tool result to the session", async () => {

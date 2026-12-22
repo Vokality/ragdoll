@@ -1,6 +1,13 @@
+import type { PanelProgress } from "@vokality/ragdoll-extensions";
 import type { ToolActivity } from "../../shared/extensions.js";
 
 const REVEAL_DELAY_MS = 150;
+
+export interface ToolActivityHandle {
+  /** Show progress on the cue. Ignored once the call no longer owns it. */
+  progress(progress: PanelProgress): void;
+  end(): void;
+}
 
 /** The agent executes tools sequentially. Only a live foreground call can own the cue. */
 export class ToolActivityService {
@@ -15,12 +22,19 @@ export class ToolActivityService {
     return this.current;
   }
 
-  begin(id: string, activity: ToolActivity, signal?: AbortSignal): () => void {
-    if (signal?.aborted) return () => {};
+  begin(
+    id: string,
+    activity: ToolActivity,
+    signal?: AbortSignal,
+  ): ToolActivityHandle {
+    if (signal?.aborted) return { progress: () => {}, end: () => {} };
     this.owner = id;
     this.update(null);
+    let latest = activity;
+    let revealed = false;
     const timer = setTimeout(() => {
-      if (this.owner === id) this.update(activity);
+      revealed = true;
+      if (this.owner === id) this.update(latest);
     }, REVEAL_DELAY_MS);
     const end = () => {
       clearTimeout(timer);
@@ -30,7 +44,13 @@ export class ToolActivityService {
       this.update(null);
     };
     signal?.addEventListener("abort", end, { once: true });
-    return end;
+    return {
+      progress: (progress) => {
+        latest = { ...activity, progress };
+        if (revealed && this.owner === id) this.update(latest);
+      },
+      end,
+    };
   }
 
   private update(next: ToolActivity | null) {

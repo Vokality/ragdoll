@@ -134,6 +134,26 @@ img.connection-logo {
   font-size: 12px;
   line-height: 1.5;
 }
+.connection-approvals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+}
+.connection-approvals p {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .connection-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

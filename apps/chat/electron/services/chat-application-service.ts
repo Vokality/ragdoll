@@ -1,20 +1,26 @@
 import { admitQuestion, interruptReply } from "../domain/reply-recovery.js";
-import type {
-  AgentResponse,
-  ChatMessageDto,
-  ChatSendResult,
-  ChatRequest,
+import {
+  isEmptyDraft,
+  type AgentResponse,
+  type ConversationItem,
+  type ChatSendResult,
+  type ChatRequest,
 } from "../../shared/conversation.js";
+import type { InputResponse, InputTarget } from "../../shared/tool-input.js";
 import type { OperationResult } from "../../shared/operation.js";
+import { answerQuestion } from "../domain/tool-input.js";
 import {
   isAgentConversationEvent,
+  isConversationView,
   isToolExecution,
   projectVisibleConversation,
+  type ToolExecution,
   type ConversationEntry,
   type AgentConversationEvent,
 } from "../domain/conversation.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { AgentRunner } from "./agent-service.js";
+import type { MessageMaterials } from "./message-material-service.js";
 
 export interface ConfiguredAgent {
   create(): Promise<{ runner: AgentRunner; key: string }>;
@@ -26,8 +32,11 @@ export interface ChatEvents {
 }
 
 export type ConversationChangedCallback = (
-  conversation: ChatMessageDto[],
+  conversation: ConversationItem[],
 ) => void;
+
+/** Records what the user did. Returns the call to finish first, if they answered one. */
+type Admit = (entries: ConversationEntry[]) => ToolExecution | undefined;
 
 export class ChatApplicationService {
   private turnQueue = Promise.resolve();
@@ -38,13 +47,14 @@ export class ChatApplicationService {
 
   constructor(
     private readonly storage: StorageRepository,
+    private readonly materials: MessageMaterials,
     private readonly agent: ConfiguredAgent,
     private readonly conversationChanged: ConversationChangedCallback,
     private readonly reportError: (error: unknown) => void,
     private readonly backgroundReady: () => boolean = () => true,
   ) {}
 
-  async getConversation(): Promise<ChatMessageDto[]> {
+  async getConversation(): Promise<ConversationItem[]> {
     const data = await this.storage.read();
     return projectVisibleConversation(data.conversation);
   }
@@ -58,6 +68,8 @@ export class ChatApplicationService {
         draft.pendingAgentTurns = [];
       });
       this.conversationChanged([]);
+      // The chat is already cleared. Files left behind go at the next start.
+      await this.materials.retain([]).catch(this.reportError);
       return { success: true };
     });
   }
@@ -66,11 +78,49 @@ export class ChatApplicationService {
     message: ChatRequest,
     events: ChatEvents,
   ): Promise<ChatSendResult> {
-    const content = typeof message === "string" ? message.trim() : message;
-    if (!content) {
+    if (!("content" in message))
+      return this.reply(events, message.messageId, async () => (entries) => {
+        admitQuestion(entries, message, message.messageId, {});
+        return undefined;
+      });
+    if (isEmptyDraft(message))
       return Promise.resolve({ success: false, error: "Message is empty" });
-    }
+    const questionId = globalThis.crypto.randomUUID();
+    return this.reply(
+      events,
+      questionId,
+      async (signal) => {
+        const material = await this.materials.collect(message, signal);
+        return (entries) => {
+          admitQuestion(entries, message, questionId, material);
+          return undefined;
+        };
+      },
+      () => this.materials.sent(message),
+    );
+  }
 
+  /** Answer the question a tool call is waiting on, then continue the reply. */
+  answerQuestion(
+    target: InputTarget,
+    response: InputResponse,
+    events: ChatEvents,
+  ): Promise<ChatSendResult> {
+    return this.reply(
+      events,
+      target.executionId,
+      async () => (entries) =>
+        answerQuestion(entries, target, response, Date.now()),
+    );
+  }
+
+  /** Run one user turn. Nothing is saved until `prepare` succeeds. */
+  private reply(
+    events: ChatEvents,
+    questionId: string,
+    prepare: (signal: AbortSignal) => Promise<Admit>,
+    onSaved?: () => void,
+  ): Promise<ChatSendResult> {
     return this.enqueueTurn<ChatSendResult>(async () => {
       if (this.stopping)
         return { success: false, error: "Application is shutting down" };
@@ -80,15 +130,15 @@ export class ChatApplicationService {
       let messageId = globalThis.crypto.randomUUID();
       let assistantSaveStarted = false;
       let saved = false;
-      const questionId =
-        typeof content === "string"
-          ? globalThis.crypto.randomUUID()
-          : content.messageId;
+      let answered: ToolExecution | undefined;
       try {
+        const admit = await prepare(abort.signal);
+        abort.signal.throwIfAborted();
         const data = await this.storage.update((draft) => {
-          admitQuestion(draft.conversation, content, questionId);
+          answered = admit(draft.conversation);
         });
         saved = true;
+        onSaved?.();
         this.publishConversation(data.conversation);
 
         const { runner, key } = await this.agent.create();
@@ -113,8 +163,10 @@ export class ChatApplicationService {
               assistantSaveStarted = false;
               this.publishConversation(completed);
             },
+            onShown: (conversation) => this.publishConversation(conversation),
           },
           abort.signal,
+          answered,
         );
         events.streamEnded();
         return { success: true };
@@ -149,7 +201,10 @@ export class ChatApplicationService {
             this.reportError(persistenceError);
           }
         }
-        if (abort.signal.aborted) return { success: true };
+        if (abort.signal.aborted)
+          return saved
+            ? { success: true }
+            : { success: false, error: "Stopped before the message was sent." };
         return {
           success: false,
           ...(saved ? { saved: true } : {}),
@@ -232,7 +287,7 @@ export class ChatApplicationService {
           isToolExecution(entry) &&
           entry.origin.type === "event" &&
           entry.origin.eventId === trigger.id &&
-          (entry.outcome.status === "started" ||
+          (entry.outcome.status !== "completed" ||
             (!entry.outcome.result.success && !entry.outcome.result.retryable)),
       );
       if (uncertain) {
@@ -291,7 +346,13 @@ export class ChatApplicationService {
         );
       });
 
-      if (outcome.disposition === "respond") {
+      const saved = new Set(data.conversation.map(({ id }) => id));
+      if (
+        outcome.disposition === "respond" ||
+        completed.conversation.some(
+          (entry) => isConversationView(entry) && !saved.has(entry.id),
+        )
+      ) {
         this.publishConversation(completed.conversation);
       }
     }

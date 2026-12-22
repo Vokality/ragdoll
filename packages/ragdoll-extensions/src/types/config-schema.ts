@@ -203,6 +203,47 @@ export interface ExtensionConfigStatus {
 // Zod Schema Builders
 // =============================================================================
 
+/** The rules for one present value. Messages are written for the user. */
+export function configFieldToZod(
+  field: ConfigField,
+): z.ZodType<string | number | boolean> {
+  switch (field.type) {
+    case "string": {
+      let text = z.string("Enter text");
+      if (field.minLength !== undefined)
+        text = text.min(
+          field.minLength,
+          `Use at least ${field.minLength} characters`,
+        );
+      if (field.maxLength !== undefined)
+        text = text.max(
+          field.maxLength,
+          `Use at most ${field.maxLength} characters`,
+        );
+      if (field.pattern)
+        text = text.regex(new RegExp(field.pattern), "Check the format");
+      return text;
+    }
+    case "number": {
+      let number = z.number("Enter a number");
+      if (field.min !== undefined)
+        number = number.min(field.min, `Enter ${field.min} or more`);
+      if (field.max !== undefined)
+        number = number.max(field.max, `Enter ${field.max} or less`);
+      return number;
+    }
+    case "boolean":
+      return z.boolean("Choose yes or no");
+    case "select":
+      return z
+        .string("Choose an option")
+        .refine(
+          (value) => field.options.some((option) => option.value === value),
+          "Choose an option",
+        );
+  }
+}
+
 /**
  * Convert a JSON config schema to a Zod schema for runtime validation.
  */
@@ -212,37 +253,7 @@ export function configSchemaToZod(
   const shape: Record<string, z.ZodTypeAny> = {};
 
   for (const [key, field] of Object.entries(schema)) {
-    let fieldSchema: z.ZodTypeAny;
-
-    switch (field.type) {
-      case "string": {
-        let s = z.string();
-        if (field.minLength !== undefined) s = s.min(field.minLength);
-        if (field.maxLength !== undefined) s = s.max(field.maxLength);
-        if (field.pattern) s = s.regex(new RegExp(field.pattern));
-        fieldSchema = s;
-        break;
-      }
-      case "number": {
-        let n = z.number();
-        if (field.min !== undefined) n = n.min(field.min);
-        if (field.max !== undefined) n = n.max(field.max);
-        fieldSchema = n;
-        break;
-      }
-      case "boolean": {
-        fieldSchema = z.boolean();
-        break;
-      }
-      case "select": {
-        const values = field.options.map((o) => o.value) as [
-          string,
-          ...string[],
-        ];
-        fieldSchema = z.enum(values);
-        break;
-      }
-    }
+    let fieldSchema: z.ZodTypeAny = configFieldToZod(field);
 
     // Handle optional/required and defaults
     if (field.default !== undefined) {

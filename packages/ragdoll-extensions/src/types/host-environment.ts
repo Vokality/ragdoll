@@ -33,6 +33,11 @@ export interface NotificationRequest {
   title: string;
   body?: string;
   silent?: boolean;
+  /**
+   * Card to open when the user selects the notification. Must be a slot this
+   * extension contributes. Defaults to the extension's only slot.
+   */
+  slotId?: string;
   metadata?: Record<string, unknown>;
 }
 

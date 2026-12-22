@@ -42,7 +42,7 @@ export async function verifyWindowLoadRecovery(): Promise<void> {
     events.slotsChanged();
     await writeFile(
       config.rendererHtmlPath,
-      "<!doctype html><title>Recovered window</title><p>Ready</p>",
+      '<!doctype html><title>Recovered window</title><iframe srcdoc="App" allow="clipboard-read *; midi *"></iframe>',
     );
     const recovered = await service.create();
     try {
@@ -52,6 +52,20 @@ export async function verifyWindowLoadRecovery(): Promise<void> {
         await service.create(),
         recovered,
         "Live window was duplicated",
+      );
+      const readPermission = `navigator.permissions.query({ name: "clipboard-read" }).then(({ state }) => state)`;
+      const [app] = recovered.webContents.mainFrame.frames;
+      assert(app);
+      assert.deepEqual(
+        [
+          await recovered.webContents.executeJavaScript(readPermission),
+          await app.executeJavaScript(readPermission),
+          await app.executeJavaScript(
+            `navigator.requestMIDIAccess().then(() => "allowed", ({ name }) => name)`,
+          ),
+        ],
+        ["granted", "denied", "NotAllowedError"],
+        "A frame received device access",
       );
     } finally {
       recovered.destroy();

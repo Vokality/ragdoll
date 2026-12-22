@@ -5,10 +5,14 @@ import { ConnectionManagementService } from "./connection-management-service";
 import { AppService } from "./app-service";
 import { CharacterCommandService } from "./character-command-service";
 import { ChatService } from "./chat-service";
+import { ConversationAppClient } from "./conversation-app-client";
+import { DraftMaterialService } from "./draft-material-service";
+import { ConversationPanelService } from "./conversation-panel-service";
 import { ExtensionSlotService } from "./extension-slot-service";
 import { ExtensionManagementService } from "./extension-management-service";
 import { SetupService } from "./setup-service";
 import { createElectronChatGateway } from "../infrastructure/electron-chat-gateway";
+import { prepareAttachment } from "../infrastructure/prepare-attachment";
 
 export interface RendererServices {
   experience: ExperienceService;
@@ -17,6 +21,9 @@ export interface RendererServices {
   chat: ChatService;
   characterCommands: CharacterCommandService;
   extensionSlots: ExtensionSlotService;
+  conversationPanels: ConversationPanelService;
+  conversationApps: ConversationAppClient;
+  draftMaterials: DraftMaterialService;
   extensions: ExtensionManagementService;
   connections: ConnectionManagementService;
   reportError(error: unknown): void;
@@ -38,6 +45,13 @@ export function createRendererServices(api: ElectronAPI): RendererServices {
       void api.replyCharacterState(requestId, state).catch(reportError);
     }),
     extensionSlots: new ExtensionSlotService(api, reportError),
+    conversationPanels: new ConversationPanelService(api, reportError),
+    conversationApps: new ConversationAppClient(api),
+    draftMaterials: new DraftMaterialService(
+      api,
+      prepareAttachment,
+      reportError,
+    ),
     extensions: new ExtensionManagementService(api),
     connections: new ConnectionManagementService(api),
     reportError,

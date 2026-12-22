@@ -1,7 +1,11 @@
-/** A tool and an interactive card share one activation's sample city readings. */
+/**
+ * A tool and an interactive card share one activation's sample city readings.
+ * The tool also places a single city's weather in the conversation.
+ */
 import {
   createExtension as defineExtension,
   type ExtensionHostEnvironment,
+  type ExtensionView,
   type RagdollExtension,
   type ToolResult,
   createSlotState,
@@ -105,6 +109,33 @@ function weatherPanel(
   };
 }
 
+function reportPanelError(error: unknown) {
+  console.error("Weather panel update failed", error);
+}
+
+/** The host saves the parameters and reopens this after a restart. */
+const cityView: ExtensionView = {
+  id: "city",
+  label: "Weather",
+  icon: "star",
+  open: (params) => {
+    const request = weatherArgs.required().safeParse(params);
+    if (!request.success) return null;
+    const { location, units } = request.data;
+    const reading = getWeatherData(location, units);
+    if (!reading) return null;
+    const state = createSlotState(
+      { visible: true, badge: null, panel: weatherPanel([reading], show) },
+      reportPanelError,
+    );
+    function show(city: string, nextUnits: TemperatureUnits) {
+      const next = getWeatherData(city, nextUnits);
+      if (next) state.setPanel(weatherPanel([next], show));
+    }
+    return state;
+  },
+};
+
 function resolveDefaultUnits(
   host: ExtensionHostEnvironment,
   factoryConfig: WeatherExtensionConfig,
@@ -140,7 +171,7 @@ export function createExtension(
           badge: null,
           panel: weatherPanel(readings.values(), show),
         },
-        (error) => console.error("Weather card update failed", error),
+        reportPanelError,
       );
       function show(location: string, units: TemperatureUnits) {
         const reading = getWeatherData(location, units);
@@ -151,6 +182,7 @@ export function createExtension(
         return reading;
       }
       return {
+        views: [cityView],
         slots: [
           {
             id: "weather.main",
@@ -204,6 +236,10 @@ export function createExtension(
               return {
                 success: true,
                 data: { ...weather },
+                view: {
+                  id: cityView.id,
+                  params: { location: weather.location, units: weather.units },
+                },
               };
             },
             validate: (args) => {

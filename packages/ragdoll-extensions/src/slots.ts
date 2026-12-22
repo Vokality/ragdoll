@@ -2,6 +2,21 @@ import { skySchema } from "./daily-activity.js";
 import type { PresetIconName } from "./preset-icon.js";
 import { z } from "zod";
 import type { CanvasDocument } from "./canvas.js";
+import type { ConfigSchema, ConfigValues } from "./types/config-schema.js";
+import { formFieldsSchema } from "./form.js";
+export {
+  FORM_TEXT_MAX_LENGTH,
+  formFieldsSchema,
+  formValuesSchema,
+  initialFormValues,
+  parseFormValues,
+  type FormSubmission,
+} from "./form.js";
+export type {
+  ConfigField,
+  ConfigSchema,
+  ConfigValues,
+} from "./types/config-schema.js";
 export type { PresetIconName } from "./preset-icon.js";
 export {
   SLOT_ANSWER_MAX_LENGTH,
@@ -380,7 +395,21 @@ export interface DocumentPanelConfig extends PanelFrame {
   emptyMessage?: string;
 }
 
+/** A short form. Fields use the same definitions as extension settings. */
+export interface FormPanelConfig extends PanelFrame {
+  type: "form";
+  /** Identifies this form. A new ID clears what the user has typed. */
+  formId: string;
+  /** What the answers are for. */
+  message?: string;
+  fields: ConfigSchema;
+  submitLabel?: string;
+  /** Receives values that already match the fields. Reject to show an error. */
+  onSubmit?: (values: ConfigValues) => Promise<void>;
+}
+
 export type PanelConfig =
+  | FormPanelConfig
   | ScenePanelConfig
   | ListPanelConfig
   | GridPanelConfig
@@ -500,10 +529,20 @@ export type SerializedDocumentPanelConfig = Omit<
   actions?: SerializedPanelAction[];
 };
 
+/** Form data with executable callbacks removed. */
+export type SerializedFormPanelConfig = Omit<
+  FormPanelConfig,
+  "actions" | "onSubmit"
+> & {
+  canSubmit: boolean;
+  actions?: SerializedPanelAction[];
+};
+
 export type SerializedScenePanelConfig = Omit<ScenePanelConfig, "actions"> & {
   actions?: SerializedPanelAction[];
 };
 export type SerializedPanelConfig =
+  | SerializedFormPanelConfig
   | SerializedScenePanelConfig
   | SerializedCanvasPanelConfig
   | SerializedDocumentPanelConfig
@@ -593,6 +632,19 @@ export function serializeSlotState(state: SlotState): SerializedSlotState {
         scene,
         ...serializeChange(panel.change),
         actions,
+      },
+    };
+  }
+  if (panel.type === "form") {
+    const { onSubmit, ...form } = panel;
+    return {
+      badge: state.badge,
+      visible: state.visible,
+      panel: {
+        ...form,
+        fields: formFieldsSchema.parse(panel.fields),
+        canSubmit: typeof onSubmit === "function",
+        actions: panel.actions?.map(serializeAction),
       },
     };
   }

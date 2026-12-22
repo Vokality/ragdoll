@@ -13,7 +13,7 @@ bun run --filter @example/ragdoll-extension-weather test
 bun run --filter @example/ragdoll-extension-weather typecheck
 ```
 
-The example contributes a tool and a card. Ask for sample readings for Paris and Tokyo, then open Weather. Each city has a **Switch units** button. The city ID identifies the section, so switching one city leaves the other unchanged. Both controls and tool calls update the same state for this session.
+The example contributes a tool, a card and a [panel for the conversation](./conversation.md). Ask for sample readings for Paris and Tokyo, then open Weather. Each city has a **Switch units** button. The city ID identifies the section, so switching one city leaves the other unchanged. Both controls and tool calls update the same state for this session.
 
 Building the example doesn't install it in Lumen. [Testing and distribution](./distribution.md) covers installation.
 

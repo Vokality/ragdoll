@@ -1,8 +1,9 @@
-import { easeInQuad, easeOutQuad } from "../animation/easing";
+import { easeInQuad, easeOutQuad, smoothStep } from "../animation/easing";
+import { BODY_AT_REST, type BodyPose } from "../models/body-pose";
 
 /**
  * Idle animation controller for natural micro-movements
- * Handles breathing, blinking, eye saccades, and subtle head movements
+ * Handles breathing, body sway, blinking, eye saccades, and subtle head movements
  */
 
 export interface IdleState {
@@ -13,6 +14,9 @@ export interface IdleState {
   // Breathing
   breathPhase: number; // 0-1 cycle
   breathAmount: number; // Current breath expansion
+
+  // Weight shifting from side to side, with the arms following
+  body: Readonly<BodyPose>;
 
   // Eye micro-movements (saccades)
   pupilOffsetX: number;
@@ -50,6 +54,16 @@ export class IdleController {
     blinkProgress: 0,
   };
 
+  // Body configuration
+  private readonly bodySettleDuration = 0.8; // Seconds to start or stop moving
+  private readonly swayCycleDuration = 5.2;
+  private readonly swayLean = 0.04;
+  private readonly armSwing = 0.09;
+  private readonly armBreathLift = 0.07;
+  private bodyElapsed = 0;
+  private bodyActivity = 0; // 0 = standing still, 1 = fully moving
+  private swayPhaseOffset = Math.random() * Math.PI * 2;
+
   // Breathing configuration
   private readonly breathCycleDuration = 3.5; // Seconds per breath cycle
   private breathPhase = 0;
@@ -78,12 +92,12 @@ export class IdleController {
   private enabled = true;
 
   public update(deltaTime: number): void {
+    this.updateBody(deltaTime);
     if (!this.enabled) return;
 
     this.elapsed += deltaTime;
 
     this.updateBlink(deltaTime);
-    this.updateBreathing();
     this.updateSaccades(deltaTime);
     this.updateHeadMicro();
   }
@@ -145,10 +159,32 @@ export class IdleController {
     }
   }
 
-  private updateBreathing(): void {
+  /**
+   * Breathing and sway ease in and out, because a body that stops between two
+   * frames visibly jumps. They finish settling after idle motion is disabled.
+   */
+  private updateBody(deltaTime: number): void {
+    const step = deltaTime / this.bodySettleDuration;
+    this.bodyActivity = this.enabled
+      ? Math.min(1, this.bodyActivity + step)
+      : Math.max(0, this.bodyActivity - step);
+    if (this.bodyActivity === 0) {
+      this.currentState.breathPhase = 0;
+      this.currentState.breathAmount = 0;
+      this.currentState.body = BODY_AT_REST;
+      return;
+    }
+    this.bodyElapsed += deltaTime;
+    const activity = smoothStep(this.bodyActivity);
+    const breath = this.updateBreathing(activity);
+    this.updateSway(activity, breath);
+  }
+
+  private updateBreathing(activity: number): number {
     // Smooth sinusoidal breathing
     this.breathPhase =
-      (this.elapsed / this.breathCycleDuration + this.breathPhaseOffset) % 1;
+      (this.bodyElapsed / this.breathCycleDuration + this.breathPhaseOffset) %
+      1;
 
     // Use a modified sine wave for more natural breathing rhythm
     // Inhale is slightly faster than exhale
@@ -159,7 +195,27 @@ export class IdleController {
         : Math.cos((((t - 0.4) / 0.6) * Math.PI) / 2); // Exhale
 
     this.currentState.breathPhase = this.breathPhase;
-    this.currentState.breathAmount = breathCurve * 0.02; // Subtle effect
+    const breath = breathCurve * activity;
+    this.currentState.breathAmount = breath * 0.02; // Subtle effect
+    return breath;
+  }
+
+  private updateSway(activity: number, breath: number): void {
+    const t =
+      (this.bodyElapsed / this.swayCycleDuration) * Math.PI * 2 +
+      this.swayPhaseOffset;
+    // The slower wave keeps the rhythm from repeating exactly.
+    const sway = (angle: number) =>
+      (Math.sin(angle) * 0.75 + Math.sin(angle * 0.58 + 1) * 0.25) * activity;
+    // Arms hang from the shoulders, so they swing after the body has moved.
+    const swing = sway(t - 0.9) * this.armSwing;
+    const lift = breath * this.armBreathLift;
+    this.currentState.body = {
+      lean: sway(t) * this.swayLean,
+      dip: 0,
+      leftArm: lift + swing,
+      rightArm: lift - swing,
+    };
   }
 
   private updateSaccades(deltaTime: number): void {
@@ -238,9 +294,9 @@ export class IdleController {
   public setEnabled(enabled: boolean): void {
     if (enabled === this.enabled) return;
     this.enabled = enabled;
-    // Updates stop while disabled, so a frozen mid-blink would hold the eyes
-    // shut. Return to rest and start the timers over.
-    this.reset();
+    // The face stops updating while disabled, so a frozen mid-blink would hold
+    // the eyes shut. Return it to rest and start the timers over.
+    this.resetFace();
   }
 
   public isEnabled(): boolean {
@@ -248,14 +304,22 @@ export class IdleController {
   }
 
   public reset(): void {
+    this.resetFace();
+    this.breathPhase = 0;
+    this.breathPhaseOffset = Math.random();
+    this.bodyElapsed = 0;
+    this.bodyActivity = 0;
+    this.swayPhaseOffset = Math.random() * Math.PI * 2;
+    this.currentState = restState();
+  }
+
+  private resetFace(): void {
     this.elapsed = 0;
     this.blinkState = {
       nextBlinkTime: this.randomBlinkInterval(),
       blinkPhase: "idle",
       blinkProgress: 0,
     };
-    this.breathPhase = 0;
-    this.breathPhaseOffset = Math.random();
     this.saccadeState = {
       targetX: 0,
       targetY: 0,
@@ -263,7 +327,8 @@ export class IdleController {
       currentY: 0,
       nextSaccadeTime: this.randomSaccadeInterval(),
     };
-    this.currentState = restState();
+    const { breathPhase, breathAmount, body } = this.currentState;
+    this.currentState = { ...restState(), breathPhase, breathAmount, body };
   }
 }
 
@@ -273,6 +338,7 @@ function restState(): IdleState {
     isBlinking: false,
     breathPhase: 0,
     breathAmount: 0,
+    body: BODY_AT_REST,
     pupilOffsetX: 0,
     pupilOffsetY: 0,
     headMicroX: 0,

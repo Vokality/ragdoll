@@ -37,11 +37,11 @@ function App() {
 ## Features
 
 - Facial expressions: smile, frown, laugh, angry, sad, surprise, confusion, thinking
-- Actions: wink, talk, nod, and shake animations
+- Actions: wink, talk, nod, and shake animations that move the head, torso, and arms
 - Head pose: yaw and pitch control with smooth transitions
 - Five illustrated characters with animated eyes, brows, mouths, and head gestures
 - Themes: default, robot, alien, monochrome (or create your own)
-- Idle animations: subtle breathing, blinking, micro-movements
+- Idle animations: breathing, blinking, glances, and a gentle sway with swinging arms
 
 ## Architecture & DDD
 
@@ -51,7 +51,7 @@ Controllers, geometry, themes, and variants are UI-free TypeScript. The canvas r
 
 ### RagdollCharacter
 
-The component draws a transparent, responsive canvas. Set `still` to render a thumbnail without an animation loop. Use `idle={false}` to pause autonomous movement while keeping explicit expressions available. The optional `onControllerReady` callback exposes the controller for that variant. Reduced motion disables idle movement while keeping requested gestures available.
+The component draws a transparent, responsive canvas. Set `still` to render a thumbnail without an animation loop. Use `idle={false}` to pause autonomous movement while keeping explicit expressions available; the body settles to rest over 0.8 seconds. The optional `onControllerReady` callback exposes the controller for that variant. Reduced motion disables idle movement while keeping requested gestures available.
 
 ```tsx
 <RagdollCharacter

@@ -4,7 +4,7 @@
 
 Follow [AGENTS.md](./AGENTS.md) as the canonical project instructions. This file keeps the shared engineering rules for Claude Code aligned with that root.
 
-Ragdoll is a Bun 1.4.5 workspace monorepo using React and strict TypeScript.
+Ragdoll is a Bun 1.5.0 workspace monorepo using React and strict TypeScript.
 
 ## Commands
 
@@ -30,7 +30,7 @@ Do not add npm, pnpm, or Yarn lockfiles or scripts. Do not execute tools by hard
 
 Browser regressions run in an isolated Electron profile. On headless Linux use `xvfb-run -a bun run test:browser`.
 
-CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.4.5. Tag workflows run the same checks before packaging.
+CI on every push and pull request runs lint, test, browser regressions, typecheck, and `verify:packages` with Bun 1.5.0. Tag workflows run the same checks before packaging.
 
 ## Boundaries
 
@@ -55,7 +55,7 @@ Decision: export `createExtension(config?)`. The loader does not accept a bare e
 
 Slots contain React-free observable state. Serialize with `serializeSlotState` before IPC; that helper strips callbacks and preserves action availability as `canClick`, `canToggle`, and `canSubmit`. Route action descriptors back to the owning callback. Electron IPC channel names are declared once in `IPC_CHANNELS`.
 
-The maintained package shape is [`examples/extension-weather`](./examples/extension-weather). Host OAuth and config rules: [docs/extension-host-oauth.md](./docs/extension-host-oauth.md). Conversation-event rules: [docs/conversation-events.md](./docs/conversation-events.md).
+The maintained package shape is [`examples/extension-weather`](./examples/extension-weather). Host OAuth and config rules: [docs/extension-host-oauth.md](./docs/extension-host-oauth.md). Conversation-event rules: [docs/conversation-events.md](./docs/conversation-events.md). Rules for views, questions, references and live context: [docs/extension-conversation.md](./docs/extension-conversation.md).
 
 ## Engineering rules
 

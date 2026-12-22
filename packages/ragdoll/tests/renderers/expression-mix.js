@@ -109,19 +109,75 @@ try {
     const right = pixels(84, 114, 28, 22);
     const left = pixels(148, 114, 28, 22);
     const mouth = pixels(110, 142, 40, 30);
+    // Hold the body still, so only the face and head can change these regions.
+    const drawFaceOnly = () =>
+      scene.draw({ ...computeRenderData(controller), body: frame.body });
     controller.triggerAction("wink", 1);
     controller.update(0.3);
-    scene.draw(computeRenderData(controller));
+    drawFaceOnly();
     check(changed(right, pixels(84, 114, 28, 22)), id + " did not wink");
     check(!changed(left, pixels(148, 114, 28, 22)), id + " closed both eyes");
     controller.triggerAction("talk", 1);
     controller.update(0.25);
-    scene.draw(computeRenderData(controller));
+    drawFaceOnly();
     check(changed(mouth, pixels(110, 142, 40, 30)), id + " did not speak");
     controller.triggerAction("nod", 1);
     controller.update(0.5);
-    scene.draw(computeRenderData(controller));
+    drawFaceOnly();
     check(changed(left, pixels(148, 114, 28, 22)), id + " did not nod");
+
+    // Pose the body directly so the face cannot account for the difference.
+    const atRest = { lean: 0, dip: 0, leftArm: 0, rightArm: 0 };
+    const pose = (body) => {
+      scene.draw({ ...frame, body: { ...atRest, ...body } });
+      return { left: pixels(162, 196, 46, 40), right: pixels(52, 196, 46, 40) };
+    };
+    const rest = pose({});
+    const leftArm = pose({ leftArm: 0.5 });
+    check(changed(rest.left, leftArm.left), id + " did not lift the left arm");
+    check(!changed(rest.right, leftArm.right), id + " lifted both arms");
+    const rightArm = pose({ rightArm: 0.5 });
+    check(
+      changed(rest.right, rightArm.right),
+      id + " did not lift the right arm",
+    );
+    check(!changed(rest.left, rightArm.left), id + " lifted both arms");
+    const shoes = () => pixels(80, 246, 100, 16);
+    pose({ lean: -0.036 });
+    const planted = shoes();
+    const tipped = pose({ lean: 0.036 });
+    check(changed(rest.left, tipped.left), id + " did not tip its body");
+    if (id !== "robot")
+      check(!changed(planted, shoes()), id + " slid its feet while swaying");
+
+    // The furthest a turned head, a full breath and the lean limit from
+    // render-data.test.ts can push the body together.
+    for (const yaw of [-Math.PI, 0, Math.PI]) {
+      controller.setHeadPose({ yaw }, 0.1);
+      for (let i = 0; i < 60; i++) controller.update(1 / 60);
+      const turned = computeRenderData(controller);
+      for (const lean of [-0.037, 0.037]) {
+        scene.draw({
+          ...turned,
+          breathingOffsetY: -0.02 * turned.dims.headHeight * 0.25,
+          breathingScale: 1.008,
+          body: { lean, dip: 0, leftArm: 0.7, rightArm: 0.7 },
+        });
+        const edges = [
+          pixels(0, 0, 1, 280),
+          pixels(259, 0, 1, 280),
+          pixels(0, 0, 260, 1),
+          pixels(0, 279, 260, 1),
+        ];
+        check(
+          edges.every((edge) =>
+            edge.every((value, index) => index % 4 !== 3 || value < 8),
+          ),
+          id + " moved past the edge of the canvas",
+        );
+      }
+    }
+    controller.setHeadPose({ yaw: 0 }, 0.1);
   }
   check(portraits.size === 5, "Expected five different illustrations");
   render("human", "default");
@@ -187,7 +243,7 @@ try {
 
   root.unmount();
   document.getElementById("result").textContent =
-    "PASS: five portraits wink, talk and nod, half smile, gaze to character's right, wink overlay, sticky gaze after sad";
+    "PASS: five portraits wink, talk and nod, lift each arm, sway with planted feet and stay inside the canvas, half smile, gaze to character's right, wink overlay, sticky gaze after sad";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

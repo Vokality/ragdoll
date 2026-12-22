@@ -13,7 +13,11 @@ import {
   McpError,
   type Tool,
   type CallToolResult,
+  type ReadResourceResult,
 } from "@modelcontextprotocol/sdk/types.js";
+import type { ApprovalRequest } from "../../shared/tool-input.js";
+import { approvalDetails } from "../domain/tool-outcome.js";
+import { isVisibleTo, type ToolCaller } from "./mcp-app.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import {
@@ -25,6 +29,13 @@ import {
   ConnectionAuthorizationRequired,
   ConnectionOAuthError,
 } from "./connection-oauth-provider.js";
+
+export interface ConnectionCallReview {
+  tool: Tool;
+  toolTitle: string;
+  /** What to ask the user first, or null when the call can run now. */
+  approval: ApprovalRequest | null;
+}
 
 interface RuntimeConnection {
   info: ConnectionInfo;
@@ -105,6 +116,8 @@ export class ConnectionService {
         ...config,
         id,
         enabled: changedAuth ? false : (existing?.info.enabled ?? false),
+        // Approvals belong to the server and account they were given for.
+        allowedTools: changedAuth ? [] : (existing?.info.allowedTools ?? []),
       };
       await this.storage.update((draft) => {
         draft.connections = [
@@ -160,7 +173,8 @@ export class ConnectionService {
         entry.info = {
           ...entry.info,
           status: "connected",
-          toolCount: client.tools.length,
+          toolCount: client.tools.filter((tool) => isVisibleTo(tool, "model"))
+            .length,
         };
         return { success: true };
       } catch (error) {
@@ -239,26 +253,104 @@ export class ConnectionService {
     });
     return { success: true };
   }
+  /** Tools the agent can use. Some are only for the server's own apps. */
   tools(id: string): readonly Tool[] {
-    const entry = this.require(id);
-    if (
-      !entry.info.enabled ||
-      !entry.client ||
-      entry.info.status !== "connected"
-    )
-      throw new Error("Connection is not available to the agent");
-    return entry.client.tools;
+    return this.requireClient(id).tools.filter((tool) =>
+      isVisibleTo(tool, "model"),
+    );
   }
+
+  getTool(id: string, name: string): Tool | undefined {
+    return this.requireClient(id).tools.find((tool) => tool.name === name);
+  }
+
+  /**
+   * Check a call before asking about it. Only tools the server marks as
+   * read-only run without the user's approval.
+   */
+  reviewCall(
+    id: string,
+    name: string,
+    args: Record<string, unknown>,
+    caller: ToolCaller,
+  ): ConnectionCallReview {
+    const client = this.requireClient(id);
+    const { info } = this.require(id);
+    const tool = this.getTool(id, name);
+    if (!tool || !isVisibleTo(tool, caller))
+      throw new ConnectionToolInputError(
+        "Unknown connection tool; discover the available tools first",
+      );
+    client.check(name, args);
+    const toolTitle =
+      tool.title?.trim() || tool.annotations?.title?.trim() || tool.name;
+    const allowed =
+      tool.annotations?.readOnlyHint === true ||
+      info.allowedTools.includes(name);
+    return {
+      tool,
+      toolTitle,
+      approval: allowed
+        ? null
+        : {
+            kind: "approval",
+            message: `Allow ${info.name} to run “${toolTitle}”?`,
+            details: approvalDetails(args),
+            canRemember: true,
+          },
+    };
+  }
+
+  /** Read something the server offers. Reading never changes anything. */
+  async readResource(id: string, uri: string): Promise<ReadResourceResult> {
+    const client = this.requireClient(id);
+    try {
+      return await client.readResource(uri);
+    } catch {
+      // Transport errors can include headers and provider responses.
+      throw new Error("The server could not provide this resource.");
+    }
+  }
+
+  /** Stop asking before this tool runs. */
+  allowTool(id: string, name: string): Promise<OperationResult> {
+    return this.setAllowedTools(id, (allowed) =>
+      allowed.includes(name) ? allowed : [...allowed, name],
+    );
+  }
+
+  resetApprovals(id: string): Promise<OperationResult> {
+    return this.setAllowedTools(id, () => []);
+  }
+
+  private setAllowedTools(
+    id: string,
+    change: (allowed: string[]) => string[],
+  ): Promise<OperationResult> {
+    return this.mutate(async () => {
+      const entry = this.require(id);
+      const allowedTools = change(entry.info.allowedTools);
+      await this.storage.update((draft) => {
+        const record = draft.connections.find(
+          (connection) => connection.id === id,
+        );
+        if (!record) throw new Error("Connection no longer exists");
+        record.allowedTools = allowedTools;
+      });
+      entry.info = { ...entry.info, allowedTools };
+      this.changed();
+      return { success: true };
+    });
+  }
+
   async call(
     id: string,
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<CallToolResult> {
-    this.tools(id);
+    const client = this.requireClient(id);
     const entry = this.require(id);
-    const client = entry.client;
-    if (!client) throw new Error("Connection is disconnected");
     try {
       return await client.call(name, args, signal);
     } catch (error) {
@@ -316,6 +408,12 @@ export class ConnectionService {
     const entry = this.entries.get(id);
     if (!entry) throw new Error("Unknown connection");
     return entry;
+  }
+  private requireClient(id: string): McpConnectionClient {
+    const { client, info } = this.require(id);
+    if (!info.enabled || !client || info.status !== "connected")
+      throw new Error("Connection is not available to the agent");
+    return client;
   }
   private async stop(entry: RuntimeConnection): Promise<void> {
     entry.controller?.abort();

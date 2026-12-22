@@ -1,7 +1,17 @@
 import { useState } from "react";
+import {
+  ConversationQuestion,
+  type AnswerQuestion,
+} from "../components/conversation-question";
+import type {
+  ConversationInputItem,
+  InputRequest,
+  InputResponse,
+} from "../../shared/tool-input";
 import { Wordmark } from "../components/sky";
 import { ModalShell } from "../components/modal-shell";
 import { Button, IconButton } from "../components/ui/button";
+import { FilePickerButton } from "../components/ui/file-picker-button";
 import { Disclosure } from "../components/ui/disclosure";
 import { Field } from "../components/ui/field";
 import { Icon } from "../components/ui/icons";
@@ -27,8 +37,60 @@ const defaults = {
   enabled: true,
   include: true,
 };
+const questions: InputRequest[] = [
+  {
+    kind: "approval",
+    message: "Allow Linear to run “Create issue”?",
+    details: [{ label: "title", value: "Fix the login redirect" }],
+    canRemember: true,
+  },
+  {
+    kind: "form",
+    message: "Which day suits you for the dentist?",
+    submitLabel: "Choose day",
+    fields: {
+      day: {
+        type: "select",
+        label: "Day",
+        required: true,
+        options: [
+          { value: "monday", label: "Monday" },
+          { value: "friday", label: "Friday" },
+        ],
+      },
+    },
+  },
+];
 const states = ["Ready", "Saving", "Error"] as const;
 const densities = ["Default", "Compact"] as const;
+
+/** Shows a question, then the record that replaces it once answered. */
+function QuestionStory({ index }: { index: number }) {
+  const [response, setResponse] = useState<InputResponse>();
+  const request = questions[index];
+  if (!request) return null;
+  const question: ConversationInputItem = {
+    kind: "input",
+    id: `gallery:${index}`,
+    executionId: "gallery",
+    index,
+    request,
+    ...(response ? { response } : {}),
+  };
+  const answer: AnswerQuestion = async (_target, next) => setResponse(next);
+  return (
+    <>
+      <ConversationQuestion
+        question={question}
+        onAnswer={answer}
+        onAnswered={() => undefined}
+      />
+      {response && (
+        <Button onClick={() => setResponse(undefined)}>Ask again</Button>
+      )}
+    </>
+  );
+}
 
 export function Gallery() {
   const [density, setDensity] = useState<(typeof densities)[number]>("Default");
@@ -184,6 +246,13 @@ export function Gallery() {
             >
               <Icon name="settings" />
             </IconButton>
+            <FilePickerButton
+              disabled={saving}
+              aria-label="Choose files"
+              onPick={() => setSaved(true)}
+            >
+              <Icon name="attach" />
+            </FilePickerButton>
           </div>
           <Disclosure summary="Optional settings">
             <p>Use this for settings most people can skip.</p>
@@ -198,6 +267,16 @@ export function Gallery() {
           >
             Preview a dialog <Icon name="next" />
           </Button>
+        </section>
+        <section className="card">
+          <h2>Questions in the conversation</h2>
+          <p>
+            Use an approval before a tool changes something outside Lumen or
+            deletes data. Use a form when a tool needs details it can’t guess.
+          </p>
+          {questions.map((question, index) => (
+            <QuestionStory key={question.kind} index={index} />
+          ))}
         </section>
       </div>
       {dialogOpen && (

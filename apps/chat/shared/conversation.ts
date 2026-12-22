@@ -1,6 +1,18 @@
 import { z } from "zod";
+import type {
+  PresetIconName,
+  SerializedSlotState,
+} from "@vokality/ragdoll-extensions/slots";
+import {
+  attachmentSchema,
+  MAX_ATTACHMENTS,
+  MAX_REFERENCES,
+  messageReferenceSchema,
+  referenceTargetSchema,
+} from "./message-materials.js";
+import type { ConversationInputItem } from "./tool-input.js";
 
-/** The renderer shows this window, including any live assistant bubble. */
+/** The renderer shows this many recent items, including any live assistant bubble. */
 export const VISIBLE_MESSAGE_LIMIT = 100;
 
 export const sourceCitationSchema = z.strictObject({
@@ -20,11 +32,29 @@ const retryReplySchema = z.strictObject({
   messageId: z.uuid(),
   attemptId: z.uuid(),
 });
-export const chatRequestSchema = z.union([
-  z.string().trim().min(1).max(10_000),
-  retryReplySchema,
-]);
+/** A new message. Files are added first and named here by ID. */
+const chatDraftSchema = z
+  .strictObject({
+    content: z.string().trim().max(10_000),
+    attachmentIds: z.array(z.uuid()).max(MAX_ATTACHMENTS),
+    references: z.array(referenceTargetSchema).max(MAX_REFERENCES),
+  })
+  .refine((draft) => !isEmptyDraft(draft), "Message is empty");
+export type ChatDraft = z.infer<typeof chatDraftSchema>;
+export const chatRequestSchema = z.union([chatDraftSchema, retryReplySchema]);
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
+export function isEmptyDraft(draft: {
+  content: string;
+  attachmentIds: readonly string[];
+  references: readonly unknown[];
+}): boolean {
+  return (
+    !draft.content.trim() &&
+    draft.attachmentIds.length === 0 &&
+    draft.references.length === 0
+  );
+}
 export type ChatSendResult =
   { success: true } | { success: false; error: string; saved?: true };
 
@@ -41,8 +71,35 @@ export const chatMessageSchema = z.strictObject({
   content: z.string(),
   phase: z.enum(["commentary", "final_answer"]).nullable().optional(),
   sources: z.array(sourceCitationSchema).optional(),
+  attachments: z.array(attachmentSchema).optional(),
+  references: z.array(messageReferenceSchema).optional(),
 });
 export type ChatMessageDto = z.infer<typeof chatMessageSchema>;
+
+/** A live panel or app that a tool placed in the conversation. */
+export type ConversationViewItem = {
+  kind: "view";
+  id: string;
+  label: string;
+} & (
+  | { type: "extension"; icon: PresetIconName }
+  | { type: "app" }
+);
+
+/** Everything the conversation shows, in order. */
+export type ConversationItem =
+  ChatMessageDto | ConversationViewItem | ConversationInputItem;
+
+export function isChatMessage(item: ConversationItem): item is ChatMessageDto {
+  return "role" in item;
+}
+
+export interface ConversationViewChange {
+  id: string;
+  /** Null while the view's extension is off or its subject is gone. */
+  state: SerializedSlotState | null;
+}
+
 export type AgentResponse = Pick<
   ChatMessageDto,
   "content" | "phase" | "sources"

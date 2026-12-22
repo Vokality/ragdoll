@@ -1,11 +1,14 @@
 export const designSystemPage = "apps/chat/src/design-system/index.html";
+export const conversationAppPage = "apps/chat/tests/conversation-app.html";
 export const browserPages = [
   designSystemPage,
+  conversationAppPage,
   "apps/chat/tests/ui-controls.html",
   "apps/chat/tests/smooth-text.html",
   "apps/chat/tests/web-citations.html",
   "apps/chat/tests/message-markdown.html",
   "apps/chat/tests/agent-progress.html",
+  "apps/chat/tests/conversation-items.html",
   "apps/chat/tests/personal-memory.html",
   "apps/chat/tests/settings-navigation.html",
   "apps/chat/tests/app-layout.html",
@@ -23,6 +26,7 @@ export const browserPages = [
   "apps/chat/tests/panel-actions.html",
   "apps/chat/tests/panel-dialog.html",
   "apps/chat/tests/composer-input.html",
+  "apps/chat/tests/composer-materials.html",
   "apps/chat/tests/conversation-scrollbar.html",
   "packages/ragdoll/tests/renderers/lifecycle.html",
   "packages/ragdoll/tests/renderers/expression-mix.html",

@@ -70,7 +70,8 @@ export class ResponsesSession implements AgentResponseSession {
         if (
           this.replay.preserveMessagePhases ||
           item.type === "function_call" ||
-          item.type === "function_call_output"
+          item.type === "function_call_output" ||
+          !("phase" in item)
         )
           return item;
         const { phase: _phase, ...message } = item;

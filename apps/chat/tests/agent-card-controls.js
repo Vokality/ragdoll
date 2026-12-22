@@ -99,14 +99,17 @@ function Sample() {
       watchActivity: () => () => {},
       activeSlot: visible.find((slot) => slot.id === selected) ?? null,
       onClosePanel: () => service.selectCard(null),
-      messages: [
-        {
-          id: "agent-card-controls-1",
-          role: "assistant",
-          content: "Your conversation stays visible.",
-        },
-      ],
-      isStreaming: false,
+      conversation: {
+        loadPreview: async () => null,
+        items: [
+          {
+            id: "agent-card-controls-1",
+            role: "assistant",
+            content: "Your conversation stays visible.",
+          },
+        ],
+        isStreaming: false,
+      },
       themeId: "default",
       variantId: "human",
       onControllerReady: ready,

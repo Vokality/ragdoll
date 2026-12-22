@@ -65,11 +65,28 @@ export async function verifyProductionRenderer(
       typeof result.policy !== "string" ||
       !result.policy.includes("script-src 'self';") ||
       !result.policy.includes("connect-src 'self';") ||
-      !result.policy.includes("frame-src 'none';") ||
+      !result.policy.includes("frame-src lumen-app:;") ||
       result.policy.includes("blob:")
     ) {
       throw new Error(`Production renderer failed: ${JSON.stringify(result)}`);
     }
+    const framesOK: unknown = await window.webContents.executeJavaScript(`
+      (async () => {
+        const blocked = [];
+        document.addEventListener("securitypolicyviolation", (event) => blocked.push(event.blockedURI));
+        const open = (src) => new Promise((resolve) => {
+          const frame = document.createElement("iframe");
+          frame.addEventListener("load", () => { frame.remove(); resolve(); }, { once: true });
+          frame.src = src;
+          document.body.append(frame);
+        });
+        await open("lumen-app://missing/");
+        await open("https://example.invalid/");
+        return blocked.length === 1 && blocked[0].startsWith("https://example.invalid");
+      })()
+    `);
+    if (framesOK !== true)
+      throw new Error("Production page must frame only conversation apps");
     const slotsOK: unknown = await window.webContents.executeJavaScript(`
       (async () => {
         const api = window.electronAPI;

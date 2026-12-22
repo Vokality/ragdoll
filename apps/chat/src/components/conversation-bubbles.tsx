@@ -1,7 +1,17 @@
 import { Button, IconButton } from "./ui/button";
 import { Icon } from "./ui/icons";
 import { MessageMarkdown } from "./message-markdown";
+import { ConversationPanel } from "./conversation-panel";
+import { ConversationAppView } from "./conversation-app";
+import type { ConversationAppClient } from "../application/conversation-app-client";
+import {
+  ConversationQuestion,
+  type AnswerQuestion,
+} from "./conversation-question";
+import { isChatMessage, type ConversationItem } from "../../shared/conversation";
 import type { ChatMessage } from "../domain/chat";
+import type { ConversationPanelService } from "../application/conversation-panel-service";
+import { MessageMaterials, type LoadPreview } from "./message-materials";
 import { SourcePills } from "./source-pills";
 import {
   memo,
@@ -15,21 +25,34 @@ import {
 } from "react";
 import { useSmoothText } from "../hooks/use-smooth-text";
 
-interface ConversationBubblesProps {
+export interface ConversationBubblesProps {
   recovery?: ChatMessage["recovery"];
   onRetry?: () => void;
-  messages: ChatMessage[];
+  items: ConversationItem[];
   isStreaming: boolean;
+  panels: ConversationPanelService;
+  apps: ConversationAppClient;
+  /** Offers a message for the user to send. False when they are writing one. */
+  onDraft: (text: string) => boolean;
+  loadPreview: LoadPreview;
+  onAnswer: AnswerQuestion;
+  onAnswered: () => void;
 }
 
 /** How close to the bottom (px) still counts as "following the stream". */
 const PIN_THRESHOLD = 80;
 
 export function ConversationBubbles({
-  messages,
+  items,
   isStreaming,
   recovery,
   onRetry,
+  panels,
+  apps,
+  onDraft,
+  loadPreview,
+  onAnswer,
+  onAnswered,
 }: ConversationBubblesProps) {
   // Whether the user is at (or near) the bottom. Starts pinned.
   const pinnedRef = useRef(true);
@@ -61,7 +84,9 @@ export function ConversationBubbles({
   );
   const viewportRef = useRef({ width: 0, height: 0 });
 
-  const lastMessage = messages[messages.length - 1];
+  const lastItem = items.at(-1);
+  const lastMessage =
+    lastItem && isChatMessage(lastItem) ? lastItem : undefined;
   const lastContent = lastMessage?.content ?? "";
 
   const { smoothedContent, isRevealing } = useAssistantReveal(
@@ -79,7 +104,7 @@ export function ConversationBubbles({
     }
   }, [
     followBottom,
-    messages.length,
+    items.length,
     lastContent,
     smoothedContent,
     isStreaming,
@@ -87,7 +112,7 @@ export function ConversationBubbles({
     recovery,
   ]);
 
-  const hasConversation = messages.length > 0;
+  const hasConversation = items.length > 0;
 
   // Resizing the window or opening a card changes the viewport without a new
   // message. Keep the latest reply visible only while the reader is following it.
@@ -135,7 +160,7 @@ export function ConversationBubbles({
     );
   };
 
-  const awaitingReply = isStreaming && lastMessage?.role === "user";
+  const awaitingReply = isStreaming && lastMessage?.role !== "assistant";
 
   if (!hasConversation) return null;
 
@@ -172,7 +197,29 @@ export function ConversationBubbles({
         aria-live="polite"
       >
         <div style={styles.list}>
-          {messages.map((message) => {
+          {items.map((item) => {
+            if (!isChatMessage(item)) {
+              if (item.kind === "input")
+                return (
+                  <ConversationQuestion
+                    key={item.id}
+                    question={item}
+                    onAnswer={onAnswer}
+                    onAnswered={onAnswered}
+                  />
+                );
+              return item.type === "extension" ? (
+                <ConversationPanel key={item.id} view={item} panels={panels} />
+              ) : (
+                <ConversationAppView
+                  key={item.id}
+                  view={item}
+                  apps={apps}
+                  onDraft={onDraft}
+                />
+              );
+            }
+            const message = item;
             const reveal =
               message === lastMessage &&
               message.role === "assistant" &&
@@ -184,6 +231,9 @@ export function ConversationBubbles({
                 content={reveal ? smoothedContent : message.content}
                 incomplete={message.incomplete}
                 sources={message.sources}
+                attachments={message.attachments}
+                references={message.references}
+                loadPreview={loadPreview}
                 typing={reveal && !smoothedContent.trim()}
               />
             );
@@ -207,7 +257,14 @@ export function ConversationBubbles({
               )}
             </div>
           )}
-          {awaitingReply && <Bubble role="assistant" content="" typing />}
+          {awaitingReply && (
+            <Bubble
+              role="assistant"
+              content=""
+              loadPreview={loadPreview}
+              typing
+            />
+          )}
         </div>
       </div>
       {away && (
@@ -234,8 +291,20 @@ const Bubble = memo(function Bubble({
   content,
   sources,
   incomplete,
+  attachments,
+  references,
+  loadPreview,
   typing,
-}: Pick<ChatMessage, "role" | "content" | "sources" | "incomplete"> & {
+}: Pick<
+  ChatMessage,
+  | "role"
+  | "content"
+  | "sources"
+  | "incomplete"
+  | "attachments"
+  | "references"
+> & {
+  loadPreview: LoadPreview;
   typing: boolean;
 }) {
   return (
@@ -250,7 +319,14 @@ const Bubble = memo(function Bubble({
           <span />
         </span>
       ) : (
-        <MessageMarkdown content={content} />
+        <>
+          <MessageMaterials
+            attachments={attachments}
+            references={references}
+            loadPreview={loadPreview}
+          />
+          {content && <MessageMarkdown content={content} />}
+        </>
       )}
       {incomplete && <small className="incomplete-reply">Partial reply</small>}
       {role === "assistant" && sources?.length ? (

@@ -3,9 +3,17 @@ import {
   chatMessageSchema,
   sourceCitationSchema,
   VISIBLE_MESSAGE_LIMIT,
+  type ConversationItem,
 } from "../../shared/conversation.js";
+import { messageReferenceSchema } from "../../shared/message-materials.js";
+import {
+  inputRequestSchema,
+  inputResponseSchema,
+  type ConversationInputItem,
+} from "../../shared/tool-input.js";
 import {
   CONVERSATION_EVENT_TYPE_PATTERN,
+  presetIconSchema,
   REQUIRED_TOOL_NAME_PATTERN,
 } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
@@ -13,6 +21,10 @@ import { z } from "zod";
 // Assign IDs once when loading history written before message identities existed.
 export const conversationMessageSchema = chatMessageSchema.extend({
   id: chatMessageSchema.shape.id.default(() => globalThis.crypto.randomUUID()),
+  /** Items keep the text the user sent, even if they change later. */
+  references: z
+    .array(messageReferenceSchema.extend({ text: z.string() }))
+    .optional(),
 });
 
 export const conversationEventInputSchema = z.strictObject({
@@ -78,14 +90,28 @@ export const toolExecutionOriginSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("event"), eventId: z.string().min(1) }),
 ]);
 
+/** One answered question from a tool call. */
+export const inputExchangeSchema = z.strictObject({
+  request: inputRequestSchema,
+  response: inputResponseSchema,
+  state: z.json().optional(),
+});
+export type InputExchange = z.infer<typeof inputExchangeSchema>;
+
 export const toolExecutionSchema = z.strictObject({
   kind: z.literal("tool-execution"),
   id: z.string().min(1),
   call: toolCallSchema,
   origin: toolExecutionOriginSchema,
   startedAt: z.number().int().nonnegative(),
+  exchanges: z.array(inputExchangeSchema).optional(),
   outcome: z.discriminatedUnion("status", [
     z.strictObject({ status: z.literal("started") }),
+    z.strictObject({
+      status: z.literal("input-required"),
+      request: inputRequestSchema,
+      state: z.json().optional(),
+    }),
     z.strictObject({
       status: z.literal("completed"),
       completedAt: z.number().int().nonnegative(),
@@ -98,7 +124,51 @@ export type ToolCall = z.infer<typeof toolCallSchema>;
 export type ToolExecution = z.infer<typeof toolExecutionSchema>;
 export type ToolExecutionOrigin = z.infer<typeof toolExecutionOriginSchema>;
 
+const VIEW_PARAMS_MAX_LENGTH = 20_000;
+/**
+ * Where a view's content comes from. Views are reopened from this after a
+ * restart, so the conversation never holds a stale copy of their state.
+ */
+export const conversationViewSourceSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("extension"),
+    extensionId: z.string().min(1),
+    viewId: z.string().min(1),
+    icon: presetIconSchema,
+    params: z
+      .json()
+      .refine(
+        (params) => JSON.stringify(params).length <= VIEW_PARAMS_MAX_LENGTH,
+        "View parameters are too large. Save an ID and read the rest from extension state.",
+      ),
+  }),
+  z.strictObject({
+    type: z.literal("app"),
+    connectionId: z.uuid(),
+    toolName: z.string().min(1),
+    resourceUri: z.string().startsWith("ui://"),
+    /** The call the app presents. It has parts the model does not see. */
+    arguments: z.record(z.string(), z.json()),
+    result: z.json(),
+  }),
+]);
+export type ConversationViewSource = z.infer<
+  typeof conversationViewSourceSchema
+>;
+
+export const conversationViewSchema = z.strictObject({
+  kind: z.literal("view"),
+  id: z.uuid(),
+  executionId: z.string().min(1),
+  createdAt: z.number().int().nonnegative(),
+  /** Names the view when its source is unavailable. */
+  label: z.string().min(1),
+  source: conversationViewSourceSchema,
+});
+export type ConversationView = z.infer<typeof conversationViewSchema>;
+
 export const conversationEntrySchema = z.union([
+  conversationViewSchema,
   conversationMessageSchema,
   extensionConversationEventSchema,
   appConversationEventSchema,
@@ -137,25 +207,70 @@ export function isExtensionConversationEvent(
   return "kind" in entry && entry.kind === "extension-event";
 }
 
+export function isConversationView(
+  entry: ConversationEntry,
+): entry is ConversationView {
+  return "kind" in entry && entry.kind === "view";
+}
+
+function visibleInputs(execution: ToolExecution): ConversationInputItem[] {
+  const { id: executionId, exchanges = [], outcome } = execution;
+  const questions: Pick<ConversationInputItem, "request" | "response">[] = [
+    ...exchanges,
+    ...(outcome.status === "input-required" ? [outcome] : []),
+  ];
+  return questions.map(({ request, response }, index) => ({
+    kind: "input",
+    id: `${executionId}:${index}`,
+    executionId,
+    index,
+    request,
+    ...(response ? { response } : {}),
+  }));
+}
+
+function visibleMessage({
+  references,
+  ...message
+}: ConversationMessage): ConversationItem {
+  if (message.role === "assistant")
+    return { ...message, ...citedResponse(message.content, message.sources) };
+  return {
+    ...message,
+    ...(references
+      ? {
+          references: references.map(({ text: _text, ...reference }) => reference),
+        }
+      : {}),
+  };
+}
+
+function visibleItems(entry: ConversationEntry): ConversationItem[] {
+  if (isConversationMessage(entry)) return [visibleMessage(entry)];
+  if (isToolExecution(entry)) return visibleInputs(entry);
+  if (!isConversationView(entry)) return [];
+  const { id, label, source } = entry;
+  return [
+    source.type === "extension"
+      ? { kind: "view", id, label, type: "extension", icon: source.icon }
+      : { kind: "view", id, label, type: "app" },
+  ];
+}
+
 export function projectVisibleConversation(
   entries: readonly ConversationEntry[],
-): ConversationMessage[] {
+): ConversationItem[] {
   // Walk backward so tool history and extension events never displace messages.
-  const visible: ConversationMessage[] = [];
+  const visible: ConversationItem[] = [];
   for (
     let i = entries.length - 1;
     i >= 0 && visible.length < VISIBLE_MESSAGE_LIMIT;
     i--
   ) {
     const entry = entries[i];
-    if (!entry || !isConversationMessage(entry)) continue;
-    visible.push(
-      entry.role === "assistant"
-        ? { ...entry, ...citedResponse(entry.content, entry.sources) }
-        : entry,
-    );
+    if (entry) visible.push(...visibleItems(entry).reverse());
   }
-  return visible.reverse();
+  return visible.slice(0, VISIBLE_MESSAGE_LIMIT).reverse();
 }
 
 export function isToolExecution(

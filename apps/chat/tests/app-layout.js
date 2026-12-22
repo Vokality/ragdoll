@@ -41,10 +41,18 @@ const messages = [
       "Start with the proposal, then take a short break.\n\n- Review the notes\n- Draft the outline\n- Send it when you’re ready",
   },
 ];
+const draftMaterials = {
+  attach: async () => {
+    throw new Error("Unexpected attachment");
+  },
+  discard: () => {},
+  preview: async () => null,
+  search: async () => [],
+};
 const requests = [];
 const chat = store({
   settings: { theme: "default", variant: "human" },
-  visibleMessages: messages,
+  visibleItems: messages,
   isStreaming: false,
   isLoading: false,
   error: null,
@@ -337,6 +345,7 @@ const render = async (screen) =>
               experience,
               characterCommands: { react: noop, execute: noop },
               extensionSlots,
+              draftMaterials,
               extensions,
               connections,
               onConfigureProvider: noop,
@@ -411,7 +420,7 @@ try {
       presentation.set({ offline: true, motion: "reduced" });
       chat.set({
         ...initialChat,
-        visibleMessages: [
+        visibleItems: [
           messages[0],
           {
             ...messages[1],
@@ -451,7 +460,7 @@ try {
     await act(async () =>
       chat.set({
         ...initialChat,
-        visibleMessages: [{ ...messages[0], recovery: { kind: "review" } }],
+        visibleItems: [{ ...messages[0], recovery: { kind: "review" } }],
       }),
     );
     check(
@@ -507,13 +516,13 @@ try {
     );
     const setChat = async (patch) =>
       act(async () => chat.set({ ...chat.getSnapshot(), ...patch }));
-    await setChat({ visibleMessages: [] });
+    await setChat({ visibleItems: [] });
     check(
       bounds(".character-stage").height === stageHeight,
       "Empty chat resized the portrait",
     );
     await setChat({
-      visibleMessages: messages.slice(0, 1),
+      visibleItems: messages.slice(0, 1),
       isLoading: true,
       isStreaming: true,
     });
@@ -521,7 +530,7 @@ try {
     check(shortcut?.disabled, "Busy state removed or enabled the shortcuts");
     const viewportHeight = bounds(".conversation-scroller").height;
     await setChat({
-      visibleMessages: messages,
+      visibleItems: messages,
       isLoading: false,
       isStreaming: false,
     });
@@ -785,7 +794,7 @@ try {
       chat.set({
         ...chat.getSnapshot(),
         isLoading: false,
-        visibleMessages: [
+        visibleItems: [
           ...messages,
           {
             id: "app-layout-3",

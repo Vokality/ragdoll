@@ -3,6 +3,7 @@ import type {
   ExpressionConfig,
   FaceDimensions,
 } from "../models/ragdoll-geometry";
+import { addBodyPoses, BODY_AT_REST, type BodyPose } from "../models/body-pose";
 import type { CharacterAppearance } from "../variants/types";
 import type { RagdollTheme } from "../themes/types";
 
@@ -44,7 +45,18 @@ export interface RenderData {
   currentTheme: RagdollTheme;
   breathingOffsetY: number;
   breathingScale: number;
+  body: BodyPose;
 }
+
+/** How far the torso follows the head when it turns. */
+const TORSO_FOLLOW = 0.04;
+
+/**
+ * Sway, a gesture and a turned head can all lean the same way. Level off before
+ * the widest hairstyle reaches the edge of the canvas.
+ */
+const MAX_LEAN = 0.036;
+const limitLean = (lean: number) => MAX_LEAN * Math.tanh(lean / MAX_LEAN);
 
 export function computeRenderData(controller: CharacterController): RenderData {
   const geometry = controller.getGeometry();
@@ -78,6 +90,12 @@ export function computeRenderData(controller: CharacterController): RenderData {
     gesture.roll +
     (idleState.headMicroX * 0.35 * Math.PI) / 180;
 
+  const body = addBodyPoses(
+    addBodyPoses(idleState.body, controller.getActionBodyPose()),
+    { ...BODY_AT_REST, lean: yaw * TORSO_FOLLOW },
+  );
+  body.lean = limitLean(body.lean);
+
   return {
     dims,
     appearance: {
@@ -93,5 +111,6 @@ export function computeRenderData(controller: CharacterController): RenderData {
     currentTheme: controller.getTheme(),
     breathingOffsetY,
     breathingScale,
+    body,
   };
 }

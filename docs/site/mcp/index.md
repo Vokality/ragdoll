@@ -10,7 +10,7 @@ Use the Model Context Protocol (MCP) to give Lumen access to tools in another se
 4. Choose **Save connection**, then **Connect** or **Sign in / connect**. For OAuth, complete sign-in in your system browser.
 5. Turn on the switch beside the saved service when you want Lumen to use it.
 
-> Agent access covers every tool on this connection. Lumen can run them without asking again. Turning access off won’t undo completed actions.
+> Agent access covers every tool on this connection. Lumen asks before it runs a tool that can change something. Turning access off won’t undo completed actions.
 
 Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
 
@@ -32,7 +32,15 @@ For a connected task manager, try asking about your list.
 
 The agent looks up the available connections, reads their tool lists, and calls the right tool, making more calls for follow-up requests. Every call and result is saved in the conversation history, so the agent can check what it already ran.
 
-MCP services only provide tools; they don't get a card in Lumen. If you want an interactive panel, write a [Ragdoll extension](../extensions/index.md).
+### Approve an action
+
+Before a tool changes something, Lumen shows the details it will send. **Allow** runs it once. **Always allow** stops asking about that tool. To undo that, open the connection in Settings and choose **Ask every time**. Tools that the service marks as read-only run without asking. The service makes that claim itself, so only connect services you trust.
+
+### Apps from a service
+
+Some services include a small app, such as a map or a form, that opens in the conversation. It runs in a separate frame that can’t see your messages, files or other apps, and it can only contact addresses the service lists. The app can use the service’s own tools and asks for the same approvals. It can also suggest a message, which you send yourself, and tell the model what you selected.
+
+Apps don’t get a card in the toolbar. For that, write a [Ragdoll extension](../extensions/index.md).
 
 ## Manage access
 

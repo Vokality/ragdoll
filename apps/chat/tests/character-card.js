@@ -65,14 +65,17 @@ function Sample({ height }) {
       watchActivity: () => () => {},
       activeSlot: slot,
       onClosePanel: () => setId(null),
-      messages: [
-        {
-          id: "character-card-1",
-          role: "assistant",
-          content: "Your conversation stays here.",
-        },
-      ],
-      isStreaming: false,
+      conversation: {
+        loadPreview: async () => null,
+        items: [
+          {
+            id: "character-card-1",
+            role: "assistant",
+            content: "Your conversation stays here.",
+          },
+        ],
+        isStreaming: false,
+      },
       themeId: "default",
       variantId: "human",
       onControllerReady: ready,

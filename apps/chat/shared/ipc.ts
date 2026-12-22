@@ -9,6 +9,7 @@ import type {
   OAuthState,
   ExtensionConfigStatus,
   ConfigSchema,
+  JsonValue,
   SerializedSlotState,
 } from "@vokality/ragdoll-extensions";
 import type { OperationResult } from "./operation.js";
@@ -42,10 +43,24 @@ import type {
   CharacterReaction,
 } from "./profile.js";
 import type {
-  ChatMessageDto,
+  ConversationItem,
+  ConversationViewChange,
   ChatRequest,
   ChatSendResult,
 } from "./conversation.js";
+import type {
+  Attachment,
+  AttachmentUpload,
+  ReferenceSuggestion,
+} from "./message-materials.js";
+import type {
+  AppApproval,
+  AppContext,
+  AppToolCall,
+  AppToolOutcome,
+  ConversationAppState,
+} from "./conversation-app.js";
+import type { InputResponse, InputTarget } from "./tool-input.js";
 
 export interface ElectronAPI {
   getHostPresentation(): Promise<HostPresentation>;
@@ -72,6 +87,8 @@ export interface ElectronAPI {
   disconnectConnection(id: string): Promise<OperationResult>;
   setConnectionEnabled(id: string, enabled: boolean): Promise<OperationResult>;
   removeConnection(id: string): Promise<OperationResult>;
+  /** Ask again before every tool that can change something. */
+  resetConnectionApprovals(id: string): Promise<OperationResult>;
   onConnectionsChanged(callback: () => void): () => void;
 
   hasApiKey(): Promise<boolean>;
@@ -83,15 +100,44 @@ export interface ElectronAPI {
   openExternal(url: string): Promise<OperationResult>;
 
   sendMessage(message: ChatRequest): Promise<ChatSendResult>;
+  /** Resolves when the reply it continues has finished. */
+  answerQuestion(
+    target: InputTarget,
+    response: InputResponse,
+  ): Promise<ChatSendResult>;
   cancelMessage(): Promise<OperationResult>;
-  getConversation(): Promise<ChatMessageDto[]>;
+  /** Rejects with a message for the user when the file cannot be used. */
+  addAttachment(upload: AttachmentUpload): Promise<Attachment>;
+  /** Drops a file from a draft. A file in a sent message stays. */
+  discardAttachment(id: string): Promise<void>;
+  /** An image as a data URL, or null when there is nothing to show. */
+  getAttachmentPreview(id: string): Promise<string | null>;
+  searchReferences(query: string): Promise<ReferenceSuggestion[]>;
+  getConversation(): Promise<ConversationItem[]>;
   clearConversation(): Promise<OperationResult>;
   onStreamingText(
     callback: (text: string, messageId: string) => void,
   ): () => void;
   onConversationChanged(
-    callback: (conversation: ChatMessageDto[]) => void,
+    callback: (conversation: ConversationItem[]) => void,
   ): () => void;
+  getConversationView(id: string): Promise<SerializedSlotState | null>;
+  executeViewAction(
+    id: string,
+    request: SlotActionRequest,
+  ): Promise<OperationResult>;
+  onConversationViewChanged(
+    callback: (change: ConversationViewChange) => void,
+  ): () => void;
+  openConversationApp(id: string): Promise<ConversationAppState>;
+  /** Asks for approval until the user gives it, when the tool needs one. */
+  callAppTool(
+    id: string,
+    call: AppToolCall,
+    approval?: AppApproval,
+  ): Promise<AppToolOutcome>;
+  readAppResource(id: string, uri: string): Promise<JsonValue>;
+  updateAppContext(id: string, context: AppContext): Promise<void>;
   onFunctionCall(
     callback: (name: string, args: Record<string, unknown>) => void,
   ): () => void;
@@ -166,6 +212,7 @@ export const IPC_CHANNELS = {
   disconnectConnection: "connections:disconnect",
   setConnectionEnabled: "connections:set-enabled",
   removeConnection: "connections:remove",
+  resetConnectionApprovals: "connections:reset-approvals",
   onConnectionsChanged: "connections:changed",
   getModelProviders: "auth:providers",
   selectModelProvider: "auth:select-provider",
@@ -175,11 +222,23 @@ export const IPC_CHANNELS = {
   clearApiKey: "auth:clear-key",
   openExternal: "shell:open-external",
   sendMessage: "chat:send-message",
+  answerQuestion: "chat:answer-question",
   cancelMessage: "chat:cancel-message",
+  addAttachment: "chat:add-attachment",
+  discardAttachment: "chat:discard-attachment",
+  getAttachmentPreview: "chat:get-attachment-preview",
+  searchReferences: "chat:search-references",
   getConversation: "chat:get-conversation",
   clearConversation: "chat:clear-conversation",
   onStreamingText: "chat:streaming-text",
   onConversationChanged: "chat:conversation-changed",
+  getConversationView: "chat:get-view",
+  executeViewAction: "chat:execute-view-action",
+  onConversationViewChanged: "chat:view-changed",
+  openConversationApp: "chat:open-app",
+  callAppTool: "chat:call-app-tool",
+  readAppResource: "chat:read-app-resource",
+  updateAppContext: "chat:update-app-context",
   onFunctionCall: "chat:function-call",
   replyCharacterState: "character:state-reply",
   onStreamEnd: "chat:stream-end",
