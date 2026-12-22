@@ -13,7 +13,7 @@
     },
     "apps/chat": {
       "name": "lumen",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "dependencies": {
         "@base-ui/react": "^1.10.0",
         "@fontsource-variable/fredoka": "^5.3.1",
@@ -77,7 +77,7 @@
     },
     "packages/ragdoll-extension-canvas": {
       "name": "@vokality/ragdoll-extension-canvas",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -107,7 +107,7 @@
     },
     "packages/ragdoll-extension-flash-cards": {
       "name": "@vokality/ragdoll-extension-flash-cards",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -177,7 +177,7 @@
     },
     "packages/ragdoll-extension-weather-companion": {
       "name": "@vokality/ragdoll-extension-weather-companion",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },

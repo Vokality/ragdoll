@@ -31,7 +31,7 @@ export function createExtension(config?: {
   return defineExtension({
     id,
     name: "Weather",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Live forecasts, saved cities and rain alerts",
     requiredCapabilities: ["storage", "logger", "timers"],
     optionalCapabilities: [

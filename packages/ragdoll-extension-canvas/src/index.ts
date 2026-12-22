@@ -287,7 +287,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: "canvas",
     name: "Canvas",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Draw and edit illustrations and diagrams",
     requiredCapabilities: ["storage", "logger"],
     optionalCapabilities: [],
