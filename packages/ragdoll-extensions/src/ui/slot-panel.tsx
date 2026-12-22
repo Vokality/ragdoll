@@ -4,6 +4,7 @@ import { ArrowsInSimpleIcon } from "@phosphor-icons/react/dist/csr/ArrowsInSimpl
 import { Landscape } from "./panel-scene.js";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { CheckIcon as CheckGlyph } from "@phosphor-icons/react/dist/csr/Check";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 /**
  * SlotPanel - Renders an extension UI slot's panel as a bottom sheet.
  *
@@ -12,6 +13,7 @@ import { CheckIcon as CheckGlyph } from "@phosphor-icons/react/dist/csr/Check";
 
 import {
   createContext,
+  createElement,
   useContext,
   useState,
   useRef,
@@ -28,7 +30,9 @@ import { CanvasPanel } from "./canvas-panel.js";
 import { downloadCanvasSvg } from "./download-canvas.js";
 import { usePanelAction } from "./use-panel-action.js";
 import { useSlotState } from "./hooks.js";
+import { getSlotIcon } from "./slot-icons.js";
 import type {
+  PresetIconName,
   SlotPanelProps,
   PanelConfig,
   PanelFrame,
@@ -42,7 +46,6 @@ import type {
   ListPanelItem,
   ListPanelSection,
   PanelAction,
-  ItemStatus,
 } from "./types.js";
 
 // =============================================================================
@@ -51,6 +54,14 @@ import type {
 
 const ANIMATION_DURATION = 250;
 const CHECKBOX_SIZE = "22px";
+/** Where focus goes when the focused control disappears, best choice first. */
+const focusFallbacks = [
+  ".slot-panel-document-content",
+  ".slot-panel-answer-input:not(:disabled)",
+  "footer button:not(:disabled)",
+  ".slot-panel-item-clickable",
+  ".slot-panel-close",
+];
 
 // =============================================================================
 // Main SlotPanel Component
@@ -65,10 +76,16 @@ const CHECKBOX_SIZE = "22px";
 export function SlotPanel({ slot, onClose }: SlotPanelProps) {
   const state = useSlotState(slot);
 
-  return <SlotPanelBase isOpen={true} onClose={onClose} panel={state.panel} />;
+  return (
+    <PanelIcon value={slot.icon}>
+      <SlotPanelBase isOpen={true} onClose={onClose} panel={state.panel} />
+    </PanelIcon>
+  );
 }
 
 const SizeControl = createContext<ReactNode>(null);
+/** The owning slot's icon. A panel rendered without a slot has none. */
+const PanelIcon = createContext<PresetIconName | null>(null);
 
 /** Hosts that opt into resizing style the data-expanded state without moving the card. */
 export function InlineSlotPanel({
@@ -88,17 +105,16 @@ export function InlineSlotPanel({
   const sizeControl = resizable ? (
     <button
       type="button"
-      style={styles.closeButton}
       ref={sizeButton}
-      className="slot-panel-resize"
+      className="slot-panel-icon-button slot-panel-resize"
       title={resizeLabel}
       aria-label={resizeLabel}
       onClick={() => setExpanded((value) => !value)}
     >
       {expanded ? (
-        <ArrowsInSimpleIcon size={19} aria-hidden="true" />
+        <ArrowsInSimpleIcon size={18} weight="bold" aria-hidden="true" />
       ) : (
-        <ArrowsOutSimpleIcon size={19} aria-hidden="true" />
+        <ArrowsOutSimpleIcon size={18} weight="bold" aria-hidden="true" />
       )}
     </button>
   ) : null;
@@ -113,11 +129,12 @@ export function InlineSlotPanel({
       document.activeElement !== document.body
     )
       return;
-    const panel = panelRoot.current;
-    const next = panel?.querySelector<HTMLElement>(
-      ".slot-panel-document-content, .slot-panel-answer-input, footer button:not(:disabled), .slot-panel-item-clickable, .slot-panel-close",
-    );
-    next?.focus({ preventScroll: true });
+    for (const selector of focusFallbacks) {
+      const next = panelRoot.current?.querySelector<HTMLElement>(selector);
+      if (!next) continue;
+      next.focus({ preventScroll: true });
+      return;
+    }
   }, [state.panel]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -159,9 +176,11 @@ export function InlineSlotPanel({
       }}
     >
       <style>{panelStyles}</style>
-      <SizeControl value={sizeControl}>
-        <PanelContent panel={state.panel} onClose={onClose} />
-      </SizeControl>
+      <PanelIcon value={slot.icon}>
+        <SizeControl value={sizeControl}>
+          <PanelContent panel={state.panel} onClose={onClose} />
+        </SizeControl>
+      </PanelIcon>
     </section>
   );
 }
@@ -185,7 +204,6 @@ function CanvasControls({
       <button
         type="button"
         className="slot-panel-action"
-        style={styles.actionButton}
         onClick={() => {
           viewer.current?.showModal();
           setExpanded(true);
@@ -205,7 +223,7 @@ function CanvasControls({
           <button
             type="button"
             aria-label="Close drawing"
-            style={styles.closeButton}
+            className="slot-panel-icon-button"
             onClick={() => viewer.current?.close()}
           >
             <CloseIcon />
@@ -318,8 +336,7 @@ function PanelLayout({
         <button
           type="button"
           onClick={onClose}
-          style={styles.closeButton}
-          className="slot-panel-close"
+          className="slot-panel-icon-button slot-panel-close"
           aria-label="Close"
         >
           <CloseIcon />
@@ -424,6 +441,20 @@ export function SlotPanelBase({ isOpen, onClose, panel }: SlotPanelBaseProps) {
   );
 }
 
+function EmptyState({ message }: { message: string }) {
+  const icon = useContext(PanelIcon);
+  return (
+    <div className="slot-panel-empty">
+      {icon && (
+        <span className="slot-panel-empty-icon" aria-hidden="true">
+          {createElement(getSlotIcon(icon), { size: 28 })}
+        </span>
+      )}
+      <p>{message}</p>
+    </div>
+  );
+}
+
 // =============================================================================
 // Document Panel Renderer
 // =============================================================================
@@ -451,11 +482,7 @@ function DocumentPanel({ config, onClose }: DocumentPanelProps) {
             {config.body}
           </article>
         ) : (
-          <div style={styles.emptyState}>
-            <p style={styles.emptyText}>
-              {config.emptyMessage ?? "No note yet"}
-            </p>
-          </div>
+          <EmptyState message={config.emptyMessage ?? "No note yet"} />
         )}
       </div>
     </PanelLayout>
@@ -476,15 +503,14 @@ function useCardAnswer(config: CardsPanelConfig) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
-  const canSubmit =
+  const accepting =
     config.card.face === "front" &&
     typeof config.onSubmitAnswer === "function" &&
-    config.answerInput?.disabled !== true &&
-    !pending;
+    config.answerInput?.disabled !== true;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || !config.onSubmitAnswer || submitting.current) return;
+    if (!accepting || !config.onSubmitAnswer || submitting.current) return;
     const answer = draft.trim();
     if (!answer) return;
     submitting.current = true;
@@ -499,20 +525,21 @@ function useCardAnswer(config: CardsPanelConfig) {
       setPending(false);
     }
   };
-  return { draft, setDraft, pending, error, canSubmit, handleSubmit };
+  return { draft, setDraft, pending, error, accepting, handleSubmit };
 }
 
 // Keyed by attemptId in PanelContent: late results only update their own attempt.
 function CardsPanel({ config, onClose }: CardsPanelProps) {
   const { card } = config;
-  const { draft, setDraft, pending, error, canSubmit, handleSubmit } =
+  const { draft, setDraft, pending, error, accepting, handleSubmit } =
     useCardAnswer(config);
 
   return (
     <PanelLayout
       panel={config}
       onClose={onClose}
-      pending={pending}
+      // Once the card turns over the answer is in, so rating can start.
+      pending={pending && card.face === "front"}
       input={
         card.face === "front" && config.answerInput ? (
           <form style={styles.answerForm} onSubmit={handleSubmit}>
@@ -527,21 +554,18 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
                 config.answerInput.maxLength ?? SLOT_ANSWER_MAX_LENGTH,
                 SLOT_ANSWER_MAX_LENGTH,
               )}
-              disabled={!canSubmit}
-              style={styles.answerInput}
-              className="slot-panel-answer-input"
+              disabled={!accepting}
+              // Disabling the field while it checks would drop focus.
+              readOnly={pending}
+              className="slot-panel-input slot-panel-answer-input"
               aria-label="Answer"
               autoComplete="off"
             />
             <button
               type="submit"
-              disabled={!canSubmit || draft.trim().length === 0}
-              style={{
-                ...styles.actionButton,
-                ...getActionVariantStyle("primary"),
-                flex: "0 0 auto",
-              }}
+              disabled={!accepting || pending || draft.trim().length === 0}
               className="slot-panel-action"
+              data-variant="primary"
             >
               {config.answerInput.submitLabel ?? "Check"}
             </button>
@@ -553,7 +577,11 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
         className="slot-panel-body slot-panel-cards-content"
         style={styles.cardsContent}
       >
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <p className="slot-panel-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div
           key={card.attemptId}
           className={`slot-panel-flip-scene ${card.face === "back" ? "flipped" : ""}`}
@@ -570,7 +598,7 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
             </div>
             <div
               className="slot-panel-flip-face slot-panel-flip-back"
-              style={{ ...styles.flipFace, ...styles.flipFaceBack }}
+              style={styles.flipFace}
               tabIndex={card.face === "back" ? 0 : -1}
               aria-hidden={card.face !== "back"}
             >
@@ -630,6 +658,8 @@ function animateMarks(nodes: Element[]) {
 }
 
 function GridPanel({ config, onClose }: GridPanelProps) {
+  // One move at a time. A square is too small for a message, so the board shows it.
+  const move = usePanelAction();
   const grid = usePanelChange<HTMLDivElement>(config.change, animateMarks);
   const { emptyMessage, columns, cells, result } = config;
   const hasVisibleGrid = cells.some(
@@ -648,8 +678,8 @@ function GridPanel({ config, onClose }: GridPanelProps) {
           {result && !config.retainGridOnResult ? (
             <GridResult result={result} />
           ) : !hasVisibleGrid ? (
-            <div className="slot-panel-grid-empty" style={styles.emptyState}>
-              <p style={styles.emptyText}>{emptyMessage ?? "No cells"}</p>
+            <div className="slot-panel-grid-empty">
+              <EmptyState message={emptyMessage ?? "No cells"} />
             </div>
           ) : (
             <div
@@ -665,11 +695,22 @@ function GridPanel({ config, onClose }: GridPanelProps) {
               }}
             >
               {cells.map((cell, index) => (
-                <GridCell key={cell.id} cell={cell} index={index} />
+                <GridCell
+                  key={cell.id}
+                  cell={cell}
+                  index={index}
+                  pending={move.pending}
+                  onSelect={move.run}
+                />
               ))}
             </div>
           )}
         </div>
+        {move.error ? (
+          <p className="slot-panel-error" role="alert">
+            {move.error}
+          </p>
+        ) : null}
       </div>
     </PanelLayout>
   );
@@ -708,32 +749,28 @@ function GridResult({ result }: GridResultProps) {
 interface GridCellProps {
   cell: GridPanelCell;
   index: number;
+  pending: boolean;
+  onSelect: ReturnType<typeof usePanelAction>["run"];
 }
 
-function GridCell({ cell, index }: GridCellProps) {
-  const interaction = usePanelAction();
-  const statusStyle = getGridStatusStyle(cell.status);
+function GridCell({ cell, index, pending, onSelect }: GridCellProps) {
   const clickable = typeof cell.onClick === "function" && !cell.disabled;
 
   return (
     <button
       type="button"
       className="slot-panel-grid-cell"
-      onClick={clickable ? () => void interaction.run(cell.onClick) : undefined}
-      disabled={!clickable || interaction.pending}
+      data-status={cell.status}
+      onClick={clickable ? () => void onSelect(cell.onClick) : undefined}
+      disabled={!clickable}
+      aria-disabled={(clickable && pending) || undefined}
       aria-label={
         cell.ariaLabel ??
         (cell.sublabel
           ? `${cell.label} ${cell.sublabel}`
           : cell.label || `Cell ${index + 1}`)
       }
-      style={{
-        ...styles.gridCell,
-        ...statusStyle,
-        cursor: clickable ? "pointer" : "default",
-      }}
     >
-      {interaction.error ? <span role="alert">{interaction.error}</span> : null}
       <span data-change-id={cell.id} style={styles.gridCellLabel}>
         {cell.label || "\u00A0"}
       </span>
@@ -780,6 +817,7 @@ function ListEntry({
       >
         <input
           ref={field}
+          className="slot-panel-input"
           aria-label={entry.placeholder}
           placeholder={entry.placeholder}
           value={text}
@@ -790,12 +828,18 @@ function ListEntry({
         />
         <button
           type="submit"
+          className="slot-panel-action"
+          data-variant="primary"
           disabled={!text.trim() || action.pending || !submit}
         >
           {action.pending ? "Working…" : entry.label}
         </button>
       </form>
-      {action.error && <p role="alert">{action.error}</p>}
+      {action.error && (
+        <p className="slot-panel-error" role="alert">
+          {action.error}
+        </p>
+      )}
     </>
   );
 }
@@ -819,9 +863,7 @@ function ListPanel({ config, onClose }: ListPanelProps) {
           />
         )}
         {!hasItems && !config.scene && (emptyMessage || !config.entry) ? (
-          <div style={styles.emptyState}>
-            <p style={styles.emptyText}>{emptyMessage ?? "No items"}</p>
-          </div>
+          <EmptyState message={emptyMessage ?? "No items"} />
         ) : sections ? (
           // Render sections
           sections.map((section) => (
@@ -861,21 +903,15 @@ function PanelSection({ section }: PanelSectionProps) {
             <button
               type="button"
               aria-expanded={!isCollapsed}
+              className="slot-panel-disclosure"
               onClick={() => setIsCollapsed((current) => !current)}
-              style={{
-                border: 0,
-                padding: 0,
-                background: "transparent",
-                color: "inherit",
-                font: "inherit",
-                textTransform: "inherit",
-                letterSpacing: "inherit",
-                cursor: "pointer",
-              }}
             >
-              <span aria-hidden="true" style={{ marginRight: "8px" }}>
-                {isCollapsed ? "▸" : "▾"}
-              </span>
+              <CaretRightIcon
+                size={12}
+                weight="bold"
+                aria-hidden="true"
+                focusable={false}
+              />
               {section.title} ({section.items.length})
             </button>
           ) : (
@@ -920,27 +956,21 @@ interface PanelItemProps {
 function PanelItem({ item, index }: PanelItemProps) {
   const interaction = usePanelAction();
   const Content = item.onClick ? "button" : "div";
-  const statusStyle = getStatusStyle(item.status);
 
   return (
     <li
       className="slot-panel-item"
-      style={{
-        ...styles.item,
-        ...statusStyle,
-        animationDelay: `${index * 50}ms`,
-      }}
+      data-status={item.status}
+      style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
     >
       {item.checkable && (
         <button
           onClick={() => void interaction.run(item.onToggle)}
+          type="button"
           disabled={!item.onToggle || interaction.pending}
-          style={{
-            ...styles.checkbox,
-            ...(item.checked && styles.checkboxChecked),
-          }}
           className="slot-panel-checkbox"
-          aria-label={item.checked ? "Mark as incomplete" : "Mark as complete"}
+          data-checked={item.checked === true}
+          aria-label={`Mark ${item.label} as ${item.checked ? "incomplete" : "complete"}`}
         >
           {item.checked && <CheckIcon />}
         </button>
@@ -958,15 +988,7 @@ function PanelItem({ item, index }: PanelItemProps) {
         {...(item.onClick
           ? { type: "button" as const, disabled: interaction.pending }
           : {})}
-        style={{
-          ...styles.itemContent,
-          border: 0,
-          background: "transparent",
-          color: "inherit",
-          font: "inherit",
-          textAlign: "left",
-        }}
-        className={item.onClick ? "slot-panel-item-clickable" : undefined}
+        className={`slot-panel-item-content${item.onClick ? " slot-panel-item-clickable" : ""}`}
         onClick={
           item.onClick ? () => void interaction.run(item.onClick) : undefined
         }
@@ -1006,7 +1028,9 @@ function PanelItem({ item, index }: PanelItemProps) {
           </span>
         )}
         {interaction.error ? (
-          <span role="alert">{interaction.error}</span>
+          <span className="slot-panel-error" role="alert">
+            {interaction.error}
+          </span>
         ) : null}
       </Content>
     </li>
@@ -1029,12 +1053,12 @@ function ActionButton({
   appearance = "panel",
 }: ActionButtonProps) {
   const interaction = usePanelAction();
-  const variantStyle = getActionVariantStyle(action.variant);
   const disabled = action.disabled === true || forceDisabled;
 
   return (
     <>
       <button
+        type="button"
         onClick={() => {
           if (!disabled && !interaction.pending)
             void interaction.run(action.onClick);
@@ -1042,20 +1066,20 @@ function ActionButton({
         disabled={disabled}
         aria-disabled={interaction.pending || undefined}
         aria-busy={interaction.pending || undefined}
-        style={
-          appearance === "section"
-            ? styles.sectionActionButton
-            : { ...styles.actionButton, ...variantStyle }
-        }
         className={
           appearance === "section"
             ? "slot-panel-section-action"
             : "slot-panel-action"
         }
+        data-variant={action.variant}
       >
         {action.label}
       </button>
-      {interaction.error ? <p role="alert">{interaction.error}</p> : null}
+      {interaction.error ? (
+        <p className="slot-panel-error" role="alert">
+          {interaction.error}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -1065,83 +1089,13 @@ function ActionButton({
 // =============================================================================
 
 function CloseIcon() {
-  return (
-    <XIcon size={20} weight="regular" aria-hidden="true" focusable={false} />
-  );
+  return <XIcon size={18} weight="bold" aria-hidden="true" focusable={false} />;
 }
 
 function CheckIcon() {
   return (
     <CheckGlyph size={14} weight="bold" aria-hidden="true" focusable={false} />
   );
-}
-
-// =============================================================================
-// Style Helpers
-// =============================================================================
-
-function getStatusStyle(status?: ItemStatus): CSSProperties {
-  switch (status) {
-    case "active":
-      return {
-        borderColor: "var(--accent, #5a9bc4)",
-        boxShadow:
-          "0 0 0 1px var(--accent-glow, rgba(90, 155, 196, 0.3)), 0 0 12px var(--accent-glow, rgba(90, 155, 196, 0.3))",
-      };
-    case "success":
-      return {
-        borderColor: "var(--success, #4ade80)",
-        backgroundColor: "var(--success-dim, rgba(74, 222, 128, 0.2))",
-      };
-    case "warning":
-      return {
-        borderColor: "var(--warning, #fbbf24)",
-        backgroundColor: "rgba(251, 191, 36, 0.1)",
-      };
-    case "error":
-      return {
-        borderColor: "var(--error, #f87171)",
-        backgroundColor: "var(--error-dim, rgba(248, 113, 113, 0.2))",
-      };
-    default:
-      return {};
-  }
-}
-
-/** Grid cells always set resettable fields so a prior "active" glow cannot stick. */
-function getGridStatusStyle(status?: ItemStatus): CSSProperties {
-  const highlight = getStatusStyle(status);
-  if (status && status !== "default") {
-    return {
-      backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-      ...highlight,
-    };
-  }
-  return {
-    borderColor: "var(--border, rgba(148, 163, 184, 0.2))",
-    boxShadow: "none",
-    backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-  };
-}
-
-function getActionVariantStyle(
-  variant?: PanelAction["variant"],
-): CSSProperties {
-  switch (variant) {
-    case "primary":
-      return {
-        backgroundColor: "var(--accent, #5a9bc4)",
-        color: "var(--bg-primary, #0f172a)",
-      };
-    case "danger":
-      return {
-        backgroundColor: "var(--error-dim, rgba(248, 113, 113, 0.2))",
-        color: "var(--error, #f87171)",
-        borderColor: "var(--error, #f87171)",
-      };
-    default:
-      return {};
-  }
 }
 
 // =============================================================================
@@ -1210,9 +1164,6 @@ const panelStyles = `
   .inline-slot-panel {
   --slot-panel-title-size: 16px;
   --slot-panel-content-padding: 12px 14px;
-  --slot-panel-action-padding: 8px 12px;
-  --slot-panel-action-font-size: 13px;
-  --slot-panel-action-flex: 0 1 auto;
   --slot-panel-result-padding: 12px;
   --slot-panel-result-symbol-size: 48px;
   --slot-panel-result-icon-size: 28px;
@@ -1232,9 +1183,6 @@ const panelStyles = `
   .slot-panel-heading { min-width: 0; flex: 1; }
   .slot-panel-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slot-panel-header { gap: 12px; }
-  .slot-panel-resize,.slot-panel-close { flex-shrink: 0; }
-  .slot-panel-resize { margin-right:-9px; }
-  .slot-panel-resize:hover,.slot-panel-close:hover { background:var(--accent-dim,#8361ed20); }
   .slot-panel-sheet:has(.scene-surface) {height:min(460px,85dvh)}
   .slot-panel-status { display: block; font-size: 12px; color: var(--text-muted, #94a3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slot-panel-status-success { color: var(--success, #4ade80); }
@@ -1257,12 +1205,7 @@ const panelStyles = `
  @keyframes sky-drift {to{transform:translateX(13px)}}
  @keyframes sky-fall {from{opacity:0;transform:translateY(-7px)}50%{opacity:1}to{opacity:0;transform:translate(-6px,12px)}}
  @keyframes sky-fly {50%{transform:translate(15px,8px)}to{transform:translate(31px,-10px)}}
- .slot-entry{display:flex;gap:8px;margin-bottom:10px;}
- .slot-entry input,.slot-entry button {min-width:0;font:inherit;font-size:14px;padding:10px 12px;color:inherit;background:var(--bg-glass,transparent);border:1px solid var(--border-strong,currentColor);border-radius:12px}
- .slot-entry input {flex:1}
- .slot-entry button {cursor:pointer;font-weight:650;background:var(--bg-tertiary,transparent)}
- .slot-entry button:disabled{opacity:.6;cursor:default}
- .slot-entry :focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:1px}
+  .slot-entry { display: flex; gap: 8px; margin-bottom: 10px; }
   .slot-panel-body { min-width: 0; overscroll-behavior: contain; }
   .slot-panel-document-content { min-height: 0; }
   .slot-panel-document-body { min-width: 0; }
@@ -1275,11 +1218,7 @@ const panelStyles = `
     flex:none;
     margin:auto;
   }
-  .slot-panel-grid-cell { min-width: 32px; min-height: 32px; }
-  .slot-panel-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border-top: 1px solid var(--border, #334155); overflow-x: auto; }
-  .slot-panel-footer > .slot-panel-action { flex: 0 0 auto; white-space: nowrap; }
-  .slot-panel-footer .slot-panel-action { padding: 7px 10px; min-height: 32px; font-size: 13px; }
-  .slot-panel-footer [role="alert"] { font-size: 12px; min-width: 140px; }
+  .slot-panel-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 10px 12px 11px; border-top: 1px solid var(--border, #334155); overflow-x: auto; }
   .slot-panel-cards-content { overflow: hidden; }
   .slot-panel-cards-result { flex-shrink: 0; max-height: 45%; overflow: auto; }
 
@@ -1375,11 +1314,6 @@ const panelStyles = `
     transform: rotateY(180deg);
   }
 
-  .slot-panel-answer-input:focus {
-    outline: none;
-    border-color: var(--accent, #5a9bc4);
-  }
-
   .slot-panel-cards-result-success {
     border-color: var(--success, #4ade80);
     background: var(--success-dim, rgba(74, 222, 128, 0.12));
@@ -1399,54 +1333,285 @@ const panelStyles = `
     animation: slotPanelItemFadeIn 200ms ease-out backwards;
   }
 
-  .slot-panel-close:hover {
+  /* Controls. Hosts theme these through tokens; states stay in this sheet so
+     an inline style never hides hover, focus, busy or disabled feedback. */
+  .slot-panel-icon-button {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md, 10px);
+    background: transparent;
+    color: var(--text-muted, #94a3b8);
+    cursor: pointer;
+    transition: color 150ms ease, background 150ms ease;
+  }
+  .slot-panel-icon-button:hover {
+    background: var(--accent-dim, #8361ed20);
     color: var(--text-primary, #f1f5f9);
-    background: var(--bg-glass, rgba(30, 41, 59, 0.8));
   }
+  .slot-panel-resize { margin-right: -9px; }
 
-  .slot-panel-action[aria-busy="true"], .slot-panel-section-action[aria-busy="true"] { cursor: progress; }
-
-  .slot-panel-section-action:hover {
+  .slot-panel-action {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 6px 13px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-glass, rgba(30, 41, 59, 0.8));
     color: var(--text-primary, #f1f5f9);
-    background: var(--bg-glass, rgba(30, 41, 59, 0.8));
+    font: inherit;
+    font-size: 13px;
+    font-weight: 750;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background 150ms ease,
+      border-color 150ms ease,
+      box-shadow 150ms ease,
+      translate 150ms ease;
   }
-
-  .slot-panel-checkbox:hover {
-    border-color: var(--accent, #5a9bc4);
-  }
-
-  .slot-panel-item-clickable:hover {
-    background: var(--bg-glass-light, rgba(51, 65, 85, 0.6));
-    border-radius: var(--radius-sm, 6px);
-  }
-
   .slot-panel-action:hover:not(:disabled) {
-    opacity: 0.9;
-    transform: translateY(-1px);
+    background: var(--bg-glass-light, rgba(51, 65, 85, 0.6));
+    border-color: var(--border-strong, rgba(148, 173, 202, 0.4));
+  }
+  .slot-panel-action:active:not(:disabled) { translate: 0 1px; }
+  .slot-panel-action:disabled { opacity: 0.5; cursor: not-allowed; }
+  .slot-panel-action[data-variant="primary"] {
+    border-color: transparent;
+    border-radius: var(--radius-full, 999px);
+    background: var(--accent, #5a9bc4);
+    color: var(--on-accent, #0f172a);
+    font-weight: 800;
+    box-shadow: 0 3px 0 var(--accent-strong, #3c7398);
+  }
+  .slot-panel-action[data-variant="primary"]:hover:not(:disabled) {
+    background: var(--accent-hover, #6fabd1);
+  }
+  .slot-panel-action[data-variant="primary"]:active:not(:disabled) {
+    translate: 0 2px;
+    box-shadow: 0 1px 0 var(--accent-strong, #3c7398);
+  }
+  .slot-panel-action[data-variant="primary"]:disabled {
+    background: var(--disabled-bg, #334155);
+    color: var(--disabled-text, #94a3b8);
+    box-shadow: none;
+    opacity: 1;
+  }
+  .slot-panel-action[data-variant="danger"] {
+    border-color: color-mix(in srgb, var(--error, #f87171) 30%, transparent);
+    background: var(--error-dim, rgba(248, 113, 113, 0.2));
+    color: var(--error, #f87171);
+  }
+  .slot-panel-action[data-variant="danger"]:hover:not(:disabled) {
+    border-color: var(--error, #f87171);
+  }
+  .slot-panel-action[aria-busy="true"], .slot-panel-section-action[aria-busy="true"] {
+    cursor: progress;
+    opacity: 0.7;
   }
 
-  .slot-panel-action:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .slot-panel-section-action {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-sm, 6px);
+    background: transparent;
+    color: var(--accent, #5a9bc4);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 150ms ease;
   }
+  .slot-panel-section-action:hover:not(:disabled) { background: var(--accent-dim, #8361ed20); }
+  .slot-panel-section-action[data-variant="danger"] { color: var(--error, #f87171); }
+  .slot-panel-section-action[data-variant="danger"]:hover:not(:disabled) { background: var(--error-dim, rgba(248, 113, 113, 0.2)); }
+  .slot-panel-section-action:disabled { opacity: 0.5; cursor: not-allowed; }
 
+  .slot-panel-input {
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    min-height: 38px;
+    padding: 7px 12px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+    border-radius: var(--radius-md, 10px);
+    background: var(--field-bg, rgba(30, 41, 59, 0.8));
+    color: var(--text-primary, #f1f5f9);
+    font: inherit;
+    font-size: 14px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .slot-panel-input::placeholder { color: var(--text-dim, #94a3b8); }
+  .slot-panel-input:enabled:hover { border-color: var(--border-strong, rgba(148, 173, 202, 0.4)); }
+  .slot-panel-input:enabled:focus {
+    outline: none;
+    border-color: var(--accent, #5a9bc4);
+    box-shadow: 0 0 0 3px var(--accent-dim, #5a9bc440);
+  }
+  .slot-panel-input + .slot-panel-action { align-self: center; }
+
+  .slot-panel-disclosure {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .slot-panel-disclosure svg { transition: rotate 150ms ease; }
+  .slot-panel-disclosure[aria-expanded="true"] svg { rotate: 90deg; }
+
+  .slot-panel-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-glass, rgba(30, 41, 59, 0.8));
+    transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+  }
+  .slot-panel-item:has(> .slot-panel-item-clickable:hover:not(:disabled)) {
+    border-color: var(--border-strong, rgba(148, 173, 202, 0.4));
+    background: var(--field-bg, rgba(51, 65, 85, 0.6));
+  }
+  .slot-panel-item-content {
+    flex: 1;
+    min-width: 0;
+    margin: -2px -4px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: var(--radius-sm, 6px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .slot-panel-item-clickable { cursor: pointer; }
+  .slot-panel-item-clickable:hover .slot-item-action { text-decoration: underline; text-underline-offset: 2px; }
+
+  .slot-panel-checkbox {
+    display: flex;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: ${CHECKBOX_SIZE};
+    height: ${CHECKBOX_SIZE};
+    margin: 0;
+    padding: 0;
+    border: 1.5px solid var(--border-strong, rgba(148, 173, 202, 0.5));
+    border-radius: 7px;
+    background: var(--field-bg, transparent);
+    cursor: pointer;
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+  .slot-panel-checkbox:hover:not(:disabled) {
+    border-color: var(--accent, #5a9bc4);
+    background: var(--accent-dim, #5a9bc433);
+  }
+  .slot-panel-checkbox[data-checked="true"] {
+    border-color: var(--success, #4ade80);
+    background: var(--success, #4ade80);
+    color: var(--bg-primary, #0f172a);
+  }
+  .slot-panel-checkbox[data-checked="true"]:hover:not(:disabled) {
+    border-color: var(--success, #4ade80);
+    background: color-mix(in srgb, var(--success, #4ade80) 82%, black);
+  }
+  .slot-panel-checkbox:disabled { cursor: default; }
+
+  .slot-panel-grid-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    aspect-ratio: 1 / 1;
+    padding: 4px;
+    border: 1px solid var(--border-strong, rgba(148, 173, 202, 0.4));
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-glass, rgba(30, 41, 59, 0.8));
+    color: var(--text-primary, #f1f5f9);
+    cursor: pointer;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+  }
+  .slot-panel-grid-cell:disabled { cursor: default; opacity: 1; }
   .slot-panel-grid-cell:hover:not(:disabled) {
     border-color: var(--accent, #5a9bc4);
-    background: var(--bg-glass-light, rgba(51, 65, 85, 0.6));
+    background: var(--accent-dim, rgba(51, 65, 85, 0.6));
   }
-
-  .slot-panel-grid-cell:focus {
-    outline: none;
-  }
-
-  .slot-panel-grid-cell:focus-visible:not(:disabled) {
+  .slot-panel-grid-cell:focus-visible {
     outline: 2px solid var(--accent, #5a9bc4);
     outline-offset: -2px;
   }
 
-  .slot-panel-grid-cell:disabled {
-    cursor: default;
+  :is(.slot-panel-item, .slot-panel-grid-cell)[data-status="active"] {
+    border-color: var(--accent, #5a9bc4);
+    box-shadow: 0 0 0 1px var(--accent-glow, rgba(90, 155, 196, 0.3)), 0 0 12px var(--accent-glow, rgba(90, 155, 196, 0.3));
   }
+  :is(.slot-panel-item, .slot-panel-grid-cell)[data-status="success"] {
+    border-color: var(--success, #4ade80);
+    background: var(--success-dim, rgba(74, 222, 128, 0.2));
+  }
+  :is(.slot-panel-item, .slot-panel-grid-cell)[data-status="warning"] {
+    border-color: var(--warning, #fbbf24);
+    background: var(--warning-dim, rgba(251, 191, 36, 0.1));
+  }
+  :is(.slot-panel-item, .slot-panel-grid-cell)[data-status="error"] {
+    border-color: var(--error, #f87171);
+    background: var(--error-dim, rgba(248, 113, 113, 0.2));
+  }
+
+  .slot-panel-empty {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 12px;
+    padding: 16px;
+    text-align: center;
+  }
+  /* Alone in a card, the message sits in the middle of the free space. */
+  .slot-panel-empty:only-child { min-height: 100%; }
+  .slot-panel-empty p {
+    max-width: 32ch;
+    margin: 0;
+    color: var(--text-muted, #94a3b8);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.45;
+    text-wrap: balance;
+  }
+  .slot-panel-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 17px;
+    background: var(--accent-dim, rgba(90, 155, 196, 0.2));
+    color: var(--accent, #5a9bc4);
+  }
+  .slot-panel-error {
+    margin: 0;
+    color: var(--error, #f87171);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .slot-panel-footer .slot-panel-error { min-width: 140px; }
+  .slot-panel-grid-content > .slot-panel-error { padding: 4px 0; text-align: center; }
 
   .slot-panel-grid-result {
     animation: slotPanelResultEnter 250ms ease-out both;
@@ -1501,6 +1666,8 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    boxSizing: "border-box",
+    minHeight: "64px",
     padding: "var(--slot-panel-header-padding, 8px 20px 16px)",
     borderBottom: "1px solid var(--border, rgba(148, 163, 184, 0.2))",
     flexShrink: 0,
@@ -1510,20 +1677,6 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: "600",
     color: "var(--text-primary, #f1f5f9)",
     margin: 0,
-  },
-  closeButton: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "36px",
-    height: "36px",
-    borderRadius: "var(--radius-md, 10px)",
-    color: "var(--text-muted, #94a3b8)",
-    cursor: "pointer",
-    transition: "color 150ms ease, background 150ms ease",
-    border: "none",
-    background: "transparent",
-    padding: 0,
   },
   content: {
     minHeight: 0,
@@ -1592,20 +1745,6 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "14px",
     lineHeight: 1.5,
   },
-  emptyState: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "16px",
-    textAlign: "center",
-  },
-  emptyText: {
-    fontSize: "16px",
-    fontWeight: "500",
-    color: "var(--text-muted, #94a3b8)",
-    margin: 0,
-  },
   section: {
     marginBottom: "12px",
   },
@@ -1613,14 +1752,13 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: "12px",
+    gap: "8px",
+    marginBottom: "8px",
   },
   sectionTitle: {
     fontSize: "13px",
-    fontWeight: "600",
-    color: "var(--text-dim, #64748b)",
-    textTransform: "uppercase",
-    letterSpacing: "0.5px",
+    fontWeight: "750",
+    color: "var(--text-muted, #94a3b8)",
     margin: 0,
     display: "flex",
     alignItems: "center",
@@ -1628,16 +1766,6 @@ const styles: Record<string, CSSProperties> = {
   sectionActions: {
     display: "flex",
     gap: "8px",
-  },
-  sectionActionButton: {
-    fontSize: "12px",
-    color: "var(--text-muted, #94a3b8)",
-    cursor: "pointer",
-    padding: "4px 8px",
-    borderRadius: "var(--radius-sm, 6px)",
-    transition: "color 150ms ease, background 150ms ease",
-    border: "none",
-    background: "transparent",
   },
   itemList: {
     listStyle: "none",
@@ -1651,20 +1779,6 @@ const styles: Record<string, CSSProperties> = {
     display: "grid",
     gap: "4px",
   },
-  gridCell: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    aspectRatio: "1 / 1",
-    padding: "4px",
-    backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-    borderRadius: "var(--radius-md, 10px)",
-    border: "1px solid var(--border-strong, rgba(148, 173, 202, 0.3))",
-    color: "var(--text-primary, #f1f5f9)",
-    transition:
-      "border-color 150ms ease, box-shadow 150ms ease, background 150ms ease",
-  },
   gridCellLabel: {
     fontSize: "22px",
     fontWeight: "600",
@@ -1675,54 +1789,12 @@ const styles: Record<string, CSSProperties> = {
     color: "var(--text-muted, #94a3b8)",
     marginTop: "4px",
   },
-  item: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: "12px",
-    padding: "12px",
-    backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-    borderRadius: "var(--radius-md, 10px)",
-    border: "1px solid var(--border, rgba(148, 163, 184, 0.2))",
-    transition:
-      "border-color 150ms ease, box-shadow 150ms ease, background 150ms ease",
-  },
   itemMedia: {
     width: "48px",
     height: "48px",
     borderRadius: "var(--radius-sm, 6px)",
     objectFit: "cover",
     flexShrink: 0,
-  },
-  checkbox: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: CHECKBOX_SIZE,
-    height: CHECKBOX_SIZE,
-    boxSizing: "border-box",
-    borderRadius: "6px",
-    border: "2px solid var(--border, rgba(148, 163, 184, 0.2))",
-    backgroundColor: "transparent",
-    cursor: "pointer",
-    flexShrink: 0,
-    margin: 0,
-    transition:
-      "border-color 150ms ease, background 150ms ease, transform 150ms ease",
-    padding: 0,
-  },
-  checkboxChecked: {
-    borderColor: "var(--success, #4ade80)",
-    backgroundColor: "var(--success, #4ade80)",
-    color: "var(--bg-primary, #0f172a)",
-  },
-  itemContent: {
-    flex: 1,
-    minWidth: 0,
-    cursor: "pointer",
-    padding: "2px 4px",
-    margin: "-2px -4px",
-    transition: "background 150ms ease",
-    borderRadius: "var(--radius-sm, 6px)",
   },
   itemLabel: {
     display: "block",
@@ -1765,7 +1837,6 @@ const styles: Record<string, CSSProperties> = {
   flipFace: {
     minHeight: 0,
   },
-  flipFaceBack: {},
   cardFaceText: {
     margin: 0,
     fontSize: "18px",
@@ -1781,16 +1852,6 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     gap: "8px",
     alignItems: "center",
-  },
-  answerInput: {
-    flex: 1,
-    minWidth: 0,
-    padding: "8px 10px",
-    borderRadius: "var(--radius-md, 10px)",
-    border: "1px solid var(--border, rgba(148, 163, 184, 0.2))",
-    backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-    color: "var(--text-primary, #f1f5f9)",
-    fontSize: "14px",
   },
   cardsResult: {
     display: "flex",
@@ -1808,18 +1869,5 @@ const styles: Record<string, CSSProperties> = {
   cardsResultMessage: {
     fontSize: "12px",
     color: "var(--text-muted, #94a3b8)",
-  },
-
-  actionButton: {
-    flex: "var(--slot-panel-action-flex, 1)",
-    padding: "var(--slot-panel-action-padding, 12px 16px)",
-    fontSize: "var(--slot-panel-action-font-size, 14px)",
-    fontWeight: "500",
-    borderRadius: "var(--radius-md, 10px)",
-    border: "1px solid var(--border, rgba(148, 163, 184, 0.2))",
-    backgroundColor: "var(--bg-glass, rgba(30, 41, 59, 0.8))",
-    color: "var(--text-primary, #f1f5f9)",
-    cursor: "pointer",
-    transition: "opacity 150ms ease, transform 150ms ease",
   },
 };

@@ -18,6 +18,9 @@
   display: flex;
   color: var(--accent);
 }
+.ui-select:disabled .ui-select-caret {
+  color: inherit;
+}
 .ui-select[data-popup-open] .ui-select-caret {
   transform: rotate(180deg);
 }

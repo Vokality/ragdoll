@@ -391,7 +391,7 @@ const folderStyles = `
     justify-content: center;
     font-size: 10px;
     font-weight: 600;
-    color: var(--bg-primary, #0f172a);
+    color: var(--on-accent, #0f172a);
     background-color: var(--accent, #5a9bc4);
     border-radius: 10px;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);

@@ -1,9 +1,16 @@
 import type { ProfileEdit, UserProfile } from "../../shared/profile";
+import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
 import { Button } from "./ui/button";
 import { TextInput, Textarea, Checkbox } from "./ui/input";
 import { Select } from "./ui/select";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import type { ExperienceService } from "../application/experience-service";
 import "./profile-section.css";
 
@@ -13,6 +20,17 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
   const [visibleFacts, setVisibleFacts] = useState(20);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const editing = edit !== null;
+  const wasEditing = useRef(editing);
+  // Editing replaces the control that had focus, so move focus with it.
+  useLayoutEffect(() => {
+    if (wasEditing.current === editing) return;
+    wasEditing.current = editing;
+    section.current
+      ?.querySelector<HTMLElement>(editing ? "input" : ":scope > button")
+      ?.focus();
+  }, [editing]);
   const profile = snapshot?.profile;
   if (!profile)
     return (
@@ -48,14 +66,15 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
   };
   return (
     <section
+      ref={section}
       className="profile-section"
       data-density="compact"
       aria-labelledby="profile-title"
     >
       <h3 id="profile-title">Personal memory</h3>
       <p>
-        Remembered locally, separate from chat. Lumen uses these details in
-        model requests to personalize its help.
+        Saved on this device, separate from chat. Lumen sends these details to
+        your model provider to personalize its help.
       </p>
       {edit ? (
         <ProfileEditor
@@ -243,50 +262,68 @@ function ProfileReview({
   const longTerm = profile.notes.filter((note) => note.tier === "long_term");
   return (
     <>
-      <p>
-        <strong>{profile.name ?? "No name saved"}</strong>
-      </p>
-      <details open>
-        <summary>
-          Working memory · {working.length}
-          /50
-        </summary>
-        <p>
-          Available in every conversation. When full, the least recently used
-          facts move to long-term memory.
+      <dl className="profile-facts">
+        <div>
+          <dt>Name</dt>
+          <dd>{profile.name ?? "Not saved"}</dd>
+        </div>
+        <div>
+          <dt>Check-ins</dt>
+          <dd>{profile.checkInsEnabled ? "On" : "Off"}</dd>
+        </div>
+      </dl>
+      {profile.notes.length === 0 ? (
+        <p className="profile-empty">
+          No details saved yet. Tell Lumen what you’d like it to remember.
         </p>
-        <ul>
-          {working.map((note) => (
-            <li key={note.id}>{note.text}</li>
-          ))}
-        </ul>
-      </details>
-      <section className="profile-long-term" aria-label="Long-term memory">
-        <h4>Long-term memory · {longTerm.length} facts</h4>
-        <p>
-          {profile.longTermSummary ??
-            (longTerm.length > 0
-              ? "Summary pending. Lumen will refresh it during your next conversation."
-              : "No long-term facts saved yet.")}
-        </p>
-        <details>
-          <summary>Browse saved facts</summary>
-          <ul>
-            {longTerm.slice(0, visibleFacts).map((note) => (
-              <li key={note.id}>{note.text}</li>
-            ))}
-          </ul>
-          {longTerm.length > visibleFacts && (
-            <Button variant="secondary" onClick={() => onShowMore()}>
-              Show more facts
-            </Button>
-          )}
-        </details>
-      </section>
-      {!profile.notes.length && (
-        <p>No details saved yet. Tell Lumen what you'd like it to remember.</p>
+      ) : (
+        <>
+          <section className="profile-memory" aria-label="Working memory">
+            <h4>
+              Working memory <span>{working.length} of 50</span>
+            </h4>
+            <p>
+              Used in every conversation. When it’s full, the least recently
+              used facts move to long-term memory.
+            </p>
+            {working.length > 0 && (
+              <ul>
+                {working.map((note) => (
+                  <li key={note.id}>{note.text}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className="profile-memory" aria-label="Long-term memory">
+            <h4>
+              Long-term memory{" "}
+              <span>
+                {longTerm.length} {longTerm.length === 1 ? "fact" : "facts"}
+              </span>
+            </h4>
+            <p>
+              {profile.longTermSummary ??
+                (longTerm.length > 0
+                  ? "Summary pending. Lumen will refresh it during your next conversation."
+                  : "No long-term facts saved yet.")}
+            </p>
+            {longTerm.length > 0 && (
+              <Disclosure summary="Browse saved facts">
+                <ul>
+                  {longTerm.slice(0, visibleFacts).map((note) => (
+                    <li key={note.id}>{note.text}</li>
+                  ))}
+                </ul>
+                {longTerm.length > visibleFacts && (
+                  <Button variant="secondary" onClick={() => onShowMore()}>
+                    Show more facts
+                  </Button>
+                )}
+              </Disclosure>
+            )}
+          </section>
+        </>
       )}
-      <p>Check-ins {profile.checkInsEnabled ? "on" : "off"}</p>
       <Button variant="secondary" onClick={onEdit}>
         Edit memory
       </Button>

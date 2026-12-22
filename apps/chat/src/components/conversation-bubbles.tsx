@@ -281,11 +281,12 @@ function useAssistantReveal(
 const styles: Record<string, CSSProperties> = {
   scroller: {
     flex: 1,
-    width: "100%",
-    maxWidth: "var(--chat-content-width)",
+    // The scrollbar sits in this gutter, beside the messages.
+    width: "calc(100% + 24px)",
+    maxWidth: "calc(var(--chat-content-width) + 24px)",
     overflowY: "auto",
-    marginTop: "8px",
-    padding: "18px 0",
+    margin: "8px -12px 0",
+    padding: "18px 12px",
   },
   list: {
     display: "flex",

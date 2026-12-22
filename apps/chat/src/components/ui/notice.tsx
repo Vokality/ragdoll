@@ -13,6 +13,7 @@ export function Notice({ tone, message, action, className }: NoticeProps) {
     <div
       role={tone === "error" ? "alert" : "status"}
       className={["ui-notice", className].filter(Boolean).join(" ")}
+      data-density="compact"
     >
       <Icon name={tone} />
       <span>{message}</span>

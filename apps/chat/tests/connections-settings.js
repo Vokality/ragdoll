@@ -100,10 +100,12 @@ const change = async (element, value) =>
     ).set.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
+const navigation = React.createRef();
 try {
   await act(async () =>
     root.render(
       React.createElement(ConnectionsSection, {
+        ref: navigation,
         service: new ConnectionManagementService(gateway),
       }),
     ),
@@ -159,6 +161,16 @@ try {
       document.activeElement === findListing("Notion"),
     "Cancel lost search or focus",
   );
+  await act(async () => findListing("Notion").click());
+  await act(async () =>
+    check(navigation.current.back(), "Back ignored the open editor"),
+  );
+  check(
+    search.value === "notion" &&
+      document.activeElement === findListing("Notion"),
+    "Back lost search or focus",
+  );
+  check(!navigation.current.back(), "Back trapped the marketplace page");
   await submitSearch("slow");
   check(
     document.body.textContent.includes("Loading services"),

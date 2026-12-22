@@ -19,8 +19,8 @@ export function Sky() {
       </svg>
       <svg className="sky-details" viewBox="0 0 480 280">
         <g fill="#fff" opacity=".88">
-          <path d="M-28 69Q-13 50 7 54C10 17 61 12 68 50Q92 45 99 65Q105 77 86 77H-26Z" />
-          <path d="M395 119Q394 99 417 100C423 71 462 70 469 96Q491 91 499 114L498 126H405Q395 126 395 119" />
+          <path d="M-20 77C-35 77 -35 61 -23 58Q-9 51 7 54C10 17 61 12 68 50Q92 45 99 65Q105 77 86 77Z" />
+          <path d="M395 119Q394 99 417 100C423 71 462 70 469 96Q491 91 499 110Q503 126 488 126H405Q395 126 395 119" />
           <path d="M345 34Q345 27 355 27Q362 9 376 22Q389 22 390 34Z" />
         </g>
         <g className="sky-stars" strokeLinejoin="round" strokeWidth="2.5">

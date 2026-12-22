@@ -133,15 +133,6 @@
   margin-bottom: 12px;
   overflow-wrap: anywhere;
 }
-.settings-feedback[role="alert"] {
-  color: var(--error);
-}
-.settings-feedback button {
-  width: auto;
-  margin-top: 8px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
 
 .appearance {
   display: grid;

@@ -155,24 +155,45 @@ function Manage({
   );
 }
 
+/** Only marketplace releases have a reviewed icon. */
+const iconUrl = (item: InstalledExtension, entries: MarketplaceExtension[]) =>
+  item.marketplaceDigest
+    ? entries.find((entry) => entry.id === item.id)?.iconUrl
+    : undefined;
+
 function UpdateRow({
   item,
+  icon,
   update,
   extensions,
 }: {
   item: InstalledExtension;
+  icon?: string;
   update?: UpdateCheckResult;
   extensions: Settings;
 }) {
   const pending = extensions.pendingOperations.get(item.id);
+  const status = extensions.isCheckingUpdates
+    ? "Checking…"
+    : !update || "error" in update
+      ? ""
+      : update.hasUpdate
+        ? "Update available"
+        : "Up to date";
   return (
     <div className="library-card">
-      <strong>
-        {item.name} · {item.version}
-      </strong>
-      {update && "error" in update ? (
-        <p role="alert">{update.error}</p>
-      ) : update?.hasUpdate ? (
+      <div className="library-identity">
+        <Badge id={item.id} url={icon} />
+        <div>
+          <strong>{item.name}</strong>
+          <small>
+            v{item.version}
+            {status && ` · ${status}`}
+          </small>
+        </div>
+      </div>
+      {update && "error" in update && <p role="alert">{update.error}</p>}
+      {update && !("error" in update) && update.hasUpdate && (
         <>
           <p>
             {update.listing?.releaseNotes ??
@@ -191,14 +212,6 @@ function UpdateRow({
             Update to {update.latestVersion}
           </Button>
         </>
-      ) : (
-        <small>
-          {extensions.isCheckingUpdates
-            ? "Checking…"
-            : update
-              ? "Up to date"
-              : "Check for updates to see available releases."}
-        </small>
       )}
     </div>
   );
@@ -342,7 +355,6 @@ export function ExtensionManagement({
   const infoFor = (id: string) => available.find((i) => i.id === id);
   return (
     <>
-      {" "}
       {tab === "Installed" && (
         <>
           <section>
@@ -353,14 +365,7 @@ export function ExtensionManagement({
             {installed.map((item) => (
               <div className="library-card" key={item.id}>
                 <div className="library-identity">
-                  <Badge
-                    id={item.id}
-                    url={
-                      item.marketplaceDigest
-                        ? entries.find((e) => e.id === item.id)?.iconUrl
-                        : undefined
-                    }
-                  />
+                  <Badge id={item.id} url={iconUrl(item, entries)} />
                   <div>
                     <strong>{item.name}</strong>
                     <small>
@@ -415,6 +420,7 @@ export function ExtensionManagement({
                   key={item.id}
                   extensions={extensions}
                   item={item}
+                  icon={iconUrl(item, entries)}
                   update={updates.find((e) => e.extensionId === item.id)}
                 />
               ))}

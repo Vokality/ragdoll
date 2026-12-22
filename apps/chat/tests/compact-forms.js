@@ -240,7 +240,7 @@ try {
     });
   }
   const save = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save Configuration",
+    (button) => button.textContent === "Save configuration",
   );
   await act(async () => {
     // A programmatic click alone leaves keyboard focus on the combobox.

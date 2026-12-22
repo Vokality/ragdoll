@@ -124,7 +124,7 @@ try {
     document.querySelector("button[type=submit]")?.disabled === true,
     "Get Started accepted a short Grok key",
   );
-  await click("Get a Grok API key");
+  await click("Get your Grok API key");
   check(opened[0] === "https://console.x.ai/", "Help opened wrong provider");
   await act(async () => {
     Object.getOwnPropertyDescriptor(

@@ -20,16 +20,6 @@
   margin: 7px 0 10px;
   overflow-wrap: anywhere;
 }
-/* Filtering must not move the search field under the pointer. */
-.modal-card:has(
-  .settings-pages
-    > :not([hidden])
-    .connections-section
-    > :not([hidden])
-    > .marketplace
-) {
-  height: min(720px, calc(100dvh - 64px));
-}
 .marketplace-header {
   position: sticky;
   top: -16px;
@@ -241,27 +231,18 @@ img.connection-logo {
   margin: 8px 0;
 }
 .connection-editor {
-  margin-top: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 12px;
+  display: grid;
+  gap: var(--space-sm);
+}
+.connection-editor :is(h4, .connection-review, .connections-hint) {
+  margin: 0;
 }
 .connection-editor h4 {
   font-family: var(--font-display);
   font-weight: 550;
   font-size: 18px;
   overflow-wrap: anywhere;
-  margin: 0 0 10px;
 }
-.connection-editor .ui-field {
-  margin-bottom: var(--space-sm);
-}
-.connection-editor summary {
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  margin: 9px 0;
-}
-.connection-editor summary span {
-  color: var(--text-dim);
+.connection-editor .ui-disclosure > :not(summary) {
+  margin-top: var(--space-sm);
 }

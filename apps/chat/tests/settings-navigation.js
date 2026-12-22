@@ -258,6 +258,21 @@ try {
   await click('[role="alert"] button');
   const category = visible('[aria-label="Category"]')[0];
   await chooseOption(category, "Games");
+  await act(async () => {
+    await Promise.all(
+      document
+        .querySelector("dialog")
+        .getAnimations()
+        .map((animation) => animation.finished),
+    );
+    category.click();
+  });
+  const menu = document.getElementById(category.getAttribute("aria-controls"));
+  check(
+    menu.scrollHeight <= menu.clientHeight,
+    "A short dialog squeezed the category menu",
+  );
+  await act(async () => category.click());
   check(!visible(".library-row").length, "Category did not filter extensions");
   await chooseOption(category, "Productivity");
   check(category.textContent === "Productivity", "Category did not update");
@@ -376,7 +391,14 @@ try {
   await click('[aria-label="Back"]');
   await click('[aria-label="Back"]');
   await click('[data-settings-page="data"]');
+  const clearButton = visible(".btn-danger")[0];
+  clearButton.focus();
   await click(".btn-danger");
+  check(
+    document.activeElement === clearButton &&
+      clearButton.textContent === "Confirm clear",
+    "Confirming moved keyboard focus",
+  );
   await click(".confirm");
   check(visible(".confirm")[0].disabled, "Clear could be triggered twice");
   await act(async () => clear.resolve(false));

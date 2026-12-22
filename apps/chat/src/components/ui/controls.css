@@ -335,6 +335,37 @@ button[aria-busy="true"] {
   animation: spin 0.7s linear infinite;
 }
 
+.ui-disclosure {
+  min-width: 0;
+}
+.ui-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding-block: var(--space-xs);
+  border-radius: var(--radius-sm);
+  color: var(--accent-hover);
+  font-size: var(--type-small);
+  font-weight: 750;
+  list-style: none;
+  cursor: pointer;
+}
+.ui-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.ui-disclosure > summary:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ui-disclosure > summary > svg {
+  transition: rotate var(--transition-fast);
+}
+.ui-disclosure[open] > summary > svg {
+  rotate: 90deg;
+}
+
 .ui-segments {
   display: grid;
   grid-auto-flow: column;
@@ -376,6 +407,9 @@ button[aria-busy="true"] {
 .ui-notice[role="alert"] {
   color: var(--error);
   background: var(--error-dim);
+}
+.ui-notice:has(> button) {
+  align-items: center;
 }
 .ui-notice > span {
   flex: 1;

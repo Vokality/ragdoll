@@ -68,41 +68,50 @@
 .profile-section [role="alert"] {
   color: var(--error);
 }
-.profile-section summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text-primary);
-}
-.profile-section details {
-  min-width: 0;
-}
-
-.profile-long-term {
-  display: grid;
-  gap: 8px;
-}
-.profile-long-term h4 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--text-primary);
-}
-.profile-section > details,
-.profile-long-term,
+.profile-facts,
+.profile-memory,
+.profile-empty,
 .profile-note {
   background: var(--field-bg);
   padding: 12px;
   border-radius: var(--radius-md);
 }
-.profile-section > details[open] summary {
-  margin-bottom: 6px;
+.profile-facts {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
 }
-.profile-section summary {
+.profile-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.profile-facts dt {
+  color: var(--text-muted);
+}
+.profile-facts dd {
+  min-width: 0;
+  color: var(--text-primary);
   font-weight: 750;
-  color: var(--accent-hover);
+  overflow-wrap: anywhere;
 }
-.profile-section summary:hover {
-  text-decoration: underline;
+.profile-memory {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.profile-memory h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 800;
+}
+.profile-memory h4 span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
 }
 .profile-section ul:not(:empty) {
   margin-block: 8px;

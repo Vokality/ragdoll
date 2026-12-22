@@ -6,12 +6,20 @@ import {
   type ConnectionInfo,
   type ConnectionConfig,
 } from "../../shared/connections";
+import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
 import { TextInput } from "./ui/input";
 import { Select } from "./ui/select";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import type { ConnectionManagementService } from "../application/connection-management-service";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import "./connections-section.css";
@@ -21,10 +29,17 @@ type EditorTarget =
   | { kind: "marketplace"; listing: ConnectionListing }
   | { kind: "edit"; connection: ConnectionInfo };
 
+export interface ConnectionsNavigation {
+  /** Closes the open form or marketplace. Returns false at the first view. */
+  back: () => boolean;
+}
+
 export function ConnectionsSection({
   service,
+  ref,
 }: {
   service: ConnectionManagementService;
+  ref?: Ref<ConnectionsNavigation>;
 }) {
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +52,18 @@ export function ConnectionsSection({
   const showMarket = browsing || (!loading && !error && !connections.length);
   const hasSavedRow = connections.some(
     (connection) => connection.id === savedId,
+  );
+  useImperativeHandle(
+    ref,
+    () => ({
+      back: () => {
+        if (editor) setEditor(null);
+        else if (browsing) setBrowsing(false);
+        else return false;
+        return true;
+      },
+    }),
+    [editor, browsing],
   );
   const browseButton = useRef<HTMLButtonElement>(null);
   const wasBrowsing = useRef(false);
@@ -540,10 +567,7 @@ function ConnectionEditor({
         </Field>
       )}
       {auth === "oauth" && (
-        <details>
-          <summary>
-            Provider client settings <span>(optional)</span>
-          </summary>
+        <Disclosure summary="Provider client settings (optional)">
           <p className="connections-hint">
             Most providers discover login automatically. Supply client details
             only when your provider requires them.
@@ -593,7 +617,7 @@ function ConnectionEditor({
               {connection.id}
             </p>
           )}
-        </details>
+        </Disclosure>
       )}
       <p className="connections-hint">
         {connection
