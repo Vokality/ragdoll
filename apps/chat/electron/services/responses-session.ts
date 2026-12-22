@@ -7,6 +7,7 @@ import type {
   ResponseOutputItem,
   ResponseStreamEvent,
 } from "openai/resources/responses/responses";
+import { ProviderFailure } from "./provider-failure.js";
 import type {
   AgentModelConfig,
   AgentResponseRequest,
@@ -61,6 +62,7 @@ export class ResponsesSession implements AgentResponseSession {
     private readonly config: AgentModelConfig,
     private readonly transport: ResponseTransport,
     private readonly replay: ReplayPolicy,
+    private readonly providerName: string,
   ) {}
 
   async respond(request: AgentResponseRequest): Promise<ResponseRound> {
@@ -115,17 +117,26 @@ export class ResponsesSession implements AgentResponseSession {
       if (event.type === "response.completed")
         completed = event.response.output;
       if (event.type === "response.incomplete")
-        throw new Error(
-          `The model response was truncated before it finished: ${event.response.incomplete_details?.reason ?? "incomplete"}`,
+        throw new ProviderFailure(
+          event.response.incomplete_details?.reason === "content_filter"
+            ? "blocked"
+            : "too-long",
+          this.providerName,
         );
       if (event.type === "response.failed")
-        throw new Error(
-          event.response.error?.message ?? "The model response failed",
+        throw ProviderFailure.fromCode(
+          event.response.error?.code,
+          this.providerName,
+          event.response.error?.message,
         );
-      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "error")
+        throw ProviderFailure.fromCode(
+          event.code,
+          this.providerName,
+          event.message,
+        );
     }
-    if (!completed)
-      throw new Error("The model response stream ended before completion");
+    if (!completed) throw new ProviderFailure("interrupted", this.providerName);
     const output = completed.flatMap((item): AgentResponseOutput[] => {
       if (item.type === "reasoning") return [];
       if (item.type === "function_call") return [toolCallSchema.parse(item)];

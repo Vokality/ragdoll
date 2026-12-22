@@ -57,7 +57,9 @@ it("waits for a city, keeps the last good forecast offline, and respects power a
     const { panel, stop } = await host.start(extension);
     expect(requests).toEqual([]);
     await panel().onSubmit?.("Paris");
+    expect(panel().status?.label).toBe("Results for “Paris”");
     await panel().items?.[0]?.onClick?.();
+    expect(panel().status?.label).toBe("Paris, France");
     expect(panel().scene?.caption?.label).toContain("20°C");
     expect(panel().items?.[1]?.label).toContain("Storms");
     expect(host.notifications).toEqual([]);
@@ -112,4 +114,64 @@ it("waits for a city, keeps the last good forecast offline, and respects power a
   } finally {
     setSystemTime();
   }
+});
+
+it("explains a failed lookup without technical details", async () => {
+  const extension = createExtension({
+    request: async () => {
+      throw new TypeError("fetch failed");
+    },
+  });
+  const { runTool, stop } = await companionHost().start(extension);
+  expect(await runTool("get_weather", { city: "Lisbon" })).toMatchObject({
+    success: false,
+    error: "The weather service didn’t answer. Try again.",
+  });
+  await stop?.();
+});
+
+it("looks up a city for the assistant without saving it", async () => {
+  const host = companionHost();
+  const requests: string[] = [];
+  const extension = createExtension({
+    request: async (url) => {
+      requests.push(url);
+      return Response.json(
+        url.includes("geocoding-api")
+          ? {
+              results: ["Portugal", "United States"].map((country, i) => ({
+                name: "Lisbon",
+                country,
+                id: i + 1,
+                latitude: 38.7 + i,
+                longitude: -9.1,
+              })),
+            }
+          : forecast(),
+      );
+    },
+  });
+  const { panel, runTool, stop } = await host.start(extension);
+  expect(await runTool("get_weather", {})).toMatchObject({
+    success: false,
+    error: "No city is saved. Pass the city to look up.",
+  });
+  expect(await runTool("get_weather", { city: "Lisbon" })).toMatchObject({
+    success: true,
+    data: {
+      location: "Lisbon, Portugal",
+      otherMatches: ["Lisbon, United States"],
+      temperature: 20,
+      cached: false,
+    },
+  });
+  expect(requests[1]).toContain("latitude=38.7");
+  expect(panel().status?.label).toBe("Choose a city");
+  host.context.update({ connectivity: { link: "offline", cost: "unknown" } });
+  expect(await runTool("get_weather", { city: "Lisbon" })).toMatchObject({
+    success: false,
+    error: "You’re offline. Try again when connected.",
+  });
+  expect(requests).toHaveLength(2);
+  await stop?.();
 });

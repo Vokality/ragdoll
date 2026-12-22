@@ -1,3 +1,5 @@
+import type { RagdollTheme } from "../../themes/types";
+
 // Static contours are shared across frames and between portraits. Animated
 // curves use the context directly so the cache only holds authored shapes.
 const contours = new Map<string, Path2D>();
@@ -6,6 +8,13 @@ export const outline = "#f4f6ff";
 export const cream = "#fff4db";
 export const gold = "#ffca49";
 export const teal = "#44d9bd";
+
+/** The red panda's fur. Themes other than the default recolour all of it. */
+export function pandaFur({ id, colors }: RagdollTheme) {
+  return id === "default"
+    ? { face: "#fa7538", tail: "#f9863f" }
+    : { face: colors.skin.mid, tail: colors.skin.mid };
+}
 
 type Fill = string | CanvasGradient;
 

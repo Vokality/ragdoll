@@ -126,6 +126,7 @@ it("streams and awaits separate message persistence, preserves phases and comple
       },
     },
     replay,
+    "OpenAI",
   );
   const result = await session.respond({
     input: [{ role: "user", content: "Check" }],
@@ -181,33 +182,42 @@ it("streams and awaits separate message persistence, preserves phases and comple
 });
 
 it("rejects incomplete, failed, and disconnected streams without inventing a completed message", async () => {
-  const cases: ResponseStreamEvent[][] = [
-    [
-      delta("partial", "Partial"),
-      {
-        type: "response.incomplete",
-        response: {
-          ...response(),
-          status: "incomplete",
-          incomplete_details: { reason: "max_output_tokens" },
+  const cases: { events: ResponseStreamEvent[]; explained: string }[] = [
+    {
+      events: [
+        delta("partial", "Partial"),
+        {
+          type: "response.incomplete",
+          response: {
+            ...response(),
+            status: "incomplete",
+            incomplete_details: { reason: "max_output_tokens" },
+          },
+          sequence_number: 2,
         },
-        sequence_number: 2,
-      },
-    ],
-    [
-      {
-        type: "response.failed",
-        response: {
-          ...response(),
-          status: "failed",
-          error: { code: "server_error", message: "Failure" },
+      ],
+      explained: "too long to finish",
+    },
+    {
+      events: [
+        {
+          type: "response.failed",
+          response: {
+            ...response(),
+            status: "failed",
+            error: { code: "server_error", message: "Failure" },
+          },
+          sequence_number: 1,
         },
-        sequence_number: 1,
-      },
-    ],
-    [delta("partial", "Partial")],
+      ],
+      explained: "OpenAI is having trouble right now",
+    },
+    {
+      events: [delta("partial", "Partial")],
+      explained: "dropped before the reply finished",
+    },
   ];
-  for (const events of cases) {
+  for (const { events, explained } of cases) {
     const messages: AgentResponse[] = [];
     const session = new ResponsesSession(
       config,
@@ -218,6 +228,7 @@ it("rejects incomplete, failed, and disconnected streams without inventing a com
           })(),
       },
       replay,
+      "OpenAI",
     );
     await expect(
       session.respond({
@@ -231,7 +242,7 @@ it("rejects incomplete, failed, and disconnected streams without inventing a com
           },
         },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(explained);
     expect(messages).toEqual([]);
   }
 });
@@ -254,6 +265,7 @@ it("cancels before processing another streamed item", async () => {
         })(),
     },
     replay,
+    "OpenAI",
   );
   await expect(
     session.respond({

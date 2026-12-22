@@ -66,7 +66,10 @@ export interface AgentRunner {
 }
 
 export interface AgentToolService {
-  getToolActivity?(name: string): ToolActivity | undefined;
+  getToolActivity?(
+    name: string,
+    args: Record<string, unknown>,
+  ): ToolActivity | undefined;
   getTools(): readonly ToolDefinition[];
   getToolsForExtension(extensionId: string): readonly ToolDefinition[];
   executeTool(
@@ -410,6 +413,9 @@ function parseEventDecision(call: PendingToolCall): EventTurnOutcome {
   return { disposition: "silent" };
 }
 
+const TOO_MANY_STEPS =
+  "Lumen took too many steps without finishing. Try asking for one part at a time.";
+
 export class ToolCallingAgentRunner implements AgentRunner {
   constructor(
     private readonly extensions: AgentToolService,
@@ -492,7 +498,9 @@ export class ToolCallingAgentRunner implements AgentRunner {
         continue;
       }
       if (recoveringEmpty)
-        throw new Error("The agent returned an empty response");
+        throw new Error(
+          "Lumen didn’t come up with a reply. Try again, or ask another way.",
+        );
       recoveringEmpty = true;
       input.push({
         role: "developer",
@@ -500,9 +508,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
           "Provide a short final answer based on the conversation and completed tool results. Do not call tools again.",
       });
     }
-    throw new Error(
-      `Agent turn exceeded ${this.config.maxToolRounds} rounds without a final answer`,
-    );
+    throw new Error(TOO_MANY_STEPS);
   }
 
   async runEventTurn(
@@ -734,9 +740,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
     if (!calls.length)
       throw new Error("The model did not return a required tool call");
     if (round === this.config.maxToolRounds) {
-      throw new Error(
-        `Tool execution exceeded ${this.config.maxToolRounds} rounds`,
-      );
+      throw new Error(TOO_MANY_STEPS);
     }
     for (const call of calls) {
       if (!call.name) {
@@ -800,7 +804,10 @@ export class ToolCallingAgentRunner implements AgentRunner {
   ): Promise<AgentToolOutcome> {
     const description =
       origin.type === "user"
-        ? this.extensions.getToolActivity?.(call.name)
+        ? this.extensions.getToolActivity?.(
+            call.name,
+            readArguments(call) ?? {},
+          )
         : undefined;
     const activity =
       description && this.activity?.begin(executionId, description, signal);

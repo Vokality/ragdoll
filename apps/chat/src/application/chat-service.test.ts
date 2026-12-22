@@ -507,3 +507,29 @@ it("does not restore cleared messages from a slow initial snapshot", async () =>
   expect(service.getSnapshot().visibleItems).toEqual([]);
   service.stop();
 });
+
+it("clears a failure for good, and still reports it if it happens again", async () => {
+  const { gateway } = createGateway();
+  const failure = "OpenAI is having trouble right now.";
+  gateway.sendMessage = async () => ({
+    success: false,
+    saved: true,
+    error: failure,
+  });
+  const service = new ChatService(gateway, {
+    theme: "default",
+    variant: "human",
+  });
+  await service.start();
+  await service.sendMessage(textDraft("Hello"));
+  expect(service.getSnapshot().error).toBe(failure);
+
+  service.clearError();
+  service.stop();
+  await service.start();
+  expect(service.getSnapshot().error).toBeNull();
+
+  await service.sendMessage(textDraft("Hello again"));
+  expect(service.getSnapshot().error).toBe(failure);
+  service.stop();
+});

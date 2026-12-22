@@ -165,7 +165,28 @@ describe("Flash cards package boundaries", () => {
     await runtime.dispose?.();
   });
 
-  it("publishes review.completed when the last card is rated", async () => {
+  it.each([
+    {
+      answer: "hello",
+      rating: "Easy",
+      payload: {
+        correct: 1,
+        incorrect: 0,
+        ratings: { again: 0, hard: 0, easy: 1 },
+      },
+      recap: { label: "1 of 1 correct", status: "success" },
+    },
+    {
+      answer: "goodbye",
+      rating: "Hard",
+      payload: {
+        correct: 0,
+        incorrect: 1,
+        ratings: { again: 0, hard: 1, easy: 0 },
+      },
+      recap: { label: "0 of 1 correct", status: "default" },
+    },
+  ])("reports the review after $answer is rated $rating", async (review) => {
     const published: ConversationEventInput[] = [];
     const host = createHost({}, published);
     const runtime = await createExtension().activate(host, {
@@ -214,15 +235,15 @@ describe("Flash cards package boundaries", () => {
     ) {
       throw new Error("Expected front review panel");
     }
-    await panel.onSubmitAnswer("hello");
+    await panel.onSubmitAnswer(review.answer);
 
     const revealed = slot.state.getState().panel;
     if (revealed.type !== "cards" || revealed.card.face !== "back") {
       throw new Error("Expected revealed review panel");
     }
-    const easy = revealed.actions?.find((action) => action.label === "Easy");
-    if (!easy) throw new Error("Easy rating action missing");
-    await easy.onClick();
+    const rate = revealed.actions?.find(({ label }) => label === review.rating);
+    if (!rate) throw new Error(`${review.rating} rating action missing`);
+    await rate.onClick();
 
     expect(published).toHaveLength(1);
     expect(published[0]).toMatchObject({
@@ -231,12 +252,15 @@ describe("Flash cards package boundaries", () => {
       payload: {
         reason: "completed",
         total: 1,
-        correct: 1,
-        incorrect: 0,
-        ratings: { again: 0, hard: 0, easy: 1 },
+        ...review.payload,
         omittedAttempts: 0,
       },
     });
+    const finished = slot.state.getState().panel;
+    if (finished.type !== "list") throw new Error("Expected the deck list");
+    expect(finished.items).toContainEqual(
+      expect.objectContaining(review.recap),
+    );
     await runtime.dispose?.();
   });
 
@@ -313,6 +337,52 @@ describe("Flash cards package boundaries", () => {
 });
 
 describe("FlashCardManager", () => {
+  const grade = (back: string, answer: string) => {
+    const manager = createManager();
+    const deck = manager.addDeck("Deck");
+    manager.addCard(deck.id, "front", back);
+    const { attemptId } = manager.startReview(deck.id);
+    return manager.submitAnswer(attemptId ?? "", answer);
+  };
+
+  it.each([
+    ["Obrigado / Obrigada", "obrigada"],
+    ["Obrigado / Obrigada", "Obrigado / Obrigada"],
+    ["Olá (informal)", "olá"],
+    ["¿Cómo estás?", "cómo estás"],
+    ["C++", "c++"],
+    ["1/2", "1/2"],
+  ])("accepts for “%s” the answer “%s”", (back, answer) => {
+    expect(grade(back, answer)).toEqual({
+      title: "Correct",
+      status: "success",
+      correct: true,
+    });
+  });
+
+  it("accepts a missing accent and points it out", () => {
+    expect(grade("Olá", "ola")).toEqual({
+      title: "Correct",
+      message: "Mind the accents. You typed “ola”.",
+      status: "success",
+      correct: true,
+    });
+  });
+
+  it.each([
+    ["Obrigado / Obrigada", "tchau"],
+    ["C++", "C"],
+    ["1/2", "1"],
+    ["が", "か"],
+  ])("rejects for “%s” the answer “%s”", (back, answer) => {
+    expect(grade(back, answer)).toEqual({
+      title: "Not quite",
+      message: `You typed “${answer}”.`,
+      status: "error",
+      correct: false,
+    });
+  });
+
   it("grades answers and advances with attempt-scoped ratings", () => {
     const manager = createManager();
     const deck = manager.addDeck("Spanish");

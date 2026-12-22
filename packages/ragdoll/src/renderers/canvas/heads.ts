@@ -1,5 +1,5 @@
 import type { RenderData } from "../../components/render-data";
-import { Paint, cream, gold, ink, teal } from "./paint";
+import { Paint, cream, gold, ink, pandaFur, teal } from "./paint";
 
 export function drawHuman(p: Paint, data: RenderData) {
   const { hair, skin } = data.currentTheme.colors;
@@ -140,10 +140,7 @@ export function drawRobot(p: Paint, data: RenderData) {
 }
 
 export function drawPanda(p: Paint, data: RenderData) {
-  const fur =
-    data.currentTheme.id === "default"
-      ? "#fa7538"
-      : data.currentTheme.colors.skin.mid;
+  const fur = pandaFur(data.currentTheme).face;
   p.mirror(() => {
     p.path("M33 -54 Q74 -109 92 -87 Q106 -60 78 -17Z", cream, ink, 4);
     p.path("M51 -49 Q86 -93 84 -65 L77 -34Z", "#63313e", ink, 2);

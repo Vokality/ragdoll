@@ -336,6 +336,7 @@ const render = async (screen) =>
               openApiKeyPage: async () => ({ success: true }),
             },
             onComplete: noop,
+            onBack: noop,
             reportError,
           })
         : screen === "loading"

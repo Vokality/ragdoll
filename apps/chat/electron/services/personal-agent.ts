@@ -120,8 +120,8 @@ class PersonalTools implements AgentToolService {
       ? [...tools, MEMORY_TOOL, SEARCH_MEMORY_TOOL]
       : [...tools, SEARCH_MEMORY_TOOL];
   }
-  getToolActivity(name: string) {
-    return this.inner.getToolActivity?.(name);
+  getToolActivity(name: string, args: Record<string, unknown>) {
+    return this.inner.getToolActivity?.(name, args);
   }
 
   getToolsForExtension(id: string): readonly ToolDefinition[] {
@@ -250,7 +250,8 @@ export class PersonalAgent implements AgentRunner {
       );
       this.experience.finished(true);
     } catch (error) {
-      this.experience.finished(false);
+      // Stopping a reply is the user's choice, not something that went wrong.
+      this.experience.finished(signal?.aborted ?? false);
       throw error;
     }
   }

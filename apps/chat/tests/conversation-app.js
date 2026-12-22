@@ -36,7 +36,7 @@ const apps = new ConversationAppClient({
         request: {
           kind: "approval",
           message: "Allow Atlas to run “Save pin”?",
-          details: [{ label: "pin", value: call.arguments.pin }],
+          details: [{ label: "Pin", value: call.arguments.pin }],
           canRemember: true,
         },
       };

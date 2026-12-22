@@ -33,6 +33,7 @@ try {
       React.createElement(SetupScreen, {
         service: setup,
         onComplete: () => {},
+        onBack: () => {},
         reportError: (error) => {
           throw error;
         },

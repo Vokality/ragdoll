@@ -6,6 +6,7 @@ import type {
 } from "../../shared/model-provider.js";
 import type { OperationResult } from "../../shared/operation.js";
 import type { ModelProvider } from "./model-provider.js";
+import { ProviderFailure } from "./provider-failure.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { EncryptionService } from "../infrastructure/encryption-service.js";
 
@@ -25,7 +26,10 @@ export class ApiKeyService {
 
   async setKey({ provider, key }: ProviderKey): Promise<OperationResult> {
     if (!this.providers.has(provider) || key.trim().length < 20) {
-      return { success: false, error: "Invalid API key format" };
+      return {
+        success: false,
+        error: "That key is too short. Check that you copied all of it.",
+      };
     }
     if (!this.encryption.isEncryptionAvailable()) {
       return {
@@ -51,8 +55,20 @@ export class ApiKeyService {
     if (!encrypted) throw new Error("No API key configured");
     return {
       provider: data.modelProvider,
-      key: this.encryption.decryptString(Buffer.from(encrypted, "base64")),
+      key: this.decrypt(encrypted, data.modelProvider),
     };
+  }
+
+  /** A key saved on another Mac, or by another copy of Lumen, can't be read. */
+  private decrypt(encrypted: string, provider: ModelProviderId): string {
+    try {
+      return this.encryption.decryptString(Buffer.from(encrypted, "base64"));
+    } catch (cause) {
+      throw new Error(
+        `Lumen can’t read your saved ${this.provider(provider).info.name} key. Enter it again in Settings, under AI provider.`,
+        { cause },
+      );
+    }
   }
 
   async clearKey(provider?: ModelProviderId): Promise<OperationResult> {
@@ -92,20 +108,26 @@ export class ApiKeyService {
     key,
   }: ProviderKey): Promise<ApiKeyValidationResult> {
     if (!this.providers.has(provider) || key.trim().length < 20) {
-      return { valid: false, error: "Invalid API key format" };
+      return {
+        valid: false,
+        error: "That key is too short. Check that you copied all of it.",
+      };
     }
     try {
       await this.provider(provider).validateKey(key);
       return { valid: true };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("401") || message.includes("invalid_api_key")) {
-        return { valid: false, error: "Invalid API key" };
+      if (error instanceof ProviderFailure && error.reason === "key") {
+        const { name } = this.provider(provider).info;
+        return {
+          valid: false,
+          error: `${name} didn’t accept that key. Check that you copied all of it.`,
+        };
       }
-      if (message.includes("429")) {
-        return { valid: false, error: "Rate limited. Please try again later." };
-      }
-      return { valid: false, error: message };
+      return {
+        valid: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 }

@@ -382,6 +382,28 @@ try {
     await act(async () =>
       state.setState({
         panel: {
+          type: "cards",
+          title: "Flash Cards",
+          card: {
+            id: "c",
+            attemptId: "one",
+            front: "Good morning",
+            back: "Bom dia",
+            face: "back",
+          },
+          result: { title: "Not quite", status: "error" },
+          actions: [{ id: "again", label: "Again", onClick: () => {} }],
+        },
+      }),
+    );
+    check(
+      card.querySelector('.slot-panel-flip-face[aria-hidden="false"]')
+        .innerText === "Good morning\n\nBom dia",
+      "Revealed card doesn't show the question with its answer",
+    );
+    await act(async () =>
+      state.setState({
+        panel: {
           type: "document",
           title: "Weekend plan",
           body: "A long note body. ".repeat(80),

@@ -84,10 +84,20 @@ export class ConnectionToolService implements AgentToolService {
       throw new Error("Connection tool name conflict");
     return [...existing, ...tools];
   }
-  getToolActivity(name: string): ToolActivity | undefined {
-    if (name === "lumen_call_connection_tool")
-      return { label: "Using a connection", icon: "star" };
-    return this.delegate.getToolActivity?.(name);
+  getToolActivity(
+    name: string,
+    args: Record<string, unknown>,
+  ): ToolActivity | undefined {
+    if (name === "lumen_call_connection_tool") {
+      const connection = this.connections
+        .list()
+        .find(({ id }) => id === args.connectionId);
+      return {
+        label: `Using ${connection?.name ?? "a connection"}`,
+        icon: "star",
+      };
+    }
+    return this.delegate.getToolActivity?.(name, args);
   }
 
   getToolsForExtension(id: string): readonly ToolDefinition[] {
@@ -147,7 +157,7 @@ export class ConnectionToolService implements AgentToolService {
         input.connectionId,
         input.toolName,
         input.arguments,
-        options.signal,
+        options,
       );
       if (result.isError)
         return {

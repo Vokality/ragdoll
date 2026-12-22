@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import { storageSchema } from "../infrastructure/storage-repository.js";
 import { ApiKeyService, type EncryptionService } from "./api-key-service.js";
+import { ProviderFailure } from "./provider-failure.js";
 
 function createStorage(): StorageRepository {
   let data = storageSchema.parse({});
@@ -44,6 +45,26 @@ describe("ApiKeyService", () => {
       key,
     );
     expect(await service.getCredentials()).toEqual({ provider: "openai", key });
+  });
+
+  it("says what to do when the saved key can't be decrypted", async () => {
+    const service = new ApiKeyService(
+      createStorage(),
+      {
+        ...encryption,
+        decryptString: () => {
+          throw new Error("Error while decrypting the ciphertext");
+        },
+      },
+      createModelProviders(),
+    );
+    await service.setKey({
+      provider: "openai",
+      key: "sk-12345678901234567890",
+    });
+    await expect(service.getCredentials()).rejects.toThrow(
+      "Lumen can’t read your saved OpenAI key. Enter it again in Settings, under AI provider.",
+    );
   });
 
   it("rejects storage when system encryption is unavailable", async () => {
@@ -144,7 +165,7 @@ it("validates keys with the selected provider and leaves configuration unchanged
     ...grok,
     validateKey: async (key) => {
       attempts.push(key);
-      throw new Error("401 invalid_api_key");
+      throw new ProviderFailure("key", "Grok");
     },
   });
   const storage = createStorage();
@@ -155,7 +176,7 @@ it("validates keys with the selected provider and leaves configuration unchanged
   } as const;
   expect(await service.validateKey(credential)).toEqual({
     valid: false,
-    error: "Invalid API key",
+    error: "Grok didn’t accept that key. Check that you copied all of it.",
   });
   expect(attempts).toEqual([credential.key]);
   expect(await service.hasKey()).toBe(false);

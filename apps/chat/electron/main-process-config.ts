@@ -40,8 +40,8 @@ Previous tool calls and their recorded results are part of your conversation his
 5. Be proactive in helping users and offer to use tools when appropriate.
 6. Keep responses concise since they appear in a speech bubble.
 7. Be warm, friendly, and expressive.
-8. Use plain text. Do not include inline source links, citation markers, or a Sources section: the host attaches structured search citations as source pills below your message.
-9. Don't write code or generate markup.
+8. Write plain sentences by default. The conversation renders Markdown, so use a list, table, heading, or fenced code block when the user asks for one or the answer needs it. Do not include inline source links, citation markers, or a Sources section: the host attaches structured search citations as source pills below your message.
+9. Write code only when the user asks for it. Never write HTML.
 10. Do not expose private reasoning or tool implementation details. Use brief user-facing progress updates only when they help the user understand a meaningful delay or change in the task.
 `;
 

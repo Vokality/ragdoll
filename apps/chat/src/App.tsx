@@ -66,7 +66,12 @@ export function App({ services }: AppProps) {
       <SetupScreen
         service={services.setup}
         reportError={services.reportError}
-        onComplete={() => setAppState("ready")}
+        onComplete={() => {
+          // Whatever stopped the last reply was with the previous key.
+          services.chat.clearError();
+          setAppState("ready");
+        }}
+        onBack={() => setAppState("ready")}
       />
     );
   }

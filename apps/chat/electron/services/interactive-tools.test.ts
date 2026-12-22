@@ -437,7 +437,7 @@ describe("destructive tools", () => {
     expect(request).toEqual({
       kind: "approval",
       message: "Delete “Groceries”?",
-      details: [{ label: "title", value: "Groceries" }],
+      details: [{ label: "Title", value: "Groceries" }],
       canRemember: false,
     });
     await app.chat.answerQuestion(
@@ -451,6 +451,39 @@ describe("destructive tools", () => {
       { response: { action: "approve", remember: false } },
       { content: "Deleted." },
     ]);
+  });
+
+  it("asks in plain words when the tool has no question of its own", async () => {
+    const app = await startApp(
+      {
+        tools: [
+          tool("delete_note", async () => ({ success: true }), {
+            effect: "destructive",
+          }),
+        ],
+      },
+      [call("delete_note", { title: "Groceries" })],
+    );
+    await app.chat.sendMessage(textDraft("Delete groceries"), events);
+    expect((await app.question()).request).toMatchObject({
+      message: expect.stringMatching(/^Allow .+ to run “Delete note”\?$/),
+    });
+  });
+
+  it("doesn't show the ID of an item the question already names", async () => {
+    const app = await setup(
+      [
+        call("delete_note", {
+          title: "Groceries",
+          noteId: "5f021e68-26a1-4312-8cbc-351c588c1ada",
+        }),
+      ],
+      [],
+    );
+    await app.chat.sendMessage(textDraft("Delete groceries"), events);
+    expect((await app.question()).request).toMatchObject({
+      details: [{ label: "Title", value: "Groceries" }],
+    });
   });
 
   it("reports invalid arguments instead of asking about them", async () => {

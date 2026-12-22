@@ -1,4 +1,5 @@
 import React, { act } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ConversationBubbles } from "../src/components/conversation-bubbles.tsx";
 import "../src/styles/global.css";
@@ -45,13 +46,14 @@ try {
     scroller.querySelector(".bubble") === retainedBubble,
     "Trimming history remounted or reused the wrong message bubble",
   );
+  const followed = [
+    ...messages,
+    { id: "new-message", role: "user", content: "New message" },
+  ];
   await act(async () =>
     root.render(
       React.createElement(ConversationBubbles, {
-        items: [
-          ...messages,
-          { id: "new-message", role: "user", content: "New message" },
-        ],
+        items: followed,
         isStreaming: false,
       }),
     ),
@@ -60,6 +62,28 @@ try {
   check(
     !scroller.classList.contains("is-scrolling"),
     "Following a new message reveals the scrollbar",
+  );
+  const atBottom = () =>
+    Math.abs(
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+    ) < 1;
+  // A note gets its full height after the chat has scrolled to it, but before
+  // the browser reports that scroll.
+  // Leaving the animation frame makes the browser report the scroll first.
+  await new Promise((resolve) => setTimeout(resolve));
+  flushSync(() =>
+    root.render(
+      React.createElement(ConversationBubbles, {
+        items: [...followed, { id: "note", role: "user", content: "A note" }],
+        isStreaming: false,
+      }),
+    ),
+  );
+  [...scroller.querySelectorAll(".bubble")].at(-1).style.minHeight = "400px";
+  await settle();
+  check(
+    atBottom() && !document.querySelector('[aria-label="Jump to latest"]'),
+    "The chat stopped following when its newest item grew",
   );
   await act(async () => {
     scroller.dispatchEvent(

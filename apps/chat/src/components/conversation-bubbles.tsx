@@ -143,13 +143,16 @@ export function ConversationBubbles({
       viewportRef.current.height !== clientHeight
     )
       return;
-    pinnedRef.current = scrollHeight - scrollTop - clientHeight < PIN_THRESHOLD;
-    setAway(!pinnedRef.current);
     const automatic =
       automaticScrollRef.current !== null &&
       Math.abs(scrollTop - automaticScrollRef.current) < 1;
     automaticScrollRef.current = null;
-    if (automatic || Date.now() > scrollInputUntilRef.current) return;
+    // The conversation can grow between following it and this event, for example
+    // when a note finishes loading. That gap is not the reader scrolling away.
+    if (automatic) return;
+    pinnedRef.current = scrollHeight - scrollTop - clientHeight < PIN_THRESHOLD;
+    setAway(!pinnedRef.current);
+    if (Date.now() > scrollInputUntilRef.current) return;
     markScrollInput();
     setScrollbarVisible(true);
     if (hideScrollbarRef.current !== null)

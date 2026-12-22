@@ -25,9 +25,13 @@ export class QuitCoordinator {
       await this.cleanup();
     } catch (error) {
       this.reportError(error);
-    } finally {
-      this.state = "stopped";
-      this.quit();
     }
+    // Cmd-Q and the Dock raise the event from native code, which runs promise
+    // callbacks before it reads preventDefault(). A quit requested in there is
+    // cancelled along with the event, and the app stays open without a window.
+    // Wait until the event has returned.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    this.state = "stopped";
+    this.quit();
   }
 }

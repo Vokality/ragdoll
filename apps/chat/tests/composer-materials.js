@@ -238,6 +238,17 @@ try {
     check(chips().length === 0, "A refused file must not stay in the message");
   }
   await drop(
+    new File(["%PDF"], "report.pdf"),
+    new File(["x".repeat(70_000)], "log.txt"),
+  );
+  await until(
+    () =>
+      ["can’t read PDFs yet", "up to 64 KB"].every((message) =>
+        query('[role="alert"]')?.textContent.includes(message),
+      ),
+    "Every refused file must explain why",
+  );
+  await drop(
     ...Array.from({ length: 6 }, (_, i) => new File(["x"], `${i}.txt`)),
   );
   await until(() => chips().length === 5, "Five files fit in a message");

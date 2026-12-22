@@ -1,3 +1,4 @@
+import { canvasFileName } from "../src/ui/download-canvas.js";
 import { expect, it } from "bun:test";
 import { canvasDocumentSchema, serializeCanvasSvg } from "../src/canvas.js";
 
@@ -45,4 +46,13 @@ it("exports escaped text and rejects executable SVG attributes and paints", () =
       })),
     }).success,
   ).toBe(false);
+});
+
+it.each([
+  ["Café em Lisboa", "Café em Lisboa.svg"],
+  ["Floor plan 1/2: “draft”?", "Floor plan 1 2 “draft”.svg"],
+  ["日本の家", "日本の家.svg"],
+  ["???", "Drawing.svg"],
+])("saves the drawing %p as %p", (title, name) => {
+  expect(canvasFileName(title)).toBe(name);
 });

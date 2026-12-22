@@ -9,8 +9,11 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 import type {
   Tool,
   CallToolResult,
+  Progress,
   ReadResourceResult,
 } from "@modelcontextprotocol/sdk/types.js";
+import type { PanelProgress } from "@vokality/ragdoll-extensions";
+import type { AgentToolCallOptions } from "../domain/tool-outcome.js";
 import { APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import type { OAuthRedirectService } from "./oauth-loopback-service.js";
@@ -28,6 +31,35 @@ function createClient(): Client {
   );
 }
 
+export type ConnectionCallOptions = Pick<
+  AgentToolCallOptions,
+  "signal" | "onProgress"
+>;
+
+const PROGRESS_LABEL_LIMIT = 60;
+
+/** A bar needs a known total. Servers may leave it out or go past it. */
+function toPanelProgress({
+  progress,
+  total,
+  message,
+}: Progress): PanelProgress | undefined {
+  if (total === undefined || total <= 0) return undefined;
+  const label = message?.trim();
+  return {
+    current: Math.min(total, Math.max(0, progress)),
+    total,
+    ...(label
+      ? {
+          label:
+            label.length > PROGRESS_LABEL_LIMIT
+              ? `${label.slice(0, PROGRESS_LABEL_LIMIT - 1)}…`
+              : label,
+        }
+      : {}),
+  };
+}
+
 export interface McpConnectionClient {
   tools: readonly Tool[];
   /** Throws a ConnectionToolInputError the model can correct. */
@@ -35,7 +67,7 @@ export interface McpConnectionClient {
   call(
     name: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal,
+    options?: ConnectionCallOptions,
   ): Promise<CallToolResult>;
   readResource(uri: string, signal?: AbortSignal): Promise<ReadResourceResult>;
   close(): Promise<void>;
@@ -209,7 +241,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
       return {
         tools,
         check,
-        call: async (name, args, callSignal) => {
+        call: async (name, args, { signal: callSignal, onProgress } = {}) => {
           signal.throwIfAborted();
           const checked = check(name, args);
           await provider?.ensureFresh();
@@ -217,7 +249,15 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
             await client.callTool(
               { name, arguments: checked },
               CallToolResultSchema,
-              requestOptions(callSignal),
+              {
+                ...requestOptions(callSignal),
+                // A slow tool that keeps reporting is still working.
+                resetTimeoutOnProgress: true,
+                onprogress: (progress) => {
+                  const shown = toPanelProgress(progress);
+                  if (shown) onProgress?.(shown);
+                },
+              },
             ),
           );
         },

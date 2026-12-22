@@ -33,6 +33,7 @@ const configured = [],
   removed = [],
   opened = [];
 let completed = 0;
+let returned = 0;
 let available = false;
 const service = {
   listProviders: async () => (available ? structuredClone(providers) : []),
@@ -69,6 +70,7 @@ try {
       React.createElement(SetupScreen, {
         service,
         onComplete: () => completed++,
+        onBack: () => returned++,
         reportError: (error) => {
           throw error;
         },
@@ -146,6 +148,11 @@ try {
   check(
     completed === 0 && document.querySelector('[role="alert"]'),
     "Failed validation left setup",
+  );
+  await click("Back to chat");
+  check(
+    returned === 1 && completed === 0,
+    "Going back reported a provider as ready",
   );
   check(
     grokInput.value === configured[0].key,

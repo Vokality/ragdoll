@@ -2,7 +2,7 @@ import React, { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { RagdollCharacter } from "../../src/components/ragdoll-character.tsx";
-import { getTheme } from "../../src/themes/index.ts";
+import { getAllThemes, getTheme } from "../../src/themes/index.ts";
 const root = createRoot(document.getElementById("root"));
 const controllers = [];
 const ready = (controller) => controllers.push(controller);
@@ -121,13 +121,30 @@ try {
       thumbnail.toDataURL() !== recolored,
     "Animation did not resume",
   );
+  // The tail once kept its orange when a theme recoloured the rest of the fur.
+  const orangeFur = (theme) => {
+    render("red-panda", theme, true);
+    const canvas = document.querySelector("canvas");
+    const { data } = canvas
+      .getContext("2d")
+      .getImageData(0, 0, canvas.width, canvas.height);
+    const matches = (at, color) =>
+      color.every((value, index) => Math.abs(data[at + index] - value) < 8);
+    let count = 0;
+    for (let at = 0; at < data.length; at += 4)
+      if (matches(at, [249, 134, 63]) || matches(at, [250, 117, 56])) count++;
+    return count;
+  };
+  check(orangeFur("default") > 100, "Red panda lost its default fur");
+  for (const { id } of getAllThemes().filter(({ id }) => id !== "default"))
+    check(orangeFur(id) === 0, `Red panda keeps orange fur in ${id}`);
   root.unmount();
   check(
     document.querySelectorAll("canvas").length === 0,
     "Unmount leaked a canvas",
   );
   document.getElementById("result").textContent =
-    "PASS: StrictMode, theme update, variant replacement, transformed resizing, still preview, animation resume and unmount";
+    "PASS: StrictMode, theme update, variant replacement, transformed resizing, still preview, animation resume, themed fur and unmount";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

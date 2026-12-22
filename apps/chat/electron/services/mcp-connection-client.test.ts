@@ -1,12 +1,18 @@
 import type { ConnectionRecord } from "../../shared/connections.js";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
+import type { Progress } from "@modelcontextprotocol/sdk/types.js";
+import type { PanelProgress } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 import { SdkMcpConnectionFactory } from "./mcp-connection-client.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { OAuthLoopbackService } from "./oauth-loopback-service.js";
 import { createHostTimersCapability } from "./host-timers-capability.js";
+
+const progressMetaSchema = z.object({
+  progressToken: z.union([z.string(), z.number()]),
+});
 
 async function fixture(
   options: {
@@ -17,6 +23,8 @@ async function fixture(
     expiresIn?: number;
     deny?: boolean;
     auth?: boolean;
+    /** Sent while a tool runs, before its result. */
+    progress?: Progress[];
   } = {},
 ) {
   const calls: string[] = [];
@@ -145,7 +153,21 @@ async function fixture(
                   nextCursor: "page-two",
                 }
             : { content: [{ type: "text", text: "Echo completed" }] };
-      return Response.json({ jsonrpc: "2.0", id: message.id, result });
+      const response = { jsonrpc: "2.0", id: message.id, result };
+      if (message.method !== "tools/call" || !options.progress)
+        return Response.json(response);
+      const { progressToken } = progressMetaSchema.parse(message.params?._meta);
+      const notifications = options.progress.map((step) => ({
+        jsonrpc: "2.0",
+        method: "notifications/progress",
+        params: { progressToken, ...step },
+      }));
+      return new Response(
+        [...notifications, response]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
     },
   });
   const connection: ConnectionRecord = {
@@ -210,6 +232,45 @@ async function fixture(
 }
 
 describe("MCP SDK connection transport", () => {
+  it("shows a tool's progress only when it fits a bar", async () => {
+    const test = await fixture({
+      auth: false,
+      progress: [
+        { progress: 1, total: 4, message: " Reading files " },
+        { progress: 2 },
+        { progress: 3, total: 0 },
+        { progress: 9, total: 4, message: "x".repeat(200) },
+      ],
+    });
+    try {
+      const client = await test.factory.connect(
+        test.connection,
+        false,
+        new AbortController().signal,
+      );
+      const steps: PanelProgress[] = [];
+      const result = await client.call(
+        "echo",
+        { text: "hello" },
+        {
+          onProgress: (step) => {
+            steps.push(step);
+          },
+        },
+      );
+      expect(result.content).toEqual([
+        { type: "text", text: "Echo completed" },
+      ]);
+      expect(steps).toEqual([
+        { current: 1, total: 4, label: "Reading files" },
+        { current: 4, total: 4, label: `${"x".repeat(59)}…` },
+      ]);
+      await client.close();
+    } finally {
+      test.close();
+    }
+  });
+
   it("offers to show apps and reads the resources behind them", async () => {
     const test = await fixture({ auth: false });
     try {

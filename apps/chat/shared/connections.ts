@@ -78,5 +78,7 @@ export type ConnectionStatus =
 export interface ConnectionInfo extends ConnectionRecord {
   status: ConnectionStatus;
   toolCount: number;
+  /** The tools in `allowedTools`, named the way people read them. */
+  allowedToolTitles: string[];
   error?: string;
 }

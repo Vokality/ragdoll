@@ -16,12 +16,13 @@ import {
   type ReadResourceResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { ApprovalRequest } from "../../shared/tool-input.js";
-import { approvalDetails } from "../domain/tool-outcome.js";
+import { approvalDetails, readableLabel } from "../domain/approval-details.js";
 import { isVisibleTo, type ToolCaller } from "./mcp-app.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import {
   ConnectionToolInputError,
+  type ConnectionCallOptions,
   type McpConnectionClient,
   type McpConnectionFactory,
 } from "./mcp-connection-client.js";
@@ -38,10 +39,23 @@ export interface ConnectionCallReview {
 }
 
 interface RuntimeConnection {
-  info: ConnectionInfo;
+  info: Omit<ConnectionInfo, "allowedToolTitles">;
   controller?: AbortController;
   client?: McpConnectionClient;
   pending?: Promise<OperationResult>;
+}
+
+/** A tool's own title, or its name in words when it has none. */
+function toolTitle({ name, title, annotations }: Tool): string {
+  return title?.trim() || annotations?.title?.trim() || readableLabel(name);
+}
+
+function connectionInfo({ info, client }: RuntimeConnection): ConnectionInfo {
+  const allowedToolTitles = info.allowedTools.map((name) => {
+    const tool = client?.tools.find((candidate) => candidate.name === name);
+    return tool ? toolTitle(tool) : readableLabel(name);
+  });
+  return structuredClone({ ...info, allowedToolTitles });
 }
 
 /** Owns configuration, actual connectivity, and whether the agent may use a connection. */
@@ -80,7 +94,7 @@ export class ConnectionService {
     }
   }
   list(): ConnectionInfo[] {
-    return [...this.entries.values()].map(({ info }) => structuredClone(info));
+    return [...this.entries.values()].map(connectionInfo);
   }
   async save(input: ConnectionSave): Promise<ConnectionInfo> {
     const saved = await this.mutate(async () => {
@@ -133,7 +147,7 @@ export class ConnectionService {
       };
       this.entries.set(id, entry);
       this.changed();
-      return structuredClone(entry.info);
+      return connectionInfo(entry);
     });
     // Editing stops the running client. An enabled connection has to come
     // back, or the agent silently loses its tools until the next launch.
@@ -282,20 +296,19 @@ export class ConnectionService {
         "Unknown connection tool; discover the available tools first",
       );
     client.check(name, args);
-    const toolTitle =
-      tool.title?.trim() || tool.annotations?.title?.trim() || tool.name;
+    const title = toolTitle(tool);
     const allowed =
       tool.annotations?.readOnlyHint === true ||
       info.allowedTools.includes(name);
     return {
       tool,
-      toolTitle,
+      toolTitle: title,
       approval: allowed
         ? null
         : {
             kind: "approval",
-            message: `Allow ${info.name} to run “${toolTitle}”?`,
-            details: approvalDetails(args),
+            message: `Allow ${info.name} to run “${title}”?`,
+            details: approvalDetails(args, tool.inputSchema),
             canRemember: true,
           },
     };
@@ -347,12 +360,12 @@ export class ConnectionService {
     id: string,
     name: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal,
+    options: ConnectionCallOptions = {},
   ): Promise<CallToolResult> {
     const client = this.requireClient(id);
     const entry = this.require(id);
     try {
-      return await client.call(name, args, signal);
+      return await client.call(name, args, options);
     } catch (error) {
       if (error instanceof ConnectionToolInputError) throw error;
       // The server answered with an error of its own, so the link is healthy.
@@ -380,7 +393,7 @@ export class ConnectionService {
         entry.client = undefined;
         await client.close();
         this.changed();
-      } else if (!signal?.aborted && entry.client === client) {
+      } else if (!options.signal?.aborted && entry.client === client) {
         entry.info = {
           ...entry.info,
           status: "error",

@@ -63,7 +63,9 @@ export function useDraft(
         attachments: [...current.attachments, attachment],
       }));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      // Several files can be refused at once, each for its own reason.
+      setProblem((current) => (current ? `${current} ${reason}` : reason));
     } finally {
       setAdding((files) => files.filter((entry) => entry.id !== id));
     }

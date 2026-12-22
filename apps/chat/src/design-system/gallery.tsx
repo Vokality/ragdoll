@@ -41,7 +41,7 @@ const questions: InputRequest[] = [
   {
     kind: "approval",
     message: "Allow Linear to run “Create issue”?",
-    details: [{ label: "title", value: "Fix the login redirect" }],
+    details: [{ label: "Title", value: "Fix the login redirect" }],
     canRemember: true,
   },
   {

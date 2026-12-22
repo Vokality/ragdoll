@@ -401,7 +401,7 @@ describe("user-turn text recovery", () => {
       [],
     );
     await expect(runner.runUserTurn("key", [], observe())).rejects.toThrow(
-      "empty response",
+      "didn’t come up with a reply",
     );
     expect(session.toolChoices).toEqual(["auto", "none"]);
   });

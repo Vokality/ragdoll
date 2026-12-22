@@ -187,7 +187,6 @@ button[aria-busy="true"] {
   font-weight: 750;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  backdrop-filter: blur(8px);
   transition:
     background var(--transition-fast),
     border-color var(--transition-fast),

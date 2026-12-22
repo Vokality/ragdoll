@@ -65,6 +65,6 @@ describe("ExtensionArchiveService", () => {
         join(destination, "extracted"),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       ),
-    ).rejects.toThrow("digest does not match");
+    ).rejects.toThrow("doesn’t match what GitHub published");
   });
 });
