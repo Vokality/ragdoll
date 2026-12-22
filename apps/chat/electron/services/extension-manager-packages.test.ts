@@ -219,6 +219,9 @@ it("migrates former built-ins offline, restores preferences, and respects remova
   roots.push(dir);
   const root = join(dir, "extensions");
   const assets = join(import.meta.dir, "../../assets/marketplace");
+  const { version } = z
+    .object({ version: z.string() })
+    .parse(await Bun.file(join(import.meta.dir, "../../package.json")).json());
   const repository = new InstalledExtensionRepository(
     join(dir, "registry.json"),
     root,
@@ -239,7 +242,7 @@ it("migrates former built-ins offline, restores preferences, and respects remova
   };
   await mkdir(join(root, "garden"), { recursive: true });
   await writeFile(join(root, "garden", "storage.json"), '{"saved":"before"}');
-  await installMarketplaceDefaults(config, assets, "0.1.12");
+  await installMarketplaceDefaults(config, assets, version);
   const installed = await repository.list();
   expect(installed.map((i) => i.id).sort()).toEqual([...firstPartyIds].sort());
   expect(
@@ -295,7 +298,7 @@ it("migrates former built-ins offline, restores preferences, and respects remova
   }
   const installer = new ExtensionInstaller(config);
   expect(await installer.uninstall("canvas")).toEqual({ success: true });
-  await installMarketplaceDefaults(config, assets, "0.1.12");
+  await installMarketplaceDefaults(config, assets, version);
   expect(await repository.get("canvas")).toBeNull();
   expect(await repository.list()).toHaveLength(7);
 });
