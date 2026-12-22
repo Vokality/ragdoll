@@ -74,11 +74,12 @@ export class Paint {
     }
   }
 
-  mirror(draw: () => void) {
+  /** Draw a part on the right of the canvas, then its reflection on the left. */
+  mirror(draw: (side: "right" | "left") => void) {
     this.ctx.save();
-    draw();
+    draw("right");
     this.ctx.scale(-1, 1);
-    draw();
+    draw("left");
     this.ctx.restore();
   }
 }

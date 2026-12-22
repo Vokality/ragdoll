@@ -1,4 +1,5 @@
 import type { RenderData } from "../../components/render-data";
+import type { BodyPose } from "../../models/body-pose";
 import { Paint, cream, gold, ink, outline, teal } from "./paint";
 
 const wardrobe = {
@@ -8,43 +9,46 @@ const wardrobe = {
   "red-panda": { sleeve: "#65323e", shoe: "#442638" },
 };
 
-export function drawBody(p: Paint, data: RenderData) {
+const HIP_Y = 234;
+
+export function tipFromHips({ ctx }: Paint, { lean, dip }: BodyPose) {
+  ctx.translate(0, HIP_Y + dip);
+  ctx.rotate(lean);
+  ctx.translate(0, -HIP_Y);
+}
+
+/** Draw both arms, each lifted around its own shoulder. */
+function drawArms(
+  p: Paint,
+  body: BodyPose,
+  shoulder: { x: number; y: number },
+  draw: () => void,
+) {
+  p.mirror((side) => {
+    // The character faces the viewer, so its left arm is on the right.
+    const lift = side === "right" ? body.leftArm : body.rightArm;
+    p.ctx.save();
+    p.ctx.translate(shoulder.x, shoulder.y);
+    p.ctx.rotate(-lift);
+    p.ctx.translate(-shoulder.x, -shoulder.y);
+    draw();
+    p.ctx.restore();
+  });
+}
+
+/** The shadow and the parts that stay on the ground: legs, shoes and tail. */
+export function drawStance(p: Paint, data: RenderData) {
   const { kind, outfit } = data.appearance;
-  const { skin, eyes } = data.currentTheme.colors;
   const { ctx } = p;
-  const lift = data.breathingOffsetY * 3;
   p.oval(0, 259, 69, 8, "#10112b36");
-  if (kind === "robot") {
-    ctx.translate(0, lift * 2);
-    p.mirror(() => {
-      p.box(10, 219, 25, 25, 11, "#9eafc8");
-      p.box(17, 232, 11, 6, 3, teal, ink, 0);
-      p.oval(51, 204, 13, 22, outline, ink, 3.5);
-      p.oval(52, 215, 8, 7, "#65bbd5");
-    });
-    p.box(
-      -43,
-      158,
-      86,
-      73,
-      32,
-      p.gradient(180, 234, "#ffffff", "#adcfed"),
-      ink,
-      4,
-    );
-    p.box(-23, 190, 46, 29, 12, "#223859");
-    p.path(
-      "M0 212 C-22 199 -6 192 0 200 C6 192 22 199 0 212Z",
-      "#ff7589",
-      ink,
-      0,
-    );
-    return;
-  }
-  if (kind === "red-panda") {
+  // The robot hovers, so its feet move with the torso.
+  if (kind === "robot") return;
+  const panda = kind === "red-panda";
+  if (panda) {
     ctx.save();
     ctx.translate(38, 235);
-    ctx.rotate(lift * 0.03);
+    // The tail swings against the lean, as a counterweight.
+    ctx.rotate(data.breathingOffsetY * 0.09 - data.body.lean * 2.6);
     p.path(
       "M-7 13 C45 21 91 -33 65 -63 C38 -89 29 -49 24 -37 Q16 -17 -8 -12Z",
       "#f9863f",
@@ -59,8 +63,7 @@ export function drawBody(p: Paint, data: RenderData) {
     );
     ctx.restore();
   }
-  const panda = kind === "red-panda";
-  const { sleeve, shoe } = wardrobe[panda ? "red-panda" : outfit];
+  const { shoe } = wardrobe[panda ? "red-panda" : outfit];
   p.mirror(() => {
     p.box(3, 219, 34, 36, 13, panda ? "#562d3b" : "#354465");
     p.box(4, 239, 41, 20, 10, shoe);
@@ -69,8 +72,58 @@ export function drawBody(p: Paint, data: RenderData) {
       p.path("M19 244 l3 -4 M26 244 l3 -4", null, cream, 2.5);
     }
   });
-  ctx.translate(0, lift);
+}
+
+/** Everything above the hips except the head. */
+export function drawTorso(p: Paint, data: RenderData) {
+  const { ctx } = p;
+  ctx.save();
+  // A hovering robot bobs twice as far as a chest rises.
+  const lift = data.breathingOffsetY * 3;
+  if (data.appearance.kind === "robot") {
+    ctx.translate(0, lift * 2);
+    drawRobotTorso(p, data);
+  } else {
+    ctx.translate(0, lift);
+    drawClothedTorso(p, data);
+  }
+  ctx.restore();
+}
+
+function drawRobotTorso(p: Paint, data: RenderData) {
   p.mirror(() => {
+    p.box(10, 219, 25, 25, 11, "#9eafc8");
+    p.box(17, 232, 11, 6, 3, teal, ink, 0);
+  });
+  drawArms(p, data.body, { x: 44, y: 188 }, () => {
+    p.oval(51, 204, 13, 22, outline, ink, 3.5);
+    p.oval(52, 215, 8, 7, "#65bbd5");
+  });
+  p.box(
+    -43,
+    158,
+    86,
+    73,
+    32,
+    p.gradient(180, 234, "#ffffff", "#adcfed"),
+    ink,
+    4,
+  );
+  p.box(-23, 190, 46, 29, 12, "#223859");
+  p.path(
+    "M0 212 C-22 199 -6 192 0 200 C6 192 22 199 0 212Z",
+    "#ff7589",
+    ink,
+    0,
+  );
+}
+
+function drawClothedTorso(p: Paint, data: RenderData) {
+  const { kind, outfit } = data.appearance;
+  const { skin, eyes } = data.currentTheme.colors;
+  const panda = kind === "red-panda";
+  const { sleeve } = wardrobe[panda ? "red-panda" : outfit];
+  drawArms(p, data.body, { x: 32, y: 182 }, () => {
     p.oval(53, 218, 12, 13, panda ? "#452538" : skin.light, ink, 3);
     p.path("M28 173 Q60 174 66 210 Q57 220 42 216 L24 196Z", sleeve);
     p.path("M44 208 L62 203", null, "#3825484d", 3);

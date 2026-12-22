@@ -4,6 +4,7 @@ import {
   type ExpressionConfig,
   type HeadOffset,
 } from "../models/ragdoll-geometry";
+import { BODY_AT_REST, mixBodyPoses, type BodyPose } from "../models/body-pose";
 import type { IHeadPoseController } from "./interfaces";
 import { MAX_YAW } from "./head-pose-controller";
 import { easeInOutCubic, easeOutCubic, smoothStep } from "../animation/easing";
@@ -22,13 +23,71 @@ interface ReleasingActionState extends ActionState {
   releaseDuration: number;
 }
 
+// Three sweeps, slow enough for the head spring to follow.
+const SHAKE_SWEEPS = 1.5;
+
+/** How fast the body catches up with a gesture, per second. */
+const BODY_FOLLOW_RATE = 14;
+
+/** The pose the body moves toward at this moment of an action. */
+function bodyTarget({ name, elapsed, duration }: ActionState): BodyPose {
+  const progress = Math.min(1, elapsed / duration);
+  const swell = Math.sin(Math.PI * progress) ** 2;
+  switch (name) {
+    case "wink":
+      // Tip toward the winking eye and lift the hand on that side.
+      return {
+        ...BODY_AT_REST,
+        lean: -0.045 * swell,
+        rightArm: 0.6 * swell,
+      };
+    case "nod":
+      return {
+        lean: 0,
+        dip: 5 * swell,
+        leftArm: 0.16 * swell,
+        rightArm: 0.16 * swell,
+      };
+    case "shake":
+      // Twist with the head and swing the arms out for balance.
+      return {
+        ...BODY_AT_REST,
+        lean: Math.sin(progress * SHAKE_SWEEPS * Math.PI * 2) * 0.06 * swell,
+        leftArm: 0.22 * swell,
+        rightArm: 0.22 * swell,
+      };
+    case "talk": {
+      const presence = talkEnvelope(progress);
+      const beat = (phase: number) =>
+        0.12 + 0.2 * (1 + Math.sin(elapsed * 4.4 + phase));
+      return {
+        ...BODY_AT_REST,
+        lean: Math.sin(elapsed * 2.2) * 0.025 * presence,
+        leftArm: beat(0) * presence,
+        rightArm: beat(2.3) * presence,
+      };
+    }
+  }
+}
+
+/** Talking starts and stops softly instead of cutting in mid-word. */
+function talkEnvelope(progress: number): number {
+  return Math.min(
+    1,
+    smoothStep(progress / 0.12),
+    smoothStep((1 - progress) / 0.15),
+  );
+}
+
 /**
- * Unified action controller handling facial expressions and head gestures
+ * Unified action controller handling facial expressions, head gestures and the
+ * body movement that goes with them
  */
 export class ActionController {
   private actionState: ActionState | null = null;
   private releasingActions: ReleasingActionState[] = [];
   private readonly headOffset: HeadOffset = { ...NO_HEAD_OFFSET };
+  private bodyPose: Readonly<BodyPose> = BODY_AT_REST;
   private readonly headPoseController: IHeadPoseController;
 
   constructor(headPoseController: IHeadPoseController) {
@@ -87,8 +146,9 @@ export class ActionController {
       this.headOffset.pitch *= Math.exp(-deltaTime * 22);
       if (this.headOffset.pitch < 0.0001) this.headOffset.pitch = 0;
     }
+    if (this.actionState) this.actionState.elapsed += deltaTime;
+    this.updateBodyPose(deltaTime);
     if (!this.actionState) return;
-    this.actionState.elapsed += deltaTime;
     if (this.actionState.name === "nod") {
       const progress = this.getActionProgress();
       this.headOffset.pitch =
@@ -105,11 +165,10 @@ export class ActionController {
         // Oscillate with a zero-amplitude envelope at both ends so the head
         // never snaps into or out of a shake.
         const progress = this.actionState.elapsed / this.actionState.duration;
-        const frequency = 1.5; // Three sweeps, slow enough for the spring to follow.
         const amplitude = 0.55;
         const envelope = Math.sin(Math.PI * progress);
         const yaw =
-          Math.sin(progress * frequency * Math.PI * 2) *
+          Math.sin(progress * SHAKE_SWEEPS * Math.PI * 2) *
           amplitude *
           MAX_YAW *
           envelope;
@@ -125,6 +184,29 @@ export class ActionController {
   // commanded pose. Ease the offset back to zero on interruption.
   public getHeadOffset(): Readonly<HeadOffset> {
     return this.headOffset;
+  }
+
+  /** Body movement the current action adds, easing out when it ends. */
+  public getBodyPose(): Readonly<BodyPose> {
+    return this.bodyPose;
+  }
+
+  // Following the gesture, rather than copying it, keeps an interrupted or
+  // replaced action from snapping the arms.
+  private updateBodyPose(deltaTime: number): void {
+    if (!this.actionState && this.bodyPose === BODY_AT_REST) return;
+    const target = this.actionState
+      ? bodyTarget(this.actionState)
+      : BODY_AT_REST;
+    const next = mixBodyPoses(
+      this.bodyPose,
+      target,
+      1 - Math.exp(-deltaTime * BODY_FOLLOW_RATE),
+    );
+    const settled =
+      !this.actionState &&
+      Object.values(next).every((value) => Math.abs(value) < 0.0005);
+    this.bodyPose = settled ? BODY_AT_REST : next;
   }
 
   /**
@@ -201,11 +283,7 @@ export class ActionController {
       const variation = Math.sin(state.elapsed * 1.7) * 0.3;
       const cycle = Math.sin(state.elapsed * baseFreq + variation);
       const cycle2 = Math.sin(state.elapsed * baseFreq * 1.3);
-      const envelope = Math.min(
-        1,
-        smoothStep(progress / 0.12),
-        smoothStep((1 - progress) / 0.15),
-      );
+      const envelope = talkEnvelope(progress);
       const openAmount =
         (Math.abs(cycle) * 0.7 + Math.abs(cycle2) * 0.3) * envelope * weight;
       const widthDelta = Math.sin(state.elapsed * 4) * 0.08 * envelope * weight;

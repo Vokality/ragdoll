@@ -130,6 +130,53 @@ describe("computeRenderData", () => {
     expect(controller.getState().headPose.yaw).toBeCloseTo(0.2);
   });
 
+  it("moves the body with each gesture and returns it to rest", () => {
+    const controller = tracked(createController());
+    controller.setIdleEnabled(false);
+    const play = (action: "wink" | "talk" | "nod" | "shake") => {
+      controller.triggerAction(action, 1);
+      const bodies = Array.from({ length: 60 }, () => {
+        controller.update(1 / 60);
+        return computeRenderData(controller).body;
+      });
+      for (let i = 0; i < 90; i++) controller.update(1 / 60);
+      const { body } = computeRenderData(controller);
+      for (const value of Object.values(body)) expect(value).toBeCloseTo(0, 3);
+      return bodies;
+    };
+    const wink = play("wink");
+    // The right eye winks, on the viewer's left.
+    expect(Math.min(...wink.map((body) => body.lean))).toBeLessThan(-0.02);
+    expect(Math.max(...wink.map((body) => body.rightArm))).toBeGreaterThan(0.4);
+    expect(Math.max(...wink.map((body) => body.leftArm))).toBeCloseTo(0);
+
+    const talk = play("talk");
+    for (const arm of ["leftArm", "rightArm"] as const) {
+      expect(Math.max(...talk.map((body) => body[arm]))).toBeGreaterThan(0.25);
+    }
+    expect(Math.max(...play("nod").map((body) => body.dip))).toBeGreaterThan(3);
+    const shake = play("shake").map((body) => body.lean);
+    expect(Math.min(...shake)).toBeLessThan(-0.015);
+    expect(Math.max(...shake)).toBeGreaterThan(0.015);
+  });
+
+  it("tips the torso toward a turned head, within the canvas limit", () => {
+    const controller = tracked(createController());
+    controller.setIdleEnabled(false);
+    controller.setHeadPose({ yaw: 0.5 }, 0.1);
+    for (let i = 0; i < 60; i++) controller.update(1 / 60);
+    expect(computeRenderData(controller).body.lean).toBeGreaterThan(0.01);
+
+    controller.setIdleEnabled(true);
+    for (let i = 0; i < 1200; i++) {
+      if (i % 60 === 0) controller.triggerAction("wink", 1);
+      controller.update(1 / 60);
+      expect(Math.abs(computeRenderData(controller).body.lean)).toBeLessThan(
+        0.037,
+      );
+    }
+  });
+
   it("shows a shake in both directions after the head spring is applied", () => {
     const controller = tracked(createController());
     controller.setIdleEnabled(false);

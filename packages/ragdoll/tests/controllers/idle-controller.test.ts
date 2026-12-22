@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { IdleController } from "../../src/controllers/idle-controller";
+import { BODY_AT_REST } from "../../src/models/body-pose";
 
 describe("IdleController", () => {
   let controller: IdleController;
@@ -209,6 +210,52 @@ describe("IdleController", () => {
       const state = controller.getState();
       expect(Math.abs(state.headMicroX)).toBeLessThan(1);
       expect(Math.abs(state.headMicroY)).toBeLessThan(1);
+    });
+  });
+
+  describe("body sway", () => {
+    const frame = 1 / 60;
+    const poses = (seconds: number) =>
+      Array.from({ length: Math.round(seconds / frame) }, () => {
+        controller.update(frame);
+        return controller.getState().body;
+      });
+
+    it("shifts weight to both sides and swings both arms", () => {
+      const seen = poses(20);
+      expect(Math.min(...seen.map((body) => body.lean))).toBeLessThan(-0.02);
+      expect(Math.max(...seen.map((body) => body.lean))).toBeGreaterThan(0.02);
+      for (const arm of ["leftArm", "rightArm"] as const) {
+        const angles = seen.map((body) => body[arm]);
+        expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(0.1);
+      }
+    });
+
+    it("eases into and out of movement without a jump", () => {
+      const started = poses(3);
+      controller.setEnabled(false);
+      const stopped = poses(1);
+      controller.setEnabled(true);
+      const all = [BODY_AT_REST, ...started, ...stopped, ...poses(3)];
+      for (let i = 1; i < all.length; i++) {
+        expect(Math.abs(all[i].lean - all[i - 1].lean)).toBeLessThan(0.004);
+        expect(Math.abs(all[i].leftArm - all[i - 1].leftArm)).toBeLessThan(
+          0.012,
+        );
+      }
+      expect(stopped.at(-1)).toEqual(BODY_AT_REST);
+    });
+
+    it("never moves when idle motion is off from the start", () => {
+      controller.setEnabled(false);
+      expect(poses(2).every((body) => body === BODY_AT_REST)).toBe(true);
+      expect(controller.getState().breathAmount).toBe(0);
+    });
+
+    it("stands still again after a reset", () => {
+      poses(3);
+      controller.reset();
+      expect(controller.getState().body).toEqual(BODY_AT_REST);
     });
   });
 
