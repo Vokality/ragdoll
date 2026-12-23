@@ -13,7 +13,7 @@
     },
     "apps/chat": {
       "name": "lumen",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "dependencies": {
         "@base-ui/react": "^1.10.0",
         "@fontsource-variable/fredoka": "^5.3.1",
@@ -127,7 +127,7 @@
     },
     "packages/ragdoll-extension-habits": {
       "name": "@vokality/ragdoll-extension-habits",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -147,7 +147,7 @@
     },
     "packages/ragdoll-extension-pomodoro": {
       "name": "@vokality/ragdoll-extension-pomodoro",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -167,7 +167,7 @@
     },
     "packages/ragdoll-extension-tic-tac-toe": {
       "name": "@vokality/ragdoll-extension-tic-tac-toe",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },

@@ -637,7 +637,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Tic-Tac-Toe",
-    version: "0.2.0",
+    version: "0.3.0",
     description: "Play a game of tic-tac-toe with your assistant",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: [],
