@@ -86,6 +86,7 @@ export function App({ services }: AppProps) {
       conversationApps={services.conversationApps}
       draftMaterials={services.draftMaterials}
       connections={services.connections}
+      scheduled={services.scheduled}
       extensions={services.extensions}
       reportError={services.reportError}
       onConfigureProvider={() => setAppState("setup-api-key")}

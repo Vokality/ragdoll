@@ -51,6 +51,25 @@ describe("OAuthLoopbackService", () => {
     }
   });
 
+  it("tells the user in the browser whether Lumen was given access", async () => {
+    const service = new OAuthLoopbackService(
+      1_000,
+      createHostTimersCapability(),
+    );
+    const page = async (answer: string) => {
+      const { redirectUri } = await service.createSession("example");
+      return (await fetch(`${redirectUri}?${answer}`)).text();
+    };
+    try {
+      expect(await page("code=real")).toContain("go back to Lumen");
+      expect(await page("error=access_denied")).toContain(
+        "wasn’t given access",
+      );
+    } finally {
+      service.destroy();
+    }
+  });
+
   it("rejects startup interrupted by shutdown and forbids new sessions", async () => {
     const service = new OAuthLoopbackService(
       1_000,

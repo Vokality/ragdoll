@@ -22,6 +22,8 @@ async function fixture(
     oidc?: boolean;
     expiresIn?: number;
     deny?: boolean;
+    /** The user closes the browser without answering. */
+    abandon?: boolean;
     auth?: boolean;
     /** Sent while a tool runs, before its result. */
     progress?: Progress[];
@@ -188,7 +190,7 @@ async function fixture(
     decryptString: (value) => value.toString(),
   });
   const redirects = new OAuthLoopbackService(
-    2000,
+    options.abandon ? 20 : 2000,
     createHostTimersCapability(),
   );
   const factory = new SdkMcpConnectionFactory(
@@ -197,6 +199,7 @@ async function fixture(
     async (value) => {
       const url = new URL(value);
       authorizations.push(url);
+      if (options.abandon) return;
       challenge = url.searchParams.get("code_challenge") ?? "";
       const callback = new URL(url.searchParams.get("redirect_uri") ?? "");
       callback.searchParams.set(
@@ -388,6 +391,23 @@ describe("MCP SDK connection transport", () => {
       }
     });
   }
+  it.each([
+    [{ deny: true }, "wasn’t given access"],
+    [{ abandon: true }, "didn’t finish signing in"],
+  ])("explains a sign-in that did not finish: %p", async (options, reason) => {
+    const test = await fixture(options);
+    try {
+      await expect(
+        test.factory.connect(
+          test.connection,
+          true,
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(reason);
+    } finally {
+      test.close();
+    }
+  });
   it("connects unauthenticated servers without starting OAuth", async () => {
     const test = await fixture({ auth: false });
     try {

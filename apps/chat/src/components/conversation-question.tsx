@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import { EmbeddedPanel } from "@vokality/ragdoll-extensions/ui";
-import type { ConfigField } from "@vokality/ragdoll-extensions";
+import {
+  formatDate,
+  formatTime,
+  type ConfigField,
+} from "@vokality/ragdoll-extensions";
 import type {
   ConversationInputItem,
   InputRequest,
@@ -76,12 +80,19 @@ function formatAnswer(
   value: string | number | boolean,
 ): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (field.type === "select")
-    return (
-      field.options.find((option) => option.value === value)?.label ??
-      String(value)
-    );
-  return String(value);
+  if (typeof value === "number") return String(value);
+  switch (field.type) {
+    case "select":
+      return (
+        field.options.find((option) => option.value === value)?.label ?? value
+      );
+    case "date":
+      return formatDate(value);
+    case "time":
+      return formatTime(value);
+    default:
+      return value;
+  }
 }
 
 function outcomeLabel(request: InputRequest, response: InputResponse): string {

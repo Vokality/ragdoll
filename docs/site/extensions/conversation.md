@@ -72,6 +72,7 @@ export const bookTable: ToolHandler = (_args, { input }) => {
 };
 ```
 
+- Fields can be `string`, `number`, `boolean`, `select`, `date` or `time`. A date is a string such as `2027-01-08` and can have a `min` and `max`. A time is `15:00` on the user’s clock. Lumen 0.1.19 and earlier reject forms with `date` or `time` fields.
 - Values already match your fields when they reach you.
 - Put progress you need again in `state`. It comes back as `context.input.state`, even after a restart.
 - Ask before you change anything, because the handler starts from the beginning.
@@ -80,7 +81,7 @@ export const bookTable: ToolHandler = (_args, { input }) => {
 
 ## Get approval before deleting something
 
-Set `effect: "destructive"` on a tool that removes data or can’t be undone. Lumen asks the user before each call. Use `confirmation` to name what will be lost, for example “Delete the note “Trip plan”?”. The card lists the call’s other arguments under your question and leaves out generated UUIDs. Use `effect: "read"` for tools that change nothing. A tool with no `effect` counts as a write and runs without asking.
+Set `effect: "destructive"` on a tool that removes data or can’t be undone. Lumen asks the user before each call to an installed extension. Use `confirmation` to name what will be lost, for example “Delete the note “Trip plan”?”. The card lists the call’s other arguments under your question and leaves out generated UUIDs. Use `effect: "read"` for tools that change nothing. A tool with no `effect` counts as a write and runs without asking.
 
 ## Stop and show progress
 

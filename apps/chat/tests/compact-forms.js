@@ -175,6 +175,18 @@ try {
           required: true,
           options: [{ value: "daily", label: "Daily" }],
         },
+        start: {
+          type: "date",
+          label: "Start",
+          description: "The first day",
+          required: true,
+        },
+        alarm: {
+          type: "time",
+          label: "Alarm",
+          description: "When to ring",
+          required: true,
+        },
         enabled: {
           type: "boolean",
           label: "Enabled",
@@ -183,7 +195,7 @@ try {
       },
       status: {
         isConfigured: false,
-        missingFields: ["name", "count", "mode"],
+        missingFields: ["name", "count", "mode", "start", "alarm"],
         values: {},
       },
       values: {},
@@ -214,7 +226,8 @@ try {
   const controls = [
     ...document.querySelectorAll("input:not([aria-hidden]), [role=combobox]"),
   ];
-  check(controls.length === 3, "Missing configuration controls");
+  check(controls.length === 5, "Missing configuration controls");
+  const typed = { number: "3", date: "2027-01-08", time: "09:00" };
   for (const field of controls) {
     check(
       field.getAttribute("aria-invalid") === "true",
@@ -232,7 +245,7 @@ try {
       Object.getOwnPropertyDescriptor(
         Object.getPrototypeOf(field),
         "value",
-      ).set.call(field, field.type === "number" ? "3" : "daily");
+      ).set.call(field, typed[field.type] ?? "daily");
       field.dispatchEvent(
         new Event("input", {
           bubbles: true,

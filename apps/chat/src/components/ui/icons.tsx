@@ -1,4 +1,5 @@
 import { CalendarCheckIcon } from "@phosphor-icons/react/dist/csr/CalendarCheck";
+import { AlarmIcon } from "@phosphor-icons/react/dist/csr/Alarm";
 import { TimerIcon } from "@phosphor-icons/react/dist/csr/Timer";
 import { LightbulbIcon } from "@phosphor-icons/react/dist/csr/Lightbulb";
 import { SmileyIcon } from "@phosphor-icons/react/dist/csr/Smiley";
@@ -36,6 +37,7 @@ const glyphs = {
   timer: TimerIcon,
   think: LightbulbIcon,
   profile: SmileyIcon,
+  scheduled: AlarmIcon,
   appearance: PaletteIcon,
   extensions: PuzzlePieceIcon,
   connections: PlugsConnectedIcon,

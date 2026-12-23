@@ -241,6 +241,43 @@ describe("personal agent", () => {
   });
 });
 
+it("does scheduled work however late it is and with check-ins off", async () => {
+  const storage = createInMemoryStorageRepository({
+    profile: { checkInsEnabled: false },
+  });
+  const experience = new ExperienceService(
+    storage,
+    async () => {},
+    () => {},
+    () => {},
+  );
+  const event = {
+    kind: "app-event",
+    id: "run",
+    turnPolicy: "start-turn",
+    occurredAt: Date.now() - 24 * 60 * 60_000,
+  } as const;
+  expect(
+    await experience.shouldEvaluate({
+      ...event,
+      type: "app.focused",
+      payload: {},
+    }),
+  ).toBe(false);
+  expect(
+    await experience.shouldEvaluate({
+      ...event,
+      type: "app.scheduled",
+      payload: {
+        actionId: crypto.randomUUID(),
+        title: "Check the price",
+        instructions: "Look it up.",
+        schedule: { date: "2026-12-22", time: "09:00" },
+      },
+    }),
+  ).toBe(true);
+});
+
 /** An agent whose model never answers, so a test can stop it. */
 function waitingAgent() {
   const storage = createInMemoryStorageRepository();

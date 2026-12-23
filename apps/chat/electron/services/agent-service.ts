@@ -10,14 +10,17 @@ import type {
   AgentResponse,
   SourceCitation,
 } from "../../shared/conversation.js";
-import type {
-  ToolDefinition,
-  ToolParameterSchema,
+import {
+  describeOccurrence,
+  isLate,
+  type ToolDefinition,
+  type ToolParameterSchema,
 } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 import {
   isConversationMessage,
   isConversationView,
+  isScheduledRun,
   isToolExecution,
   type InputExchange,
   type ToolCall,
@@ -256,6 +259,49 @@ function readArguments(
   }
 }
 
+/** Tells the model why this turn started and what a good ending is. */
+function describeTrigger(
+  trigger: AgentConversationEvent,
+  requiredToolName: string | null,
+  resumed: boolean,
+): string {
+  if (isScheduledRun(trigger)) {
+    const { title, instructions, schedule } = trigger.payload;
+    const now = Date.now();
+    return (
+      `Event ${trigger.id} started this turn. The user asked you earlier to do ` +
+      "this now. Carry it out with your tools, then call " +
+      `${EVENT_RESPOND_TOOL} with the result. What you agreed to do: ` +
+      `${JSON.stringify({ title, instructions })}. It was due ` +
+      `${describeOccurrence(schedule, now)}.` +
+      (isLate(schedule, now)
+        ? ` It is running late because ${resumed ? "an earlier attempt was cut off" : "Lumen was closed, asleep or offline then"}. After the result, mention in a few words that you’re late.`
+        : "") +
+      (resumed
+        ? " An earlier attempt stopped before it finished. Its steps are recorded above with their results. Carry on from there: do not repeat a step that succeeded, and do try a failed one again, because what stopped it may be over."
+        : "") +
+      " Lead with the result in a plain first sentence, because it also appears " +
+      "in a desktop notification. Put anything long in a note. The user is not " +
+      "here, so nothing that needs their approval or an answer can run: finish " +
+      "the rest and tell them what is waiting for them. Do not do more than you " +
+      `agreed to. Call ${EVENT_SILENT_TOOL} only when the instructions say to ` +
+      "stay quiet in the situation you found. If you could not find out or " +
+      "finish, always tell the user, even if the instructions ask for silence."
+    );
+  }
+  return (
+    `Event ${trigger.id} started this turn. Evaluate whether the user ` +
+    `benefits from an immediate message. Call ${EVENT_RESPOND_TOOL} to ` +
+    `respond or ${EVENT_SILENT_TOOL} to finish silently. You may use ` +
+    "extension tools first when needed. If an extension tool reports a " +
+    "retryable failure, correct its arguments and retry it before " +
+    "choosing a decision." +
+    (requiredToolName
+      ? ` This event requires ${requiredToolName} to succeed before you choose a decision.`
+      : "")
+  );
+}
+
 function serializeExtensionEvent(event: AgentConversationEvent): string {
   return JSON.stringify({
     source: event.kind === "app-event" ? "lumen" : event.extensionId,
@@ -394,6 +440,7 @@ function unansweredInBackground({
     success: false,
     error: `This action was not run because it needs the user: ${request.message} Tell the user what you need. They can ask you to do it in the conversation.`,
     retryable: false,
+    noEffect: true,
   };
 }
 
@@ -524,22 +571,6 @@ export class ToolCallingAgentRunner implements AgentRunner {
       trigger.kind === "extension-event"
         ? (trigger.requiredToolName ?? null)
         : null;
-    const input: ModelInput[] = [
-      ...(await toModelInput(conversation, this.attachments)),
-      {
-        role: "developer",
-        content:
-          `Event ${trigger.id} started this turn. Evaluate whether the user ` +
-          `benefits from an immediate message. Call ${EVENT_RESPOND_TOOL} to ` +
-          `respond or ${EVENT_SILENT_TOOL} to finish silently. You may use ` +
-          "extension tools first when needed. If an extension tool reports a " +
-          "retryable failure, correct its arguments and retry it before " +
-          "choosing a decision." +
-          (requiredToolName
-            ? ` This event requires ${requiredToolName} to succeed before you choose a decision.`
-            : ""),
-      },
-    ];
     const tools = [...toModelTools(this.extensions), ...EVENT_DECISION_TOOLS];
     if (
       trigger.kind === "extension-event" &&
@@ -583,6 +614,17 @@ export class ToolCallingAgentRunner implements AgentRunner {
     ) {
       return { disposition: "silent" };
     }
+    const input: ModelInput[] = [
+      ...(await toModelInput(conversation, this.attachments)),
+      {
+        role: "developer",
+        content: describeTrigger(
+          trigger,
+          requiredToolName,
+          previousExecutions.length > 0,
+        ),
+      },
+    ];
     let requiredToolCompleted =
       requiredToolName === null || previousResult?.success === true;
     let retryToolName = requiredToolCompleted ? null : requiredToolName;
@@ -590,9 +632,12 @@ export class ToolCallingAgentRunner implements AgentRunner {
     for (let round = 0; round <= this.config.maxToolRounds; round += 1) {
       signal?.throwIfAborted();
       // Recovered event turns can finish their decision without repeating a
-      // completed action, even if the original trigger required no tool.
+      // completed action, even if the original trigger required no tool. A
+      // scheduled run is work the user asked for, so it finishes the rest.
       const decisionOnly =
-        requiredToolCompleted && (requiredToolName !== null || alreadyActed);
+        requiredToolCompleted &&
+        (requiredToolName !== null ||
+          (alreadyActed && !isScheduledRun(trigger)));
       const response = await responseSession.respond({
         signal,
         input,
@@ -766,6 +811,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
           success: false,
           error: "Cancelled before the tool was executed.",
           retryable: false,
+          noEffect: true,
         });
         signal.throwIfAborted();
       }
@@ -816,6 +862,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         signal,
         exchanges,
         onProgress: activity?.progress,
+        background: origin.type !== "user",
       });
     } finally {
       activity?.end();

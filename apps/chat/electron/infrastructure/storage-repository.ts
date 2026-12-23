@@ -14,6 +14,7 @@ import {
   conversationEntrySchema,
   pendingAgentTurnSchema,
 } from "../domain/conversation.js";
+import { scheduledActionSchema } from "../domain/scheduled-action.js";
 
 const configValuesSchema = z.record(
   z.string(),
@@ -57,6 +58,7 @@ export const storageSchema = z
       .prefault({}),
     conversation: z.array(conversationEntrySchema).default([]),
     pendingAgentTurns: z.array(pendingAgentTurnSchema).default([]),
+    scheduledActions: z.array(scheduledActionSchema).default([]),
     connections: z.array(connectionRecordSchema).default([]),
     connectionCredentials: z.record(z.uuid(), z.string()).default({}),
     extensionHost: z.record(z.string(), extensionHostDataSchema).default({}),

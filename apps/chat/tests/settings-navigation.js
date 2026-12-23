@@ -103,6 +103,37 @@ const service = {
   },
 };
 const clear = Promise.withResolvers();
+const scheduledChanged = new Set();
+let scheduledFails = true;
+let cancelFails = true;
+let scheduledActions = [
+  {
+    id: "flight",
+    title: "Check the flight price",
+    instructions: "Look up BA117.\nSay if it fell below £412.",
+    when: "Tomorrow at 9:00 AM",
+  },
+  {
+    id: "news",
+    title: "Summarize the three most interesting space stories of the week",
+    instructions: "Three headlines about space.",
+    when: "Friday at 8:00 AM · Weekly",
+  },
+];
+const scheduled = {
+  list: async () => {
+    if (scheduledFails) throw new Error("offline");
+    return scheduledActions;
+  },
+  subscribe: (callback) => {
+    scheduledChanged.add(callback);
+    return () => scheduledChanged.delete(callback);
+  },
+  cancel: async (id) => {
+    if (cancelFails) throw new Error("disk full");
+    scheduledActions = scheduledActions.filter((action) => action.id !== id);
+  },
+};
 function Fixture() {
   const [theme, setTheme] = useState("default");
   const [variant, setVariant] = useState("human");
@@ -121,6 +152,7 @@ function Fixture() {
       service,
       experience: {},
       connections: {},
+      scheduled,
       currentTheme: theme,
       currentVariant: variant,
       onThemeChange: async (value) => {
@@ -156,8 +188,65 @@ try {
     ),
   );
   check(title() === "Settings", "Settings did not open at root");
-  check(visible(".settings-menu-row").length === 6, "Root is not condensed");
+  check(visible(".settings-menu-row").length === 7, "Root is not condensed");
   check(visible("input").length === 0, "Detail forms mounted on root");
+  await click('[data-settings-page="scheduled"]');
+  check(
+    visible('[role="alert"]')[0]?.textContent.includes("Nothing was changed"),
+    "Scheduled list hid a load failure",
+  );
+  scheduledFails = false;
+  await click('[role="alert"] button');
+  const rows = () => visible(".scheduled-section li");
+  check(
+    rows().length === 2 &&
+      rows()[0].textContent.includes("Tomorrow at 9:00 AM") &&
+      !visible('[role="alert"]').length,
+    "Scheduled list did not recover",
+  );
+  check(
+    !visible(".scheduled-section li p").length,
+    "Instructions were not folded away",
+  );
+  await click(".scheduled-section summary");
+  check(
+    visible(".scheduled-section li p")[0]?.textContent.includes("BA117"),
+    "Instructions cannot be read",
+  );
+  await click('[aria-label="Cancel Check the flight price"]');
+  check(rows().length === 2, "One click cancelled an action");
+  const [confirming] = rows();
+  check(
+    confirming.querySelector("button").offsetWidth < confirming.offsetWidth / 2,
+    "Confirming a cancel squeezed the title",
+  );
+  await click('[aria-label="Confirm cancel Check the flight price"]');
+  check(
+    rows().length === 2 &&
+      visible('[role="alert"]')[0]?.textContent.includes("still scheduled"),
+    "A failed cancel looked successful",
+  );
+  cancelFails = false;
+  await click('[aria-label="Cancel Check the flight price"]');
+  await click('[aria-label="Confirm cancel Check the flight price"]');
+  check(
+    rows().length === 1 &&
+      !visible('[role="alert"]').length &&
+      rows()[0].contains(document.activeElement),
+    "Cancelling did not move focus to the next action",
+  );
+  // A run finished while the page was open.
+  scheduledActions = [];
+  await act(async () => scheduledChanged.forEach((notify) => notify()));
+  check(
+    !rows().length && visible(".scheduled-empty").length === 1,
+    "A finished action stayed listed",
+  );
+  await click('[aria-label="Back"]');
+  check(
+    document.activeElement.dataset.settingsPage === "scheduled",
+    "Scheduled did not return focus",
+  );
   await click('[data-settings-page="appearance"]');
   check(title() === "Appearance", "Appearance route missing");
   check(document.activeElement.tagName === "H2", "Detail heading not focused");

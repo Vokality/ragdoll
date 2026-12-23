@@ -10,6 +10,7 @@
 
 import {
   createExtension as defineExtension,
+  z,
   type RagdollExtension,
 } from "@vokality/ragdoll-extensions";
 import type {
@@ -22,8 +23,8 @@ import type {
 } from "@vokality/ragdoll-extensions";
 import {
   PomodoroManager,
-  VALID_BREAK_DURATIONS,
-  VALID_SESSION_DURATIONS,
+  MAX_BREAK_MINUTES,
+  MAX_SESSION_MINUTES,
   type PomodoroState,
   type PomodoroPhase,
   type PomodoroEvent,
@@ -40,9 +41,7 @@ import {
 // Constants
 // =============================================================================
 
-export { VALID_BREAK_DURATIONS, VALID_SESSION_DURATIONS };
-export type SessionDuration = (typeof VALID_SESSION_DURATIONS)[number];
-export type BreakDuration = (typeof VALID_BREAK_DURATIONS)[number];
+export { MAX_BREAK_MINUTES, MAX_SESSION_MINUTES };
 
 // Re-export types from pomodoro-manager
 export type {
@@ -58,8 +57,8 @@ export { PomodoroManager };
 // =============================================================================
 
 export interface StartPomodoroArgs {
-  sessionDuration?: SessionDuration;
-  breakDuration?: BreakDuration;
+  sessionDuration?: number;
+  breakDuration?: number;
 }
 
 // pausePomodoro, resetPomodoro, getPomodoroState have no arguments
@@ -101,50 +100,22 @@ export interface PomodoroToolHandler {
 // Validators
 // =============================================================================
 
+const minutes = (max: number) => z.coerce.number().int().min(1).max(max);
+const startArgsSchema = z.object({
+  sessionDuration: minutes(MAX_SESSION_MINUTES).optional(),
+  breakDuration: minutes(MAX_BREAK_MINUTES).optional(),
+});
+
 function validateStartPomodoro(
   args: Record<string, unknown>,
 ): ValidationResult {
-  const coerceNumber = (value: unknown): number | undefined => {
-    if (typeof value === "number") return value;
-    if (
-      typeof value === "string" &&
-      value.trim() !== "" &&
-      !Number.isNaN(Number(value))
-    ) {
-      return Number(value);
-    }
-    return undefined;
-  };
-
-  const sessionDuration = coerceNumber(args.sessionDuration);
-  if (args.sessionDuration !== undefined) {
-    if (
-      sessionDuration === undefined ||
-      !VALID_SESSION_DURATIONS.includes(sessionDuration as SessionDuration)
-    ) {
-      return {
+  const result = startArgsSchema.safeParse(args);
+  return result.success
+    ? { valid: true }
+    : {
         valid: false,
-        error: `Invalid sessionDuration '${args.sessionDuration}'. Valid: ${VALID_SESSION_DURATIONS.join(", ")} minutes`,
+        error: `Use whole minutes: 1–${MAX_SESSION_MINUTES} for a session and 1–${MAX_BREAK_MINUTES} for a break.`,
       };
-    }
-    args.sessionDuration = sessionDuration;
-  }
-
-  const breakDuration = coerceNumber(args.breakDuration);
-  if (args.breakDuration !== undefined) {
-    if (
-      breakDuration === undefined ||
-      !VALID_BREAK_DURATIONS.includes(breakDuration as BreakDuration)
-    ) {
-      return {
-        valid: false,
-        error: `Invalid breakDuration '${args.breakDuration}'. Valid: ${VALID_BREAK_DURATIONS.join(", ")} minutes`,
-      };
-    }
-    args.breakDuration = breakDuration;
-  }
-
-  return { valid: true };
 }
 
 // No validation needed for no-arg tools
@@ -170,19 +141,22 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
             properties: {
               sessionDuration: {
                 type: "number",
-                enum: VALID_SESSION_DURATIONS,
-                description: "Session duration in minutes",
+                minimum: 1,
+                maximum: MAX_SESSION_MINUTES,
+                description: "Session length in whole minutes",
               },
               breakDuration: {
                 type: "number",
-                enum: VALID_BREAK_DURATIONS,
-                description: "Break duration in minutes",
+                minimum: 1,
+                maximum: MAX_BREAK_MINUTES,
+                description: "Break length in whole minutes",
               },
             },
           },
         },
       },
-      handler: (args, _ctx) => handler.startPomodoro(args as StartPomodoroArgs),
+      handler: (args, _ctx) =>
+        handler.startPomodoro(startArgsSchema.parse(args)),
       validate: validateStartPomodoro,
     },
     {
@@ -237,8 +211,8 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
 // Extension Factory
 // =============================================================================
 
-const DEFAULT_SESSION_DURATION: SessionDuration = 30;
-const DEFAULT_BREAK_DURATION: BreakDuration = 5;
+const DEFAULT_SESSION_DURATION = 30;
+const DEFAULT_BREAK_DURATION = 5;
 
 function mapPomodoroState(manager: PomodoroManager): PomodoroStateData {
   const state = manager.getState();
@@ -568,7 +542,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Pomodoro Timer",
-    version: "0.1.0",
+    version: "0.2.0",
     description: "Pomodoro-style focus sessions and notifications",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["notifications", "lifecycle", "dailyActivity"],

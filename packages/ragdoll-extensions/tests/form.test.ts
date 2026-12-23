@@ -99,6 +99,44 @@ it("accepts only text fields the user can answer", () => {
   });
 });
 
+it("checks dates, their limits and times", () => {
+  const when: ConfigSchema = {
+    date: {
+      type: "date",
+      label: "Date",
+      required: true,
+      min: "2026-12-23",
+      max: "2027-12-23",
+      default: "2026-12-24",
+    },
+    time: { type: "time", label: "Time", required: true },
+  };
+  expect(formFieldsSchema.safeParse(when).success).toBe(true);
+  expect(
+    formFieldsSchema.safeParse({
+      date: { type: "date", label: "Date", default: "tomorrow" },
+    }).success,
+  ).toBe(false);
+  expect(initialFormValues(when)).toEqual({ date: "2026-12-24" });
+  const values = { date: "2026-12-23", time: "15:00" };
+  expect(parseFormValues(when, values)).toEqual({ success: true, values });
+  const errors = (submitted: ConfigValues) => {
+    const result = parseFormValues(when, submitted);
+    return result.success ? {} : result.errors;
+  };
+  expect(errors({ date: "2026-12-22", time: "3 pm" })).toEqual({
+    date: expect.stringMatching(/^Choose .*2026.* or later$/),
+    time: "Choose a time",
+  });
+  expect(errors({ date: "2027-12-24" })).toEqual({
+    date: expect.stringMatching(/^Choose .*2027.* or earlier$/),
+    time: "Time is required",
+  });
+  expect(errors({ date: "2027-02-30", time: "15:00" })).toEqual({
+    date: "Choose a date",
+  });
+});
+
 it("checks settings with the same rules as forms", () => {
   expect(validateConfigValues(fields, { title: "Picnic" })).toEqual({
     success: true,

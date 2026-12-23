@@ -19,6 +19,7 @@ import {
 } from "../domain/approval-details.js";
 import {
   isApproved,
+  submittedForm,
   type AgentToolCallOptions,
   type AgentToolOutcome,
 } from "../domain/tool-outcome.js";
@@ -40,7 +41,6 @@ import {
   createRegistry,
   type ExtensionRegistry,
   type ToolDefinition,
-  type ToolInputAnswer,
   type JsonValue,
   type NotificationRequest,
   toolInputRequestSchema,
@@ -127,16 +127,6 @@ export interface BuiltInExtensionDefinition {
 // =============================================================================
 // Extension Manager
 // =============================================================================
-
-/** A resumed handler receives the answer to the last form it returned. */
-function toolInputAnswer(
-  exchanges: AgentToolCallOptions["exchanges"] = [],
-): ToolInputAnswer | undefined {
-  const last = exchanges.at(-1);
-  if (last?.request.kind !== "form" || last.response.action !== "submit")
-    return undefined;
-  return { values: last.response.values, state: last.state };
-}
 
 let moduleLoads = 0;
 
@@ -861,12 +851,13 @@ export class ExtensionManager {
   async executeTool(
     toolName: string,
     args: Record<string, unknown>,
-    { signal, onProgress, exchanges }: AgentToolCallOptions = {},
+    { signal, onProgress, exchanges, background }: AgentToolCallOptions = {},
   ): Promise<AgentToolOutcome> {
     const owner = this.registry.getToolOwner(toolName);
     if (
       owner?.effect === "destructive" &&
       !isApproved(exchanges) &&
+      (background || !this.isAlwaysAllowed(owner.extensionId)) &&
       // Let invalid calls fail below instead of asking about them.
       this.registry.validateTool(toolName, args).valid
     ) {
@@ -892,7 +883,7 @@ export class ExtensionManager {
       {
         signal,
         reportProgress: onProgress,
-        input: toolInputAnswer(exchanges),
+        input: submittedForm(exchanges),
       },
     );
     if (inputRequired) {
@@ -911,6 +902,8 @@ export class ExtensionManager {
         state,
       };
     }
+    if (!result.success && owner?.effect === "read")
+      return { ...result, noEffect: true };
     if (!view || !owner) return result;
     const definition = this.registry.getView(owner.extensionId, view.id)?.view;
     if (!definition) {
@@ -1305,6 +1298,13 @@ export class ExtensionManager {
     this.daily.destroy();
     await this.registry.destroy();
     this.initialized = false;
+  }
+
+  /** Lumen's own extensions act on a request without asking again. */
+  private isAlwaysAllowed(extensionId: string): boolean {
+    return this.config.builtInExtensions.some(
+      ({ descriptor }) => descriptor.extensionId === extensionId,
+    );
   }
 
   private isBuiltIn(packageName: string): boolean {

@@ -262,6 +262,49 @@ describe("Working list", () => {
     }
   });
 
+  it("ticks items off without removing them, in chat and on the card", async () => {
+    // A list saved before items could be ticked off.
+    const { registry, saved } = await setup({
+      title: "Bread",
+      items: [
+        { id: "mix", label: "Mix" },
+        { id: "bake", label: "Bake" },
+      ],
+      updatedAt: 1,
+    });
+    const card = () => {
+      const slot = registry.getSlot("working-list.main")?.slot.state.getState();
+      if (slot?.panel.type !== "list") throw new Error("expected list");
+      return { badge: slot.badge, ...slot.panel };
+    };
+    try {
+      expect(card()).toMatchObject({ badge: 2, status: { label: "2 items" } });
+      await registry.executeTool("working_list_check_item", {
+        itemId: "mix",
+        done: true,
+      });
+      expect(card()).toMatchObject({
+        badge: 1,
+        status: { label: "1 of 2 done" },
+        items: [{ checked: true }, { checked: false }],
+      });
+      await card().items?.[1]?.onToggle?.();
+      expect(card()).toMatchObject({
+        badge: null,
+        status: { label: "2 of 2 done" },
+      });
+      await card().items?.[0]?.onToggle?.();
+      expect(saved()).toMatchObject({
+        items: [
+          { id: "mix", done: false },
+          { id: "bake", done: true },
+        ],
+      });
+    } finally {
+      await registry.destroy();
+    }
+  });
+
   it("does not persist a miss when removing an unknown item", async () => {
     const { registry, saved } = await setup();
     try {

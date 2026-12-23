@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { formatDate, localDateSchema, localTimeSchema } from "../schedule.js";
 
 // =============================================================================
 // JSON Config Schema (for package.json declarations)
@@ -60,6 +61,24 @@ export const ConfigFieldSchema = z.discriminatedUnion("type", [
         label: z.string(),
       }),
     ),
+  }),
+  /** A calendar day, such as 2027-01-08. */
+  z.object({
+    type: z.literal("date"),
+    label: z.string(),
+    description: z.string().optional(),
+    required: z.boolean().optional(),
+    default: localDateSchema.optional(),
+    min: localDateSchema.optional(),
+    max: localDateSchema.optional(),
+  }),
+  /** A time on the device's clock, such as 15:00. */
+  z.object({
+    type: z.literal("time"),
+    label: z.string(),
+    description: z.string().optional(),
+    required: z.boolean().optional(),
+    default: localTimeSchema.optional(),
   }),
 ]);
 
@@ -241,6 +260,23 @@ export function configFieldToZod(
           (value) => field.options.some((option) => option.value === value),
           "Choose an option",
         );
+    case "date": {
+      const { min, max } = field;
+      let date: z.ZodType<string> = localDateSchema;
+      if (min !== undefined)
+        date = date.refine(
+          (value) => value >= min,
+          `Choose ${formatDate(min)} or later`,
+        );
+      if (max !== undefined)
+        date = date.refine(
+          (value) => value <= max,
+          `Choose ${formatDate(max)} or earlier`,
+        );
+      return date;
+    }
+    case "time":
+      return localTimeSchema;
   }
 }
 

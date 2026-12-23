@@ -85,6 +85,8 @@ const form = {
         { value: "fri", label: "Friday" },
       ],
     },
+    date: { type: "date", label: "Date", default: "2027-01-08" },
+    time: { type: "time", label: "Time" },
     reminder: { type: "boolean", label: "Remind me an hour before" },
     notes: { type: "string", label: "Notes", maxLength: 80 },
   },
@@ -233,6 +235,12 @@ try {
       "value",
     ).set.call(day, "fri");
     day.dispatchEvent(new Event("change", { bubbles: true }));
+    const time = document.querySelector('[data-field="time"]');
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(time, "15:00");
+    time.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button("Schedule").click());
   check(
@@ -241,7 +249,12 @@ try {
         target: { executionId: "form", index: 0 },
         response: {
           action: "submit",
-          values: { day: "fri", reminder: false },
+          values: {
+            day: "fri",
+            date: "2027-01-08",
+            time: "15:00",
+            reminder: false,
+          },
         },
       }),
     `Unexpected form answer: ${JSON.stringify(answers[2])}`,
@@ -256,12 +269,20 @@ try {
     user,
     question(form, {
       action: "submit",
-      values: { day: "fri", reminder: false },
+      values: {
+        day: "fri",
+        date: "2027-01-08",
+        time: "15:00",
+        reminder: false,
+      },
     }),
   ]);
   const record = document.querySelector(".answer-record").textContent;
   check(
-    record.includes("Friday") && record.includes("No"),
+    record.includes("Friday") &&
+      record.includes("No") &&
+      /Date.*8.*2027/.test(record) &&
+      /Time0?3:00/.test(record),
     "The record must use the labels the user saw",
   );
   await render([user, question(form)]);

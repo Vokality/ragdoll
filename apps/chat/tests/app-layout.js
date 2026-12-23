@@ -93,6 +93,7 @@ const experience = store({
 });
 const presentation = store({ offline: false, motion: "full" });
 const activity = store(null);
+const notificationsBlocked = store(false);
 let starts = 0;
 Object.assign(experience, {
   start: () => {
@@ -103,6 +104,10 @@ Object.assign(experience, {
     presentation.subscribe(() => notify(presentation.getSnapshot())),
   watchActivity: (notify) =>
     activity.subscribe(() => notify(activity.getSnapshot())),
+  watchNotificationsBlocked: (notify) =>
+    notificationsBlocked.subscribe(() =>
+      notify(notificationsBlocked.getSnapshot()),
+    ),
   reactions: unsub,
   save: async () => {},
   cancel: async () => {},
@@ -444,6 +449,27 @@ try {
       "Missing failed reply recovery",
     );
     await act(async () => presentation.set({ offline: false, motion: "full" }));
+    await act(async () => notificationsBlocked.set(true));
+    await settle();
+    inspect();
+    check(
+      document
+        .querySelector(".banner-error[role=alert]")
+        ?.textContent.includes("notification settings"),
+      "A blocked notification was not reported",
+    );
+    const warning = document.querySelector(".banner-error");
+    check(
+      warning.scrollHeight <= warning.clientHeight,
+      "The notification warning is cut off",
+    );
+    await act(async () =>
+      document.querySelector(".banner-error .dismiss").click(),
+    );
+    check(
+      !document.querySelector(".banner-error"),
+      "The notification warning could not be dismissed",
+    );
     check(
       !requests.length &&
         !document.querySelector(".network-status").textContent,

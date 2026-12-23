@@ -11,6 +11,7 @@ import {
 } from "./mcp-connection-client.js";
 import type { InputResponse } from "../../shared/tool-input.js";
 import { ConnectionToolService } from "./connection-tool-service.js";
+import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { PanelProgress } from "@vokality/ragdoll-extensions";
 
@@ -104,11 +105,15 @@ describe("connections", () => {
     expect(saved.enabled).toBe(false);
     await service.connect(saved.id);
     expect(service.list()[0]?.status).toBe("connected");
-    expect(() => service.tools(saved.id)).toThrow("not available");
+    expect(() => service.tools(saved.id)).toThrow(
+      "has not let you use Workspace",
+    );
     await service.setEnabled(saved.id, true);
     expect(service.tools(saved.id)).toHaveLength(1);
     await service.setEnabled(saved.id, false);
-    expect(() => service.tools(saved.id)).toThrow("not available");
+    expect(() => service.tools(saved.id)).toThrow(
+      "has not let you use Workspace",
+    );
     expect((await credentials.load(saved.id)).bearerToken).toBe(
       config.bearerToken,
     );
@@ -403,6 +408,154 @@ it("starts local servers offline and resumes only enabled remote connections onc
   }
 });
 
+describe("a dropped connection", () => {
+  const noTools: ToolDefinition[] = [];
+  /** Each step answers one call, in order, across reconnects. */
+  async function dropping(
+    steps: (Error | "ok")[],
+    { readOnly = true, reachable = (): boolean => true } = {},
+  ) {
+    const connects: boolean[] = [];
+    let calls = 0;
+    const fixture = setup({
+      connect: async (_record, interactive) => {
+        connects.push(interactive);
+        if (!reachable()) throw new Error("fetch failed");
+        const client = readClient(async () => {
+          const step = steps[calls++];
+          if (step instanceof Error) throw step;
+          return { content: [{ type: "text", text: "6 in stock" }] };
+        });
+        return {
+          ...client,
+          tools: client.tools.map((tool) => ({
+            ...tool,
+            annotations: { readOnlyHint: readOnly },
+          })),
+        };
+      },
+    });
+    const { id } = await fixture.service.save(config);
+    await fixture.service.setEnabled(id, true);
+    await fixture.service.allowTool(id, "read");
+    const tools = new ConnectionToolService(
+      {
+        getTools: () => noTools,
+        getToolsForExtension: () => noTools,
+        executeTool: async () => ({ success: false, error: "unknown" }),
+      },
+      fixture.service,
+    );
+    return {
+      ...fixture,
+      id,
+      connects,
+      count: () => calls,
+      list: () => tools.executeTool("lumen_list_connections", {}),
+      call: () =>
+        tools.executeTool("lumen_call_connection_tool", {
+          connectionId: id,
+          toolName: "read",
+          arguments: {},
+        }),
+    };
+  }
+
+  it("reconnects and reads again without the user noticing", async () => {
+    const shop = await dropping([new Error("socket closed"), "ok"]);
+    expect(await shop.call()).toMatchObject({ success: true });
+    expect(shop.count()).toBe(2);
+    // Lumen never opens a browser by itself.
+    expect(shop.connects).toEqual([false, false]);
+    expect(shop.service.list()[0]?.status).toBe("connected");
+    await shop.service.destroy();
+  });
+
+  it("never repeats a call that may have changed something, but works again after it", async () => {
+    const shop = await dropping([new Error("socket closed"), "ok"], {
+      readOnly: false,
+    });
+    const lost = await shop.call();
+    expect(lost).toMatchObject({ success: false, noEffect: false });
+    expect(lost.error).toContain("outcome is unknown");
+    expect(shop.count()).toBe(1);
+    expect(await shop.call()).toMatchObject({ success: true });
+    expect(shop.service.list()[0]?.status).toBe("connected");
+    await shop.service.destroy();
+  });
+
+  it("does not wait twice for a service that is too slow", async () => {
+    const shop = await dropping([
+      new McpError(ErrorCode.RequestTimeout, "timed out"),
+      "ok",
+    ]);
+    expect(await shop.call()).toMatchObject({ success: false });
+    expect(shop.count()).toBe(1);
+    await shop.service.destroy();
+  });
+
+  it("says a service is unreachable, and tries again on the next use or when back online", async () => {
+    let up = true;
+    const shop = await dropping([new Error("fetch failed"), "ok", "ok"], {
+      reachable: () => up,
+    });
+    up = false;
+    const down = await shop.call();
+    expect(down).toMatchObject({ success: false, noEffect: true });
+    expect(down.error).toContain("Workspace could not be reached");
+    expect(await shop.list()).toMatchObject({
+      data: [
+        { name: "Workspace", availability: "connects again when you use it" },
+      ],
+    });
+    up = true;
+    shop.service.resumeDeferredConnections();
+    await shop.service.connect(shop.id, false);
+    expect(await shop.list()).toMatchObject({
+      data: [{ availability: "ready" }],
+    });
+    expect(await shop.call()).toMatchObject({ success: true });
+    await shop.service.destroy();
+  });
+
+  it("tells the user to sign in again, and leaves that to them", async () => {
+    const shop = await dropping([new ConnectionAuthorizationRequired(), "ok"]);
+    const signedOut = {
+      success: false,
+      noEffect: true,
+      error: expect.stringContaining("sign in to Workspace again in Settings"),
+    };
+    expect(await shop.call()).toMatchObject(signedOut);
+    expect(await shop.call()).toMatchObject(signedOut);
+    expect(shop.count()).toBe(1);
+    expect(shop.connects).toEqual([false]);
+    expect(shop.service.list()[0]?.status).toBe("needs_auth");
+    expect(await shop.list()).toMatchObject({
+      data: [{ availability: expect.stringContaining("signed out") }],
+    });
+    await shop.service.destroy();
+  });
+
+  it("does not make chat wait while the user is signing in", async () => {
+    const signIn = Promise.withResolvers<McpConnectionClient>();
+    const { service } = setup({
+      connect: (_record, interactive) =>
+        interactive
+          ? signIn.promise
+          : Promise.reject(new ConnectionAuthorizationRequired()),
+    });
+    const { id } = await service.save(config);
+    await service.setEnabled(id, true);
+    const connecting = service.connect(id);
+    await Bun.sleep(0);
+    await service.restore(id);
+    expect(service.list()[0]?.status).toBe("connecting");
+    signIn.resolve(readClient());
+    expect(await connecting).toEqual({ success: true });
+    await service.destroy();
+  });
+});
+
 describe("connection approvals", () => {
   const input = { type: "object" as const };
   async function connected() {
@@ -410,7 +563,11 @@ describe("connection approvals", () => {
     const fixture = setup({
       connect: async () => ({
         tools: [
-          { name: "read", inputSchema: input, annotations: { readOnlyHint: true } },
+          {
+            name: "read",
+            inputSchema: input,
+            annotations: { readOnlyHint: true },
+          },
           { name: "send", title: "Send message", inputSchema: input },
         ],
         check: (_name, args) => {

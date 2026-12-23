@@ -5,6 +5,7 @@ import { Icon } from "../components/ui/icons";
 import { Button, IconButton } from "../components/ui/button";
 import type { ExperienceService } from "../application/experience-service";
 import type { ConnectionManagementService } from "../application/connection-management-service";
+import type { ScheduledActionService } from "../application/scheduled-action-service";
 import {
   useState,
   useSyncExternalStore,
@@ -46,6 +47,7 @@ interface ChatScreenProps {
   draftMaterials: DraftMaterialService;
   extensions: ExtensionManagementService;
   connections: ConnectionManagementService;
+  scheduled: ScheduledActionService;
   reportError: (error: unknown) => void;
 }
 
@@ -60,6 +62,7 @@ export function ChatScreen({
   draftMaterials,
   extensions,
   connections,
+  scheduled,
   reportError,
 }: ChatScreenProps) {
   // The chat session outlives each portrait. Route commands to the current
@@ -70,6 +73,15 @@ export function ChatScreen({
   });
   useEffect(
     () => experience.watchPresentation(setPresentation, reportError),
+    [experience, reportError],
+  );
+  const [notificationsBlocked, setNotificationsBlocked] = useState(false);
+  useEffect(
+    () =>
+      experience.watchNotificationsBlocked(
+        setNotificationsBlocked,
+        reportError,
+      ),
     [experience, reportError],
   );
   const portrait = useRef<CharacterController | null>(null);
@@ -254,6 +266,25 @@ export function ChatScreen({
         />
       )}
 
+      {notificationsBlocked && !visibleError && (
+        <Notice
+          className="banner-error"
+          tone="error"
+          message="Your computer blocked a notification. Allow Lumen in notification settings."
+          action={
+            <IconButton
+              variant="plain"
+              type="button"
+              className="dismiss"
+              onClick={() => setNotificationsBlocked(false)}
+              aria-label="Dismiss notification warning"
+            >
+              <Icon name="close" size={14} />
+            </IconButton>
+          }
+        />
+      )}
+
       <CharacterView
         motion={presentation.motion}
         conversation={{
@@ -328,6 +359,7 @@ export function ChatScreen({
       <SettingsModal
         experience={experience}
         connections={connections}
+        scheduled={scheduled}
         service={extensions}
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

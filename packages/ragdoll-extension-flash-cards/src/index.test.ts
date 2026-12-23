@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from "bun:test";
 import {
   createRegistry,
+  z,
   type ConversationEventInput,
   type ExtensionHostCapability,
   type ExtensionHostEnvironment,
@@ -655,4 +656,144 @@ it("offers decks with their cards as references", async () => {
   } finally {
     await registry.destroy();
   }
+});
+
+const deckListSchema = z.object({
+  decks: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+const cardListSchema = z.object({
+  cards: z.array(z.object({ id: z.string() })),
+});
+
+async function startCards(published: ConversationEventInput[] = []) {
+  const runtime = await createExtension().activate(createHost({}, published), {
+    instanceId: "chat",
+    createdAt: 0,
+  });
+  const tool = (name: string) => {
+    const found = runtime.tools?.find(
+      ({ definition }) => definition.function.name === name,
+    );
+    if (!found) throw new Error(`Missing tool ${name}`);
+    return found;
+  };
+  const run = async (name: string, args: Record<string, unknown> = {}) =>
+    tool(name).handler(args, {});
+  await run("addDeck", { name: "Greetings" });
+  const [deck] = deckListSchema.parse((await run("listDecks")).data).decks;
+  if (!deck) throw new Error("Missing deck");
+  for (const [front, back] of [
+    ["Hello", "Bonjour"],
+    ["Goodbye", "Au revoir"],
+  ])
+    await run("addCard", { deckId: deck.id, front, back });
+  const { cards } = cardListSchema.parse(
+    (await run("listCards", { deckId: deck.id })).data,
+  );
+  return {
+    run,
+    tool,
+    deckId: deck.id,
+    hello: cards[0]?.id ?? "",
+    stop: () => runtime.dispose?.(),
+  };
+}
+
+describe("Flash cards in chat", () => {
+  it("runs a whole quiz without giving an answer away early", async () => {
+    const published: ConversationEventInput[] = [];
+    const { run, stop } = await startCards(published);
+
+    expect((await run("startReview")).data).toEqual({
+      reviewing: true,
+      question: "Hello",
+      position: 1,
+      total: 2,
+    });
+    expect(JSON.stringify((await run("getReviewState")).data)).not.toContain(
+      "Bonjour",
+    );
+    expect(
+      (await run("answerReviewCard", { answer: "bonjour" })).data,
+    ).toMatchObject({
+      correct: true,
+      expectedAnswer: "Bonjour",
+      next: { question: "Goodbye", position: 2, total: 2 },
+    });
+    // A missed card comes back at the end.
+    expect(
+      (await run("answerReviewCard", { answer: "Salut" })).data,
+    ).toMatchObject({
+      correct: false,
+      expectedAnswer: "Au revoir",
+      next: { question: "Goodbye", position: 3, total: 3 },
+    });
+    expect(
+      (await run("answerReviewCard", { answer: "au revoir" })).data,
+    ).toMatchObject({ correct: true, finished: { correct: 2, total: 3 } });
+    expect(published).toMatchObject([
+      { type: "review.completed", turnPolicy: "record-only" },
+    ]);
+    expect((await run("answerReviewCard", { answer: "again" })).success).toBe(
+      false,
+    );
+    await stop();
+  });
+
+  it("practises cards that aren't due when asked", async () => {
+    const { run, stop } = await startCards();
+    await run("startReview");
+    await run("answerReviewCard", { answer: "Bonjour" });
+    await run("answerReviewCard", { answer: "Au revoir" });
+
+    expect(await run("startReview")).toMatchObject({
+      success: false,
+      error: "No cards are due for review",
+    });
+    expect((await run("startReview", { all: true })).data).toMatchObject({
+      total: 2,
+    });
+    await stop();
+  });
+
+  it("renames, corrects and deletes with a named confirmation", async () => {
+    const { run, tool, deckId, hello, stop } = await startCards();
+
+    await run("renameDeck", { deckId, name: "French" });
+    await run("updateCard", { cardId: hello, back: "Bonjour / Salut" });
+    expect((await run("listCards", { deckId })).data).toMatchObject({
+      deck: "French",
+      cards: [{ front: "Hello", back: "Bonjour / Salut" }, {}],
+    });
+
+    for (const name of ["removeDeck", "removeCard"])
+      expect(tool(name).effect).toBe("destructive");
+    expect(tool("removeCard").confirmation?.({ cardId: hello })).toBe(
+      "Delete the card “Hello”?",
+    );
+    expect(tool("removeDeck").confirmation?.({ deckId })).toBe(
+      "Delete the deck “French” and its 2 cards?",
+    );
+    await run("removeDeck", { deckId });
+    expect((await run("listDecks")).data).toEqual({ decks: [] });
+    expect((await run("removeDeck", { deckId })).success).toBe(false);
+    await stop();
+  });
+
+  it("carries on or ends the review when its cards are deleted", async () => {
+    const { run, deckId, hello, stop } = await startCards();
+    await run("startReview");
+    await run("removeCard", { cardId: hello });
+    expect((await run("getReviewState")).data).toEqual({
+      reviewing: true,
+      question: "Goodbye",
+      position: 1,
+      total: 1,
+    });
+    expect((await run("removeDeck", { deckId })).data).toEqual({
+      reviewEnded: true,
+    });
+    expect((await run("getReviewState")).data).toEqual({ reviewing: false });
+    await stop();
+  });
 });

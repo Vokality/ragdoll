@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import type {
-  ConversationEventInput,
-  ExtensionRuntimeContribution,
-  ExtensionHostEnvironment,
+import {
+  z,
+  type ConversationEventInput,
+  type ExtensionRuntimeContribution,
+  type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
@@ -738,5 +739,58 @@ it("rejects replies for a replaced game and an earlier move on the same board", 
   expect(
     (await place.handler({ ...current, row: 1, col: 1 }, ctx)).success,
   ).toBe(true);
+  await runtime.dispose?.();
+});
+
+it("plays squares the user names in chat and records their win once", async () => {
+  const published: ConversationEventInput[] = [];
+  const runtime = await createExtension().activate(
+    {
+      capabilities: new Set(["conversationEvents", "logger"]),
+      conversationEvents: {
+        publish: async (event) => {
+          published.push(event);
+          return { eventId: String(published.length) };
+        },
+      },
+      logger: console,
+    },
+    { instanceId: "chat", createdAt: 0 },
+  );
+  const run = async (name: string, args: Record<string, unknown>) => {
+    const tool = runtime.tools?.find(
+      ({ definition }) => definition.function.name === name,
+    );
+    if (!tool) throw new Error(`Missing tool ${name}`);
+    return tool.handler(args, {});
+  };
+  const { gameId } = z
+    .object({ gameId: z.string() })
+    .parse((await run("tic_tac_toe_start", {})).data);
+  const play = (name: string, row: number, col: number, moveIndex: number) =>
+    run(name, { gameId, moveIndex, row, col });
+  const user = "tic_tac_toe_place_for_user";
+  const agent = "tic_tac_toe_place";
+
+  expect(await play(user, 1, 1, 0)).toMatchObject({
+    success: true,
+    data: { currentPlayer: "agent", lastMove: { player: "user", mark: "X" } },
+  });
+  // The user can't move twice, or onto a taken square.
+  expect((await play(user, 0, 0, 1)).success).toBe(false);
+  await play(agent, 0, 1, 1);
+  expect(await play(user, 1, 1, 2)).toMatchObject({
+    success: false,
+    error: "Cell is already occupied",
+  });
+  await play(user, 0, 0, 2);
+  await play(agent, 0, 2, 3);
+  expect(published).toEqual([]);
+  expect(await play(user, 2, 2, 4)).toMatchObject({
+    data: { status: "won", winner: "user" },
+  });
+  expect(published).toMatchObject([
+    { type: "game.ended", turnPolicy: "record-only" },
+  ]);
   await runtime.dispose?.();
 });

@@ -2,8 +2,9 @@
  * Flash Cards Extension - Decks, typed-answer review, and simple SRS.
  *
  * Tools:
- * - addDeck / addCard / listDecks / listDueCards
- * - startReview / getReviewState / endReview
+ * - addDeck / addCard / listDecks / listCards / listDueCards
+ * - renameDeck / updateCard / removeDeck / removeCard
+ * - startReview / answerReviewCard / getReviewState / endReview
  *
  * Slot:
  * - Idle: list of decks with Start Review
@@ -97,8 +98,32 @@ export interface ListDueCardsArgs {
   deckId?: string;
 }
 
+export interface DeckArgs {
+  deckId: string;
+}
+
+export interface CardArgs {
+  cardId: string;
+}
+
+export interface RenameDeckArgs {
+  deckId: string;
+  name: string;
+}
+
+export interface UpdateCardArgs {
+  cardId: string;
+  front?: string;
+  back?: string;
+}
+
 export interface StartReviewArgs {
   deckId?: string;
+  all?: boolean;
+}
+
+export interface AnswerReviewCardArgs {
+  answer: string;
 }
 
 export type GetReviewStateArgs = Record<string, never>;
@@ -109,9 +134,20 @@ export interface FlashCardToolHandler {
   addCard(args: AddCardArgs): Promise<ToolResult> | ToolResult;
   listDecks(args: ListDecksArgs): Promise<ToolResult> | ToolResult;
   listDueCards(args: ListDueCardsArgs): Promise<ToolResult> | ToolResult;
+  listCards(args: DeckArgs): Promise<ToolResult> | ToolResult;
+  renameDeck(args: RenameDeckArgs): Promise<ToolResult> | ToolResult;
+  updateCard(args: UpdateCardArgs): Promise<ToolResult> | ToolResult;
+  removeDeck(args: DeckArgs): Promise<ToolResult> | ToolResult;
+  removeCard(args: CardArgs): Promise<ToolResult> | ToolResult;
   startReview(args: StartReviewArgs): Promise<ToolResult> | ToolResult;
+  answerReviewCard(
+    args: AnswerReviewCardArgs,
+  ): Promise<ToolResult> | ToolResult;
   getReviewState(args: GetReviewStateArgs): Promise<ToolResult> | ToolResult;
   endReview(args: EndReviewArgs): Promise<ToolResult> | ToolResult;
+  /** Name a deck or card when asking the user to confirm deleting it. */
+  describeDeck(deckId: string): string | undefined;
+  describeCard(cardId: string): string | undefined;
 }
 
 function requireString(value: unknown, field: string): string {
@@ -142,6 +178,41 @@ function parseDeckFilter(args: Record<string, unknown>): ListDueCardsArgs {
   };
 }
 
+function parseDeck(args: Record<string, unknown>): DeckArgs {
+  return { deckId: requireString(args.deckId, "deckId") };
+}
+
+function parseCard(args: Record<string, unknown>): CardArgs {
+  return { cardId: requireString(args.cardId, "cardId") };
+}
+
+function parseRenameDeck(args: Record<string, unknown>): RenameDeckArgs {
+  return { ...parseDeck(args), ...parseAddDeck(args) };
+}
+
+function parseUpdateCard(args: Record<string, unknown>): UpdateCardArgs {
+  const { front, back } = args;
+  if (front === undefined && back === undefined)
+    throw new Error("Give a new front, a new back or both");
+  return {
+    ...parseCard(args),
+    ...(front === undefined ? {} : { front: requireString(front, "front") }),
+    ...(back === undefined
+      ? {}
+      : { back: answerText(requireString(back, "back")) }),
+  };
+}
+
+function parseStartReview(args: Record<string, unknown>): StartReviewArgs {
+  if (args.all !== undefined && typeof args.all !== "boolean")
+    throw new Error("all must be true or false");
+  return { ...parseDeckFilter(args), all: args.all };
+}
+
+function parseAnswer(args: Record<string, unknown>): AnswerReviewCardArgs {
+  return { answer: answerText(requireString(args.answer, "answer")) };
+}
+
 function validateArguments<T>(
   parse: (args: Record<string, unknown>) => T,
   args: Record<string, unknown>,
@@ -156,6 +227,12 @@ function validateArguments<T>(
     };
   }
 }
+
+const DECK_PARAMETERS = {
+  type: "object" as const,
+  properties: { deckId: { type: "string" as const } },
+  required: ["deckId"],
+};
 
 export function createFlashCardTools(
   handler: FlashCardToolHandler,
@@ -219,6 +296,100 @@ export function createFlashCardTools(
       definition: {
         type: "function",
         function: {
+          name: "listCards",
+          description: "List every card in a deck with its id, front and back",
+          parameters: DECK_PARAMETERS,
+        },
+      },
+      validate: (args) => validateArguments(parseDeck, args),
+      handler: (args) => handler.listCards(parseDeck(args)),
+    },
+    {
+      definition: {
+        type: "function",
+        function: {
+          name: "renameDeck",
+          description: "Rename a deck",
+          parameters: {
+            type: "object",
+            properties: {
+              deckId: { type: "string" },
+              name: { type: "string", description: "New deck name" },
+            },
+            required: ["deckId", "name"],
+          },
+        },
+      },
+      validate: (args) => validateArguments(parseRenameDeck, args),
+      handler: (args) => handler.renameDeck(parseRenameDeck(args)),
+    },
+    {
+      definition: {
+        type: "function",
+        function: {
+          name: "updateCard",
+          description:
+            "Change the front or back of a card. Its review schedule is kept.",
+          parameters: {
+            type: "object",
+            properties: {
+              cardId: { type: "string" },
+              front: { type: "string", description: "New prompt / front text" },
+              back: {
+                type: "string",
+                maxLength: SLOT_ANSWER_MAX_LENGTH,
+                description: "New answer / back text",
+              },
+            },
+            required: ["cardId"],
+          },
+        },
+      },
+      validate: (args) => validateArguments(parseUpdateCard, args),
+      handler: (args) => handler.updateCard(parseUpdateCard(args)),
+    },
+    {
+      effect: "destructive",
+      confirmation: (args) => {
+        const deck = handler.describeDeck(parseDeck(args).deckId);
+        return deck ? `Delete the deck ${deck}?` : "Delete this deck?";
+      },
+      definition: {
+        type: "function",
+        function: {
+          name: "removeDeck",
+          description: "Delete a deck and every card in it",
+          parameters: DECK_PARAMETERS,
+        },
+      },
+      validate: (args) => validateArguments(parseDeck, args),
+      handler: (args) => handler.removeDeck(parseDeck(args)),
+    },
+    {
+      effect: "destructive",
+      confirmation: (args) => {
+        const card = handler.describeCard(parseCard(args).cardId);
+        return card ? `Delete the card ${card}?` : "Delete this card?";
+      },
+      definition: {
+        type: "function",
+        function: {
+          name: "removeCard",
+          description: "Delete a card from its deck",
+          parameters: {
+            type: "object",
+            properties: { cardId: { type: "string" } },
+            required: ["cardId"],
+          },
+        },
+      },
+      validate: (args) => validateArguments(parseCard, args),
+      handler: (args) => handler.removeCard(parseCard(args)),
+    },
+    {
+      definition: {
+        type: "function",
+        function: {
           name: "listDueCards",
           description: "List cards currently due for review",
           parameters: {
@@ -240,7 +411,8 @@ export function createFlashCardTools(
         type: "function",
         function: {
           name: "startReview",
-          description: "Start a typed-answer review session for due cards",
+          description:
+            "Start a review and get the first question. The user can answer on the card or in chat. Ask the question in chat without giving the answer away, and pass what they reply to answerReviewCard.",
           parameters: {
             type: "object",
             properties: {
@@ -248,19 +420,48 @@ export function createFlashCardTools(
                 type: "string",
                 description: "Optional deck to review",
               },
+              all: {
+                type: "boolean",
+                description:
+                  "Include cards that aren’t due yet. Use it when the user wants to practise and nothing is due.",
+              },
             },
           },
         },
       },
-      validate: (args) => validateArguments(parseDeckFilter, args),
-      handler: (args) => handler.startReview(parseDeckFilter(args)),
+      validate: (args) => validateArguments(parseStartReview, args),
+      handler: (args) => handler.startReview(parseStartReview(args)),
+    },
+    {
+      definition: {
+        type: "function",
+        function: {
+          name: "answerReviewCard",
+          description:
+            "Check the answer the user gave in chat for the current review card. Returns whether it was right, the correct answer and the next question. A missed card comes back later in the review.",
+          parameters: {
+            type: "object",
+            properties: {
+              answer: {
+                type: "string",
+                description:
+                  "Only the answer itself, as the user wrote it. Don’t correct it.",
+              },
+            },
+            required: ["answer"],
+          },
+        },
+      },
+      validate: (args) => validateArguments(parseAnswer, args),
+      handler: (args) => handler.answerReviewCard(parseAnswer(args)),
     },
     {
       definition: {
         type: "function",
         function: {
           name: "getReviewState",
-          description: "Get the current review session state",
+          description:
+            "Get the current review question and progress. The answer is left out until the user has answered.",
           parameters: { type: "object", properties: {} },
         },
       },
@@ -660,22 +861,47 @@ async function createRuntime(
     : timers.onResume?.(reconcile);
   refresh();
 
+  /** The review as the user sees it. The answer stays out until it's shown. */
+  const question = () => {
+    const { session } = manager.getState();
+    const card = manager.getCurrentCard();
+    if (!session.sessionId || !card) return { reviewing: false };
+    return {
+      reviewing: true,
+      question: card.front,
+      position: session.currentIndex + 1,
+      total: session.queue.length,
+      ...(session.phase === "revealed"
+        ? { answer: card.back, submitted: session.submittedAnswer }
+        : {}),
+    };
+  };
+
+  const attempt = async (run: () => Promise<unknown>): Promise<ToolResult> => {
+    try {
+      return { success: true, data: await run() };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
+  /** Deleting the last card of a review also ends it. */
+  const remove = async (operation: () => ReviewSummary | null) => {
+    const summary = await enqueue(operation);
+    if (summary?.total) await publishReviewCompleted(summary, "record-only");
+    return { reviewEnded: summary !== null };
+  };
+
   const handler: FlashCardToolHandler = {
     addDeck: async ({ name }) => {
       const deck = await enqueue(() => manager.addDeck(name));
       return { success: true, data: deck };
     },
-    addCard: async ({ deckId, front, back }) => {
-      try {
-        const card = await enqueue(() => manager.addCard(deckId, front, back));
-        return { success: true, data: card };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-    },
+    addCard: ({ deckId, front, back }) =>
+      attempt(() => enqueue(() => manager.addCard(deckId, front, back))),
     listDecks: () => {
       const now = Date.now();
       const decks = manager.listDecks().map((deck) => ({
@@ -690,28 +916,71 @@ async function createRuntime(
       const cards = manager.listDueCards(deckId);
       return { success: true, data: { cards } };
     },
-    startReview: async ({ deckId }) => {
-      try {
-        const session = await enqueue(() => manager.startReview(deckId));
-        return { success: true, data: session };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
+    listCards: ({ deckId }) => {
+      const deck = manager.listDecks().find(({ id }) => id === deckId);
+      return deck
+        ? {
+            success: true,
+            data: {
+              deck: deck.name,
+              cards: deck.cards.map(({ id, front, back }) => ({
+                id,
+                front,
+                back,
+              })),
+            },
+          }
+        : { success: false, error: `Deck not found: ${deckId}` };
     },
-    getReviewState: () => {
-      const state = manager.getState();
-      return {
-        success: true,
-        data: {
-          session: state.session,
-          currentCard: manager.getCurrentCard(),
-          pending: state.pending,
-        },
-      };
+    renameDeck: ({ deckId, name }) =>
+      attempt(async () => {
+        const deck = await enqueue(() => manager.renameDeck(deckId, name));
+        return { id: deck.id, name: deck.name };
+      }),
+    updateCard: ({ cardId, front, back }) =>
+      attempt(() => enqueue(() => manager.updateCard(cardId, { front, back }))),
+    removeDeck: ({ deckId }) =>
+      attempt(() => remove(() => manager.removeDeck(deckId))),
+    removeCard: ({ cardId }) =>
+      attempt(() => remove(() => manager.removeCard(cardId))),
+    describeDeck: (deckId) => {
+      const deck = manager.getDeck(deckId);
+      if (!deck) return undefined;
+      const count = deck.cards.length;
+      if (!count) return `“${deck.name}”`;
+      return `“${deck.name}” and its ${count === 1 ? "card" : `${count} cards`}`;
     },
+    describeCard: (cardId) => {
+      const card = manager.findCard(cardId);
+      return card && `“${card.front}”`;
+    },
+    startReview: ({ deckId, all }) =>
+      attempt(async () => {
+        await enqueue(() => manager.startReview(deckId, all));
+        return question();
+      }),
+    answerReviewCard: ({ answer }) =>
+      attempt(async () => {
+        const { checked, summary } = await enqueue(() => {
+          const { attemptId, phase } = manager.getState().session;
+          const card = manager.getCurrentCard();
+          if (!attemptId || !card) throw new Error("No review is in progress.");
+          if (phase !== "front")
+            throw new Error(
+              "This card was already answered on the Flash Cards panel. Ask the user to choose Again, Hard or Easy there.",
+            );
+          const { correct, message } = manager.submitAnswer(attemptId, answer);
+          return {
+            checked: { correct, message, expectedAnswer: card.back },
+            // The rating the panel highlights for this result.
+            summary: manager.rateCard(attemptId, correct ? "easy" : "again"),
+          };
+        });
+        if (!summary) return { ...checked, next: question() };
+        await publishReviewCompleted(summary, "record-only");
+        return { ...checked, finished: toReviewEventPayload(summary) };
+      }),
+    getReviewState: () => ({ success: true, data: question() }),
     endReview: async () => {
       const summary = await enqueue(() => manager.endReview());
       if (summary) {
@@ -780,7 +1049,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Flash Cards",
-    version: "0.2.1",
+    version: "0.3.0",
     description: "Learn with study decks and spaced repetition",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["lifecycle", "dailyActivity"],

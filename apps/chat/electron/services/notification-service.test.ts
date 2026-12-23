@@ -9,15 +9,18 @@ import {
 
 class FakeNotification implements NativeNotification {
   shown = false;
-  private readonly listeners = new Map<"click" | "close", () => void>();
-  on(event: "click" | "close", listener: () => void) {
+  private readonly listeners = new Map<
+    string,
+    (event: unknown, error: string) => void
+  >();
+  on(event: string, listener: (event: unknown, error: string) => void) {
     this.listeners.set(event, listener);
   }
   show() {
     this.shown = true;
   }
-  emit(event: "click" | "close") {
-    this.listeners.get(event)?.();
+  emit(event: "show" | "click" | "close" | "failed", error = "") {
+    this.listeners.get(event)?.({}, error);
   }
 }
 
@@ -36,6 +39,7 @@ it("opens the owning card when a notification is selected and reports a failed o
       if (slotId === "gone") throw new Error("Window closed");
     },
     (error) => errors.push(error),
+    () => undefined,
   );
   service.show({ title: "Stretch", body: "Time to move" }, "habits.main");
   service.show({ title: "Old", body: "Card removed" }, "gone");
@@ -48,6 +52,32 @@ it("opens the owning card when a notification is selected and reports a failed o
   await Bun.sleep(0);
   expect(opened).toEqual(["habits.main", "gone"]);
   expect(errors).toEqual([new Error("Window closed")]);
+});
+
+it("says when the system refuses to show notifications, until one appears", () => {
+  const created: FakeNotification[] = [];
+  const changes: boolean[] = [];
+  const errors: unknown[] = [];
+  const service = new NotificationService(
+    () => {
+      const notification = new FakeNotification();
+      created.push(notification);
+      return notification;
+    },
+    async () => undefined,
+    (error) => errors.push(error),
+    (blocked) => changes.push(blocked),
+  );
+  for (const title of ["First", "Second", "Third"])
+    service.show({ title, body: "Due" }, null);
+  expect(service.isBlocked()).toBe(false);
+  created[0]?.emit("failed", "Not allowed");
+  created[1]?.emit("failed", "Not allowed");
+  expect(service.isBlocked()).toBe(true);
+  expect(errors).toEqual([new Error("Not allowed"), new Error("Not allowed")]);
+  created[2]?.emit("show");
+  expect(service.isBlocked()).toBe(false);
+  expect(changes).toEqual([true, false]);
 });
 
 it("points an extension's notifications only at its own cards", async () => {

@@ -15,6 +15,7 @@ export const workingListItemSchema = z.strictObject({
   label: z.string().trim().min(1).max(120),
   sublabel: z.string().trim().min(1).max(160).optional(),
   ref: z.string().trim().min(1).max(500).optional(),
+  done: z.boolean().optional(),
 });
 
 export const workingListItemsSchema = z
@@ -48,6 +49,11 @@ export const workingListStateSchema = z.strictObject({
 
 export const removeItemArgsSchema = z.strictObject({
   itemId: itemIdSchema,
+});
+
+export const checkItemArgsSchema = z.strictObject({
+  itemId: itemIdSchema,
+  done: z.boolean(),
 });
 
 export const emptyArgsSchema = z.strictObject({});
@@ -88,6 +94,11 @@ const itemParameters: ToolPropertySchema = {
       maxLength: 500,
       description: "Opaque source identity (for example an email id)",
     },
+    done: {
+      type: "boolean",
+      description:
+        "Whether the row is ticked off. Keep it when you change a list.",
+    },
   },
 };
 
@@ -116,15 +127,22 @@ export const setItemsParameters: ToolParameterSchema = {
   },
 };
 
+const itemIdParameter: ToolPropertySchema = {
+  type: "string",
+  maxLength: 200,
+  description: "The item id from working_list_set_items",
+};
+
 export const removeItemParameters: ToolParameterSchema = {
   type: "object",
   additionalProperties: false,
   required: ["itemId"],
-  properties: {
-    itemId: {
-      type: "string",
-      maxLength: 200,
-      description: "The item id from working_list_set_items",
-    },
-  },
+  properties: { itemId: itemIdParameter },
+};
+
+export const checkItemParameters: ToolParameterSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["itemId", "done"],
+  properties: { itemId: itemIdParameter, done: { type: "boolean" } },
 };

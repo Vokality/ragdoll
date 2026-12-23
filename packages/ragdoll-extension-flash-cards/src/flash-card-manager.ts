@@ -97,7 +97,11 @@ export interface FlashCardViewState {
 export type FlashCardEventType =
   | "state:changed"
   | "deck:added"
+  | "deck:renamed"
+  | "deck:removed"
   | "card:added"
+  | "card:updated"
+  | "card:removed"
   | "review:started"
   | "review:ended"
   | "answer:submitted"
@@ -379,6 +383,122 @@ export class FlashCardManager {
     return { ...card };
   }
 
+  renameDeck(deckId: string, name: string): FlashDeck {
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("Deck name is required");
+    const deck = this.requireDeck(deckId);
+    const renamed = { ...deck, name: trimmed };
+    this.durable = {
+      ...this.durable,
+      decks: this.durable.decks.map((item) => (item === deck ? renamed : item)),
+    };
+    this.emit("deck:renamed");
+    return { ...renamed, cards: deck.cards.map((card) => ({ ...card })) };
+  }
+
+  updateCard(
+    cardId: string,
+    changes: { front?: string; back?: string },
+  ): FlashCard {
+    const deck = this.requireDeckWithCard(cardId);
+    const update = (card: FlashCard): FlashCard => ({
+      ...card,
+      front: changes.front?.trim() || card.front,
+      back: changes.back === undefined ? card.back : answerText(changes.back),
+    });
+    const cards = deck.cards.map((card) =>
+      card.id === cardId ? update(card) : card,
+    );
+    this.durable = {
+      ...this.durable,
+      decks: this.durable.decks.map((item) =>
+        item === deck ? { ...deck, cards } : item,
+      ),
+    };
+    this.emit("card:updated");
+    const updated = cards.find((card) => card.id === cardId);
+    if (!updated) throw new Error(`Card not found: ${cardId}`);
+    return { ...updated };
+  }
+
+  /** Returns a summary when nothing is left of the review in progress. */
+  removeDeck(deckId: string): ReviewSummary | null {
+    const deck = this.requireDeck(deckId);
+    this.durable = {
+      ...this.durable,
+      decks: this.durable.decks.filter((item) => item !== deck),
+    };
+    const summary = this.leaveOutOfReview(
+      new Set(deck.cards.map((card) => card.id)),
+    );
+    this.emit("deck:removed", summary ?? undefined);
+    return summary;
+  }
+
+  /** Returns a summary when nothing is left of the review in progress. */
+  removeCard(cardId: string): ReviewSummary | null {
+    const deck = this.requireDeckWithCard(cardId);
+    const cards = deck.cards.filter((card) => card.id !== cardId);
+    this.durable = {
+      ...this.durable,
+      decks: this.durable.decks.map((item) =>
+        item === deck ? { ...deck, cards } : item,
+      ),
+    };
+    const summary = this.leaveOutOfReview(new Set([cardId]));
+    this.emit("card:removed", summary ?? undefined);
+    return summary;
+  }
+
+  findCard(cardId: string): FlashCard | undefined {
+    return this.durable.decks
+      .flatMap((deck) => deck.cards)
+      .find((card) => card.id === cardId);
+  }
+
+  private requireDeck(deckId: string): FlashDeck {
+    const deck = this.getDeck(deckId);
+    if (!deck) throw new Error(`Deck not found: ${deckId}`);
+    return deck;
+  }
+
+  private requireDeckWithCard(cardId: string): FlashDeck {
+    const deck = this.durable.decks.find((item) =>
+      item.cards.some((card) => card.id === cardId),
+    );
+    if (!deck) throw new Error(`Card not found: ${cardId}`);
+    return deck;
+  }
+
+  private leaveOutOfReview(removed: ReadonlySet<string>): ReviewSummary | null {
+    const { sessionId, queue, currentIndex } = this.session;
+    if (!sessionId || !queue.some(({ cardId }) => removed.has(cardId)))
+      return null;
+    const stays = ({ cardId }: ReviewQueueEntry) => !removed.has(cardId);
+    const left = queue.filter(stays);
+    const index = queue.slice(0, currentIndex).filter(stays).length;
+    if (index >= left.length) {
+      const summary = this.buildSummary("ended");
+      this.session = createIdleSession();
+      return summary;
+    }
+    const current = queue[currentIndex];
+    this.session = {
+      ...this.session,
+      queue: left,
+      currentIndex: index,
+      ...(current && !stays(current)
+        ? {
+            attemptId: this.dependencies.createId(),
+            phase: "front",
+            result: null,
+            submittedAnswer: null,
+          }
+        : {}),
+    };
+    return null;
+  }
+
   splitLongAnswers(): void {
     if (this.session.sessionId)
       throw new Error("End the current review before splitting cards.");
@@ -419,8 +539,10 @@ export class FlashCardManager {
     return Number.isFinite(next) ? next : undefined;
   }
 
-  startReview(deckId?: string): ReviewSession {
+  /** Reviews the cards that are due, or every card when `all` is set. */
+  startReview(deckId?: string, all = false): ReviewSession {
     const now = this.dependencies.now();
+    const chosen = (card: FlashCard) => all || card.dueAt <= now;
     const targetDecks = deckId
       ? this.durable.decks.filter((deck) => deck.id === deckId)
       : this.durable.decks;
@@ -430,14 +552,13 @@ export class FlashCardManager {
 
     const due: ReviewQueueEntry[] = targetDecks.flatMap((deck) =>
       deck.cards
-        .filter((card) => card.dueAt <= now)
+        .filter(chosen)
         .map((card) => ({ deckId: deck.id, cardId: card.id })),
     );
     if (
       targetDecks.some((deck) =>
         deck.cards.some(
-          (card) =>
-            card.dueAt <= now && card.back.length > SLOT_ANSWER_MAX_LENGTH,
+          (card) => chosen(card) && card.back.length > SLOT_ANSWER_MAX_LENGTH,
         ),
       )
     ) {
@@ -446,7 +567,9 @@ export class FlashCardManager {
       );
     }
     if (due.length === 0) {
-      throw new Error("No cards are due for review");
+      throw new Error(
+        all ? "There are no cards to review" : "No cards are due for review",
+      );
     }
 
     const startedAt = now;

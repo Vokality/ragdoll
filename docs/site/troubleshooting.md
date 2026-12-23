@@ -32,7 +32,17 @@ Weather keeps the last reading when offline. Check the city and local timestamp,
 
 ## A reminder didn’t arrive
 
-Check that the companion is on in **Settings → Extensions → Features**, enable its reminder in the card and allow system notifications for Lumen. Leave Lumen running. Habits only sends a reminder when a habit is due.
+If your computer blocks a notification, Lumen shows a message at the top of the window the next time you look. Allow Lumen in your computer’s notification settings and leave it running. For a task, select it on the Tasks card to check the date and time.
+
+For Habits and Daily briefing, check that the companion is on in **Settings → Extensions → Features** and enable its reminder in the card. Habits only sends a reminder when a habit is due.
+
+## Lumen didn’t do something it scheduled
+
+Open **Settings → Scheduled**. An action marked **Due** is waiting for Lumen to come online or for the reply in progress to finish. If the chat says Lumen couldn’t finish, check your API key and connection, then choose **Try again**.
+
+If Lumen says it stopped partway through and won’t repeat the action, a tool may already have changed something. Check the result, then ask Lumen to do the rest.
+
+An action that isn’t listed has finished, was cancelled or was never saved. Lumen confirms the time when it saves one.
 
 ## A service is missing from the marketplace
 
@@ -46,7 +56,7 @@ For OAuth problems, check the provider's client settings, the registered redirec
 
 ## The agent can't use a connected service
 
-Open Settings → Connections and check that agent access is on for that connection. If the sign-in expired or the connection dropped, reconnect it there.
+Open Settings → Connections and check that agent access is on for that connection. If the sign-in expired, choose **Sign in / connect** there. Lumen reconnects a dropped connection the next time it uses it, so ask again once the service is back.
 
 ## An extension won't install
 

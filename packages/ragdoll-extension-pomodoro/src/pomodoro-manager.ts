@@ -14,11 +14,9 @@ import type {
 // Types
 // =============================================================================
 
-export const VALID_SESSION_DURATIONS = [5, 15, 30, 60, 120] as const;
-export const VALID_BREAK_DURATIONS = [5, 10, 15, 30] as const;
-
-export type SessionDuration = (typeof VALID_SESSION_DURATIONS)[number];
-export type BreakDuration = (typeof VALID_BREAK_DURATIONS)[number];
+/** Longest focus session and break. Both take whole minutes from 1. */
+export const MAX_SESSION_MINUTES = 180;
+export const MAX_BREAK_MINUTES = 60;
 
 export type PomodoroPhase = "idle" | "running" | "paused" | "break";
 
@@ -58,8 +56,8 @@ export type PomodoroEventCallback = (event: PomodoroEvent) => void;
 const TICK_INTERVAL_MS = 1000;
 
 export interface PomodoroManagerConfig {
-  sessionDurationMinutes: SessionDuration;
-  breakDurationMinutes: BreakDuration;
+  sessionDurationMinutes: number;
+  breakDurationMinutes: number;
   timers: HostTimersCapability;
   logger: HostLoggerCapability;
   now: () => number;
@@ -152,10 +150,7 @@ export class PomodoroManager {
   /**
    * Start or resume the pomodoro timer.
    */
-  start(
-    sessionDurationMinutes?: SessionDuration,
-    breakDurationMinutes?: BreakDuration,
-  ): void {
+  start(sessionDurationMinutes?: number, breakDurationMinutes?: number): void {
     if (
       this.phase !== "idle" &&
       ((sessionDurationMinutes !== undefined &&
@@ -316,7 +311,7 @@ export class PomodoroManager {
   /**
    * Set session duration (only takes effect on next session).
    */
-  setSessionDuration(minutes: SessionDuration): void {
+  setSessionDuration(minutes: number): void {
     this.sessionDurationMs = minutes * 60 * 1000;
 
     // If idle, update remaining time too
@@ -329,7 +324,7 @@ export class PomodoroManager {
   /**
    * Set break duration (only takes effect on next break).
    */
-  setBreakDuration(minutes: BreakDuration): void {
+  setBreakDuration(minutes: number): void {
     this.breakDurationMs = minutes * 60 * 1000;
 
     // If idle in break phase, update remaining time

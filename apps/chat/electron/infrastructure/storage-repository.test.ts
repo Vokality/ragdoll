@@ -56,6 +56,7 @@ describe("storageSchema", () => {
       },
       conversation: [],
       pendingAgentTurns: [],
+      scheduledActions: [],
       connections: [],
       connectionCredentials: {},
       extensionHost: {},

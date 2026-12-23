@@ -10,6 +10,8 @@ import type { ExtensionCardService } from "../services/extension-card-service.js
 import { registerCardIpc } from "./register-card-ipc.js";
 import type { IpcMain, IpcMainInvokeEvent } from "electron";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
+import type { ScheduledActionService } from "../services/scheduled-action-service.js";
+import type { NotificationService } from "../services/notification-service.js";
 import type { ApiKeyService } from "../services/api-key-service.js";
 import type { ChatApplicationService } from "../services/chat-application-service.js";
 import type { ConversationViewService } from "../services/conversation-view-service.js";
@@ -19,6 +21,7 @@ import type { ExternalNavigationService } from "../services/external-navigation-
 import { IpcRegistrar } from "./registrar.js";
 import { registerAuthIpc } from "./register-auth-ipc.js";
 import { registerChatIpc } from "./register-chat-ipc.js";
+import { registerScheduledActionIpc } from "./register-scheduled-action-ipc.js";
 import { registerExtensionIpc } from "./register-extension-ipc.js";
 import { registerSettingsIpc } from "./register-settings-ipc.js";
 import { registerShellIpc } from "./register-shell-ipc.js";
@@ -34,6 +37,8 @@ export interface IpcServices {
   experience: ExperienceService;
   activity: ToolActivityService;
   connections: ConnectionService;
+  scheduledActions: ScheduledActionService;
+  notifications: NotificationService;
   apiKeys: ApiKeyService;
   chat: ChatApplicationService;
   views: ConversationViewService;
@@ -56,6 +61,9 @@ export function registerIpc(
   const registrar = new IpcRegistrar(ipcMain, authorize);
   try {
     registerHostContextIpc(registrar, services.hostContext);
+    registrar.handle(IPC_CHANNELS.getNotificationsBlocked, () =>
+      services.notifications.isBlocked(),
+    );
     registrar.handle(IPC_CHANNELS.getExperience, () =>
       services.experience.snapshot(),
     );
@@ -68,6 +76,7 @@ export function registerIpc(
       await services.experience.begin();
     });
     registerConnectionIpc(registrar, services.connections);
+    registerScheduledActionIpc(registrar, services.scheduledActions);
     registerAuthIpc(registrar, services.apiKeys);
     registerChatIpc(
       registrar,

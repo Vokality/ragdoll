@@ -1,3 +1,4 @@
+import type { ConnectionInfo } from "../../shared/connections.js";
 import type { ToolActivity } from "../../shared/extensions.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -8,7 +9,10 @@ import {
   type AgentToolOutcome,
 } from "../domain/tool-outcome.js";
 import type { AgentToolService } from "./agent-service.js";
-import type { ConnectionService } from "./connection-service.js";
+import {
+  ConnectionUnavailableError,
+  type ConnectionService,
+} from "./connection-service.js";
 import { getAppUri } from "./mcp-app.js";
 
 const idSchema = z.strictObject({ connectionId: z.uuid() });
@@ -22,7 +26,7 @@ const tools: ToolDefinition[] = [
     function: {
       name: "lumen_list_connections",
       description:
-        "List Lumen's configured connections and their real availability. The user manages sign-in and agent access in Settings. Never claim a disconnected service is available.",
+        "List Lumen's configured connections and whether you can use each one now. The user manages sign-in and agent access in Settings. Never claim a service works before a call to it succeeds.",
       parameters: {
         type: "object",
         properties: {},
@@ -63,6 +67,14 @@ const tools: ToolDefinition[] = [
     },
   },
 ];
+
+/** What the agent can do with a connection now, and who has to act if it can't. */
+function availability({ enabled, status }: ConnectionInfo): string {
+  if (!enabled) return "off: the user can turn it on in Settings → Connections";
+  if (status === "needs_auth")
+    return "signed out: the user has to sign in again in Settings → Connections";
+  return status === "connected" ? "ready" : "connects again when you use it";
+}
 
 /** An app's own data is for its screen. The model reads the plain content. */
 function modelContent({ content, structuredContent }: CallToolResult) {
@@ -115,23 +127,20 @@ export class ConnectionToolService implements AgentToolService {
         z.strictObject({}).parse(args);
         return {
           success: true,
-          data: this.connections
-            .list()
-            .map(({ id, name: label, status, enabled, toolCount }) => ({
-              id,
-              name: label,
-              status,
-              enabled,
-              toolCount,
-            })),
+          data: this.connections.list().map((connection) => ({
+            id: connection.id,
+            name: connection.name,
+            availability: availability(connection),
+          })),
         };
       }
-      if (name === "lumen_list_connection_tools")
-        return {
-          success: true,
-          data: this.connections.tools(idSchema.parse(args).connectionId),
-        };
+      if (name === "lumen_list_connection_tools") {
+        const { connectionId } = idSchema.parse(args);
+        await this.connections.restore(connectionId);
+        return { success: true, data: this.connections.tools(connectionId) };
+      }
       const input = callSchema.parse(args);
+      await this.connections.restore(input.connectionId);
       const review = this.connections.reviewCall(
         input.connectionId,
         input.toolName,
@@ -187,6 +196,7 @@ export class ConnectionToolService implements AgentToolService {
         error:
           error instanceof Error ? error.message : "Connection action failed",
         retryable: false,
+        noEffect: error instanceof ConnectionUnavailableError,
       };
     }
   }

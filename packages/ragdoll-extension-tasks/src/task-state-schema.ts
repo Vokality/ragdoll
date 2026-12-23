@@ -1,5 +1,6 @@
 import { z } from "@vokality/ragdoll-extensions";
 import { TASK_STATUSES, type TaskState } from "./task-manager.js";
+import { taskReminderSchema } from "./task-reminder.js";
 
 export const storedTaskSchema = z.object({
   tasks: z.array(
@@ -9,6 +10,7 @@ export const storedTaskSchema = z.object({
       status: z.enum(TASK_STATUSES),
       createdAt: z.number(),
       blockedReason: z.string().optional(),
+      reminder: taskReminderSchema.optional(),
     }),
   ),
   activeTaskId: z.string().min(1).nullable(),

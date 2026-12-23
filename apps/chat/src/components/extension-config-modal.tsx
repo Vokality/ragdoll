@@ -237,6 +237,20 @@ function ConfigFieldInput({
           />
         );
 
+      case "date":
+      case "time":
+        return (
+          <TextInput
+            {...control}
+            type={field.type}
+            value={typeof value === "string" ? value : ""}
+            onChange={(e) => onChange(e.target.value || undefined)}
+            {...(field.type === "date"
+              ? { min: field.min, max: field.max }
+              : {})}
+          />
+        );
+
       default:
         return null;
     }

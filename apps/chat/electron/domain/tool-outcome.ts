@@ -1,4 +1,8 @@
-import type { JsonValue, PanelProgress } from "@vokality/ragdoll-extensions";
+import type {
+  JsonValue,
+  PanelProgress,
+  ToolInputAnswer,
+} from "@vokality/ragdoll-extensions";
 import type { SourceCitation } from "../../shared/conversation.js";
 import type { InputRequest } from "../../shared/tool-input.js";
 import type { ConversationViewSource, InputExchange } from "./conversation.js";
@@ -11,6 +15,8 @@ export interface AgentToolResult {
   error?: string;
   /** Whether an agent should correct the call and retry this tool. */
   retryable?: boolean;
+  /** A failed call that is known to have changed nothing, so it is safe to repeat. */
+  noEffect?: boolean;
   sources?: SourceCitation[];
   /** Shown in the conversation once the call is recorded. */
   view?: { label: string; source: ConversationViewSource };
@@ -26,6 +32,7 @@ export interface AgentToolInputRequired {
   data?: undefined;
   error?: undefined;
   retryable?: undefined;
+  noEffect?: undefined;
   sources?: undefined;
 }
 
@@ -37,6 +44,18 @@ export interface AgentToolCallOptions {
   onProgress?: (progress: PanelProgress) => void;
   /** Questions this call already asked, oldest first, with their answers. */
   exchanges?: readonly InputExchange[];
+  /** The user did not ask for this turn, so approvals given in advance don't apply. */
+  background?: boolean;
+}
+
+/** A resumed tool receives the answer to the last form it returned. */
+export function submittedForm(
+  exchanges: readonly InputExchange[] = [],
+): ToolInputAnswer | undefined {
+  const last = exchanges.at(-1);
+  if (last?.request.kind !== "form" || last.response.action !== "submit")
+    return undefined;
+  return { values: last.response.values, state: last.state };
 }
 
 export function isApproved(exchanges: readonly InputExchange[] = []): boolean {

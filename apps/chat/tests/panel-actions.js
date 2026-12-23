@@ -241,9 +241,40 @@ try {
     "Turning the card moved focus away from the rating actions",
   );
   await act(async () => answer.resolve());
+
+  // A form taller than its card must still show why saving failed.
+  await act(async () =>
+    state.replaceState({
+      badge: null,
+      visible: true,
+      panel: {
+        type: "form",
+        title: "Reminder",
+        formId: "reminder",
+        fields: Object.fromEntries(
+          ["one", "two", "three", "four"].map((key) => [
+            key,
+            { type: "string", label: key },
+          ]),
+        ),
+        onSubmit: async () => {
+          throw new Error("That time has already passed.");
+        },
+      },
+    }),
+  );
+  const body = document.querySelector(".slot-panel-form");
+  body.style.cssText += "height: 120px; overflow-y: auto; flex: none;";
+  await act(async () => body.requestSubmit());
+  const alert = body.querySelector('[role="alert"]').getBoundingClientRect();
+  const visible = body.getBoundingClientRect();
+  check(
+    alert.top >= visible.top && alert.bottom <= visible.bottom,
+    "A failed form hid its message below the card",
+  );
   check(errors.length === 0, "Unhandled promise rejection escaped");
   document.getElementById("result").textContent =
-    "PASS: duplicate action, retries, list controls, section actions, grid cells, answers, and focus after a card turns";
+    "PASS: duplicate action, retries, list controls, section actions, grid cells, answers, focus after a card turns, and visible form errors";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

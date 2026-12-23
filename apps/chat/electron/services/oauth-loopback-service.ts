@@ -83,7 +83,11 @@ export class OAuthLoopbackService implements OAuthRedirectService {
           Connection: "close",
         })
         .end(
-          "<!doctype html><html><body><p>Authentication complete. You can close this window.</p></body></html>",
+          `<!doctype html><html><body><p>${
+            requestUrl.searchParams.has("error")
+              ? "Lumen wasn’t given access. You can close this window."
+              : "You can close this window and go back to Lumen."
+          }</p></body></html>`,
         );
       completed = true;
       callback.resolve({

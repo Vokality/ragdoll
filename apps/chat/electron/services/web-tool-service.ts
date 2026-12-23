@@ -66,14 +66,30 @@ export class WebToolService implements AgentToolService {
     const parsed = querySchema.safeParse(args);
     if (!parsed.success)
       return { success: false, error: parsed.error.message, retryable: true };
-    const result = await this.search.search(
-      parsed.data.query,
-      options.signal,
-    );
-    return {
-      success: true,
-      data: { query: parsed.data.query, answer: result.text },
-      sources: result.sources,
-    };
+    try {
+      const result = await this.search.search(
+        parsed.data.query,
+        options.signal,
+      );
+      return {
+        success: true,
+        data: {
+          query: parsed.data.query,
+          answer: result.text,
+          ...(result.sources.length
+            ? {}
+            : { note: "This answer came without links to sources." }),
+        },
+        sources: result.sources,
+      };
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Web search failed",
+        retryable: false,
+        noEffect: true,
+      };
+    }
   }
 }

@@ -236,11 +236,17 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
   }
   async finishAuthorization(): Promise<void> {
     if (!this.session) throw new ConnectionAuthorizationRequired();
-    const callback = await this.session.result;
+    const callback = await this.session.result.catch(() => {
+      throw new ConnectionOAuthError(
+        "You didn’t finish signing in, so Lumen stopped waiting. Try again when you’re ready.",
+      );
+    });
     if (callback.state !== this.nonce)
       throw new ConnectionOAuthError("OAuth state mismatch");
     if (callback.error)
-      throw new ConnectionOAuthError("Provider authorization was denied");
+      throw new ConnectionOAuthError(
+        "Lumen wasn’t given access. Sign in again if you want to connect.",
+      );
     if (!callback.code)
       throw new ConnectionOAuthError(
         "Provider did not return an authorization code",

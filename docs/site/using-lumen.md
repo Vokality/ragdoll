@@ -27,7 +27,7 @@ Type `@` and part of a name to attach a note, a task or a flash card deck. Lumen
 
 ### Answer questions and approve actions
 
-Sometimes Lumen needs a detail or your approval to continue. A form or an **Allow** button appears in the conversation. Answer it, or choose **Skip** or **Don’t allow**. The question stays if you restart Lumen. Sending another message closes it. Lumen always asks before deleting a note or a task.
+Sometimes Lumen needs a detail or your approval to continue. A form or an **Allow** button appears in the conversation. Answer it, or choose **Skip** or **Don’t allow**. The question stays if you restart Lumen. Sending another message closes it. Notes and tasks are deleted as soon as you ask, without a second question, and can’t be restored.
 
 Messages render Markdown: emphasis, lists, quotes, code blocks, tables, and task lists. Images in a message appear as links; Lumen doesn't load remote images on its own. Web search sources show up as pills under the reply.
 
@@ -42,9 +42,11 @@ If Lumen shows **Offline**, you can still write a draft. Send it when you reconn
 | Feature      | Try asking                                                |
 | ------------ | --------------------------------------------------------- |
 | Tasks        | "Show my tasks and add 'Book a haircut.'"                 |
+| Reminders    | "Remind me at 3 pm to call the dentist."                  |
+| Scheduled actions | "Check the flight price again tomorrow at 9."        |
 | Working list | "Show the five emails I should reply to."                 |
 | Notes        | "Write a weekend itinerary as a note instead of in chat." |
-| Focus timer  | "Start a 30-minute focus timer."                          |
+| Focus timer  | "Start a 25-minute focus timer."                          |
 | Flash cards  | "Create five flash cards for basic Spanish greetings."    |
 | Tic-tac-toe  | "Let's play tic-tac-toe."                                 |
 | Canvas       | "Draw a simple house on the canvas."                      |
@@ -55,7 +57,9 @@ If Lumen shows **Offline**, you can still write a draft. Send it when you reconn
 | Daily briefing | "What should I focus on today?" |
 | Character    | "Smile," "wink," or "tilt your head."                     |
 
-Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, Weather, Habit companion, Virtual garden and Daily briefing can each be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions last 5, 15, 30, 60, or 120 minutes; breaks last 5, 10, 15, or 30.
+Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, Weather, Habit companion, Virtual garden and Daily briefing can each be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions can last up to 180 minutes and breaks up to 60.
+
+For tic-tac-toe, click a square or name it in chat: “top left.” For flash cards, answer on the card or ask Lumen to quiz you in chat. In chat, a card you miss comes back later in the same review. You can also ask Lumen to correct, rename or delete cards and decks. It asks before deleting.
 
 ## Extension library
 
@@ -83,7 +87,7 @@ Search sends the text you enter to [Open-Meteo](https://open-meteo.com/). Foreca
 
 ### Habits
 
-Add a daily routine, then select it to choose weekdays or weekends. Tick the box to record today and select it again to undo. Rest days preserve your streak. The optional 9 am reminder only fires when something is due.
+Add a daily routine, then select it to choose weekdays or weekends. Tick the box to record today and select it again to undo. Rest days preserve your streak. You can also ask Lumen to rename a habit, change its days or remove it. Renaming keeps your streak, and Lumen asks before removing. The optional 9 am reminder only fires when something is due.
 
 ### Virtual garden
 
@@ -95,13 +99,31 @@ Water once per local day. Completing tasks, focus sessions, flash card reviews o
 
 See summaries from Tasks, Weather, Habits and Garden in one card. **Plan my day** prepares a message you can edit before sending it to your model. The optional 8 am reminder runs locally. Both scheduled reminders use device time and can catch up within the same hour after wake.
 
+## Tasks and reminders
+
+Ask Lumen to add a task, or to remind you about something: “Remind me at 3 pm to call the dentist.” If you don’t give a time, Lumen saves the task and asks for one. Choose **Skip** to keep the task without a reminder. A reminder belongs to a task, so it appears on the Tasks card with everything else you have to do.
+
+Select a task on the card to set, change or turn off its reminder, or choose **Start task** to focus on it. Reminders can repeat daily, on weekdays or weekly. Tick a repeating task to move it to its next day. Once nothing is left for today it waits under **Later**.
+
+When a reminder is due, Lumen sends a notification that opens the card. The task stays under **Due** until you finish it or change its reminder. Reminders use your device’s clock and only arrive while Lumen is running. If your computer was asleep or Lumen was closed, you get one notification when you’re back and the task says **Missed**.
+
+## Ask Lumen to do something later
+
+A reminder is for something you have to do. When Lumen should do the work itself, ask for that: “Check on that again tomorrow at 9” or “Summarize the space news every Friday at 8.” If you don’t give a time, Lumen asks for one before saving. Actions can repeat daily, on weekdays or weekly, and Lumen keeps up to 20.
+
+At that time Lumen does the work, posts the result in chat and sends a notification. It can search the web, use your connected services and add tasks or notes. It doesn’t delete tasks or notes or take a step that needs your approval. It tells you what’s waiting instead, and you can ask it to go ahead in chat. If you schedule something like that, Lumen says up front that it will ask you first. If you asked to hear only about a change, such as a lower price, it stays quiet when there isn’t one. It still tells you when it couldn’t check.
+
+Open **Settings → Scheduled** to see what’s planned, read the instructions Lumen saved or cancel an action. You can also ask “What have you got planned?” or tell Lumen to change or cancel one. Clearing chat keeps your scheduled actions.
+
+Actions run only while Lumen is open and online, and each run uses your AI key. If Lumen was closed, asleep or offline, it runs the action once when it’s back and says it’s late. If a run fails, Lumen notifies you and keeps the action so you can choose **Try again**.
+
 ## Notes and the working list
 
 Notes is for writing you want to keep: plans, summaries, drafts. Ask Lumen to save something as a note, then open Notes from the Cards folder in the toolbar. Pick a title to read the note, and use All notes to go back to the list. Note bodies are plain text with line breaks kept, and the list puts the most recently updated note first.
 
 You can keep up to 40 notes. Titles can be 80 characters and bodies 4,000. Ask Lumen to update a note to change its title or body. Ask Lumen to open a note to see it in the conversation. Delete removes a note permanently. Notes survive restarts, closing the card, and clearing chat history; only the currently open note resets to the list on restart.
 
-The working list is a short snapshot of up to five things to handle next. Clicking a row asks the agent to pick up that item. Clearing the list only clears the snapshot here. The emails or other items it pointed to stay where they are.
+The working list is a short snapshot of up to five things to handle next. Tick a row when it’s done, or ask Lumen to. It stays on the list until you remove it. Choose **Discuss in chat** to have Lumen pick up that item. Clearing the list only clears the snapshot here. The emails or other items it pointed to stay where they are.
 
 ## Cards and actions
 
@@ -118,6 +140,7 @@ Settings opens as a compact menu. Pick a section to open it; Back or Escape goes
 | Section                        | What it controls                                           |
 | ------------------------------ | ---------------------------------------------------------- |
 | About you                      | Saved memory and check-ins                                 |
+| Scheduled                      | What Lumen will do later                                   |
 | Appearance                     | Character and theme                                        |
 | Connections                    | MCP services, sign-in, and agent access                    |
 | Extensions → Features          | Extensions that can be turned off                          |
@@ -132,7 +155,7 @@ Connections and extensions are separate. [Connections](./mcp/index.md) are MCP s
 
 Lumen saves every message and the outcome of every tool call. The agent uses that history to recall what it did, but the history is a record of the past. A remote service may have changed since.
 
-Stop cancels what hasn't happened yet. Anything that already finished stays done. If a tool was interrupted and its outcome is unknown, check the result yourself before asking Lumen to run the change again. Clearing chat history leaves your tasks, notes, drawings, and remote data in place.
+Stop cancels what hasn't happened yet. Anything that already finished stays done. If a tool was interrupted and its outcome is unknown, check the result yourself before asking Lumen to run the change again. Clearing chat history leaves your tasks, notes, drawings, scheduled actions, and remote data in place.
 
 ## Where data goes
 
@@ -154,4 +177,4 @@ Click the character in chat or focus it and press Space to see a wink or nod wit
 
 When a timer ends, Lumen may post a short message about it. Once you've done something useful in the app, coming back after 15 minutes or more away can also trigger a check-in, at most once every four hours. The agent stays quiet if it has nothing worth saying, and a check-in never starts a task or timer by itself.
 
-To turn off timer and focus check-ins, switch off Occasional check-ins in About you. Timer desktop notifications aren't affected. Stop cancels an onboarding message or check-in the same way it cancels a normal reply.
+To turn off timer and focus check-ins, switch off Occasional check-ins in About you. Timer desktop notifications and scheduled actions aren't affected. Stop cancels an onboarding message or check-in the same way it cancels a normal reply.

@@ -14,6 +14,8 @@ type Gateway = Pick<
   | "refreshConnectivity"
   | "getToolActivity"
   | "onToolActivityChanged"
+  | "getNotificationsBlocked"
+  | "onNotificationsBlockedChanged"
   | "getExperience"
   | "beginExperience"
   | "saveProfile"
@@ -21,6 +23,33 @@ type Gateway = Pick<
   | "onCharacterReaction"
   | "cancelMessage"
 >;
+
+/** Reads the current value, then follows changes. A change beats a slow read. */
+function watch<T>(
+  subscribe: (callback: (value: T) => void) => () => void,
+  read: () => Promise<T>,
+  listener: (value: T) => void,
+  reportError: (error: unknown) => void,
+): () => void {
+  let awaitingSnapshot = true;
+  const stop = subscribe((next) => {
+    awaitingSnapshot = false;
+    listener(next);
+  });
+  void read().then(
+    (initial) => {
+      if (awaitingSnapshot) listener(initial);
+    },
+    (error) => {
+      if (awaitingSnapshot) reportError(error);
+    },
+  );
+  return () => {
+    awaitingSnapshot = false;
+    stop();
+  };
+}
+
 export class ExperienceService {
   private snapshot: ExperienceSnapshot | null = null;
   private version = 0;
@@ -80,25 +109,24 @@ export class ExperienceService {
   readonly watchActivity = (
     listener: (next: ToolActivity | null) => void,
     reportError: (error: unknown) => void,
-  ) => {
-    let awaitingSnapshot = true;
-    const stop = this.api.onToolActivityChanged((next) => {
-      awaitingSnapshot = false;
-      listener(next);
-    });
-    void this.api.getToolActivity().then(
-      (initial) => {
-        if (awaitingSnapshot) listener(initial);
-      },
-      (error) => {
-        if (awaitingSnapshot) reportError(error);
-      },
+  ) =>
+    watch(
+      this.api.onToolActivityChanged,
+      this.api.getToolActivity,
+      listener,
+      reportError,
     );
-    return () => {
-      awaitingSnapshot = false;
-      stop();
-    };
-  };
+  /** Reports whether the system is refusing to show Lumen's notifications. */
+  readonly watchNotificationsBlocked = (
+    listener: (blocked: boolean) => void,
+    reportError: (error: unknown) => void,
+  ) =>
+    watch(
+      this.api.onNotificationsBlockedChanged,
+      this.api.getNotificationsBlocked,
+      listener,
+      reportError,
+    );
 
   reactions(callback: (reaction: CharacterReaction) => void) {
     return this.api.onCharacterReaction(callback);

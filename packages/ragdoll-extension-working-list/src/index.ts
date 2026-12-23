@@ -27,6 +27,8 @@ import {
   type SlotState,
 } from "@vokality/ragdoll-extensions/slots";
 import {
+  checkItemArgsSchema,
+  checkItemParameters,
   emptyArgsSchema,
   emptyParameters,
   emptyWorkingListState,
@@ -42,6 +44,7 @@ import {
 export {
   DEFAULT_WORKING_LIST_TITLE,
   MAX_WORKING_LIST_ITEMS,
+  checkItemArgsSchema,
   emptyWorkingListState,
   removeItemArgsSchema,
   setItemsArgsSchema,
@@ -96,8 +99,10 @@ async function createRuntime(
   });
 
   function listPanel(next: WorkingListState): SlotState {
+    const total = next.items.length;
+    const done = next.items.filter((item) => item.done).length;
     return {
-      badge: next.items.length || null,
+      badge: total - done || null,
       visible: true,
       panel: {
         type: "list",
@@ -117,14 +122,20 @@ async function createRuntime(
           sublabel: item.sublabel,
           actionLabel: "Discuss in chat",
           onClick: () => selectItem(item.id),
+          checkable: true,
+          checked: item.done === true,
+          onToggle: async () => {
+            await checkItem(item.id, !item.done);
+          },
         })),
         ...(next.items.length > 0
           ? {
               status: {
-                label:
-                  next.items.length === 1
+                label: done
+                  ? `${done} of ${total} done`
+                  : total === 1
                     ? "1 item"
-                    : `${next.items.length} items`,
+                    : `${total} items`,
               },
               actions: [
                 {
@@ -149,6 +160,29 @@ async function createRuntime(
     state = snapshot;
     slotState.replaceState(listPanel(state));
     return { success: true, data: structuredClone(state) };
+  }
+
+  /** Change one item, or drop it by returning undefined. */
+  function changeItem(
+    itemId: string,
+    change: (item: WorkingListItem) => WorkingListItem | undefined,
+  ): Promise<ToolResult> {
+    return enqueue(async () => {
+      if (!state.items.some((item) => item.id === itemId)) {
+        return { success: false, error: `Item not found: ${itemId}` };
+      }
+      return commit({
+        ...state,
+        items: state.items.flatMap((item) =>
+          item.id === itemId ? (change(item) ?? []) : item,
+        ),
+        updatedAt: Date.now(),
+      });
+    });
+  }
+
+  function checkItem(itemId: string, done: boolean): Promise<ToolResult> {
+    return changeItem(itemId, (item) => ({ ...item, done }));
   }
 
   function clearList(): Promise<ToolResult> {
@@ -224,21 +258,18 @@ async function createRuntime(
           ),
       ),
       tool(
+        "working_list_check_item",
+        "Tick off a working-list item once it is done, or untick it. It stays on the list. Does not call the source connection.",
+        checkItemArgsSchema,
+        checkItemParameters,
+        ({ itemId, done }) => checkItem(itemId, done),
+      ),
+      tool(
         "working_list_remove_item",
-        "Remove one working-list item after it has been handled. Does not call the source connection.",
+        "Take one item off the working list. Use working_list_check_item for something that is done. Does not call the source connection.",
         removeItemArgsSchema,
         removeItemParameters,
-        ({ itemId }) =>
-          enqueue(async () => {
-            if (!state.items.some((item) => item.id === itemId)) {
-              return { success: false, error: `Item not found: ${itemId}` };
-            }
-            return commit({
-              ...state,
-              items: state.items.filter((item) => item.id !== itemId),
-              updatedAt: Date.now(),
-            });
-          }),
+        ({ itemId }) => changeItem(itemId, () => undefined),
       ),
       tool(
         "working_list_clear",

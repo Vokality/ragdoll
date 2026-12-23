@@ -54,6 +54,7 @@ export class ConversationAppService {
       | "readResource"
       | "reviewCall"
       | "allowTool"
+      | "restore"
       | "call"
     >,
     private readonly getOrigin: (viewId: string) => string,
@@ -79,7 +80,10 @@ export class ConversationAppService {
         this.documents.get(id) ??
         readAppDocument(
           source.resourceUri,
-          await this.connections.readResource(connection.id, source.resourceUri),
+          await this.connections.readResource(
+            connection.id,
+            source.resourceUri,
+          ),
         );
       this.documents.set(id, document);
       return {
@@ -117,6 +121,7 @@ export class ConversationAppService {
   ): Promise<AppToolOutcome> {
     try {
       const { connectionId } = (await this.require(id)).source;
+      await this.connections.restore(connectionId);
       const review = this.connections.reviewCall(
         connectionId,
         call.name,

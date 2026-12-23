@@ -122,7 +122,7 @@ export class ExperienceService {
   }
 
   async shouldEvaluate(event: AppConversationEvent): Promise<boolean> {
-    if (event.type === "app.onboarding") return true;
+    if (event.type !== "app.focused") return true;
     const data = await this.storage.read();
     return (
       data.profile.checkInsEnabled &&

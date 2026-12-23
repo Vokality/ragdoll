@@ -1,0 +1,52 @@
+.scheduled-section:focus {
+  outline: none;
+}
+.scheduled-section ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.scheduled-section li,
+.scheduled-empty {
+  padding: 10px 12px;
+  background: var(--field-bg);
+  border-radius: var(--radius-md);
+}
+.scheduled-section li p,
+.scheduled-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.scheduled-section li p {
+  white-space: pre-line;
+}
+.scheduled-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.scheduled-row > div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scheduled-row strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 750;
+}
+.scheduled-row span {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.scheduled-row > button {
+  flex-shrink: 0;
+  width: auto;
+}
+.scheduled-section .ui-notice {
+  margin-bottom: 12px;
+}

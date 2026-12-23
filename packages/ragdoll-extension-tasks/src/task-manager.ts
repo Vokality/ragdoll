@@ -5,6 +5,15 @@
  * storing state and emitting events when changes occur.
  */
 
+import {
+  isLate,
+  latestOccurrence,
+  occurrenceAfter,
+  scheduledAt,
+  type Schedule,
+} from "@vokality/ragdoll-extensions";
+import { upcomingOccurrence, type TaskReminder } from "./task-reminder.js";
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -23,6 +32,7 @@ export interface Task {
   status: TaskStatus;
   createdAt: number;
   blockedReason?: string;
+  reminder?: TaskReminder;
 }
 
 export interface TaskState {
@@ -34,6 +44,8 @@ export interface TaskState {
 export type TaskEventType =
   | "task:added"
   | "task:updated"
+  /** Carries the task as it was finished, before a repeat moves it on. */
+  | "task:completed"
   | "task:removed"
   | "task:active-changed"
   | "tasks:cleared"
@@ -143,12 +155,17 @@ export class TaskManager {
   /**
    * Add a new task.
    */
-  addTask(text: string, status: TaskStatus = "todo"): Task {
+  addTask(
+    text: string,
+    status: TaskStatus = "todo",
+    schedule?: Schedule,
+  ): Task {
     const task: Task = {
       id: this.dependencies.createId(),
       text: text.trim(),
       status,
       createdAt: this.dependencies.now(),
+      ...(schedule ? { reminder: { schedule, state: "scheduled" } } : {}),
     };
 
     this.tasks.set(task.id, task);
@@ -158,7 +175,8 @@ export class TaskManager {
   }
 
   /**
-   * Update a task's status.
+   * Update a task's status. Finishing a repeating task moves it to its next
+   * occurrence instead.
    */
   updateTaskStatus(
     taskId: string,
@@ -168,13 +186,19 @@ export class TaskManager {
     const task = this.tasks.get(taskId);
     if (!task) return null;
 
+    const finished = status === "done" && task.status !== "done";
+    const next = finished ? this.afterFinishing(task) : undefined;
     const updatedTask: Task = {
       ...task,
-      status,
+      status: next ? "todo" : status,
       blockedReason: status === "blocked" ? blockedReason : undefined,
+      ...(next ? { reminder: next } : {}),
     };
+    if (task.status === "done" && status !== "done")
+      Object.assign(updatedTask, this.afterReopening(task));
 
     this.tasks.set(taskId, updatedTask);
+    if (finished) this.emit("task:completed", task);
 
     // If completing the active task, clear active
     if (status === "done" && this.activeTaskId === taskId) {
@@ -184,6 +208,77 @@ export class TaskManager {
     this.emit("task:updated", updatedTask);
 
     return updatedTask;
+  }
+
+  private afterFinishing({ reminder }: Task): TaskReminder | undefined {
+    if (!reminder) return undefined;
+    const { schedule } = reminder;
+    const next = occurrenceAfter(
+      schedule,
+      Math.max(this.dependencies.now(), scheduledAt(schedule)),
+    );
+    return next && { schedule: next, state: "scheduled" };
+  }
+
+  /** A time that passed while the task was done is due, not a new alert. */
+  private afterReopening({ reminder }: Task): Pick<Task, "reminder"> {
+    return reminder?.state === "scheduled" &&
+      scheduledAt(reminder.schedule) <= this.dependencies.now()
+      ? { reminder: { ...reminder, state: "due" } }
+      : {};
+  }
+
+  /**
+   * Set, change or remove the reminder on an unfinished task.
+   */
+  setReminder(taskId: string, schedule: Schedule | null): Task | null {
+    const task = this.tasks.get(taskId);
+    if (!task || task.status === "done") return null;
+    const { reminder: _previous, ...rest } = task;
+    const updatedTask: Task = schedule
+      ? { ...rest, reminder: { schedule, state: "scheduled" } }
+      : rest;
+    this.tasks.set(taskId, updatedTask);
+    this.emit("task:updated", updatedTask);
+    return updatedTask;
+  }
+
+  /**
+   * When the next reminder needs announcing.
+   */
+  nextReminderAt(): number | undefined {
+    let earliest: number | undefined;
+    for (const { status, reminder } of this.tasks.values()) {
+      const upcoming =
+        status !== "done" && reminder && upcomingOccurrence(reminder);
+      if (!upcoming) continue;
+      const at = scheduledAt(upcoming);
+      if (earliest === undefined || at < earliest) earliest = at;
+    }
+    return earliest;
+  }
+
+  /**
+   * Mark every reminder that has come due and return those tasks. Repeats that
+   * passed unseen count once.
+   */
+  claimReminders(): Task[] {
+    const now = this.dependencies.now();
+    const claimed: Task[] = [];
+    for (const task of this.tasks.values()) {
+      const upcoming =
+        task.status !== "done" &&
+        task.reminder &&
+        upcomingOccurrence(task.reminder);
+      const schedule = upcoming && latestOccurrence(upcoming, now);
+      if (!schedule) continue;
+      const state = isLate(schedule, now) ? "missed" : "due";
+      const updatedTask: Task = { ...task, reminder: { schedule, state } };
+      this.tasks.set(task.id, updatedTask);
+      this.emit("task:updated", updatedTask);
+      claimed.push(updatedTask);
+    }
+    return claimed;
   }
 
   /**

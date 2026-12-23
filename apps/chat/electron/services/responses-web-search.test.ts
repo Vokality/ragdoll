@@ -65,7 +65,45 @@ it("uses Responses live web search and extracts source annotations", async () =>
     input: "NASA news",
   });
 });
-it("rejects incomplete and uncited searches and respects cancellation", async () => {
+it("keeps the answer when a source has no title or cannot be opened", async () => {
+  const result = response();
+  const message = result.output.find((item) => item.type === "message");
+  if (!message || message.content[0]?.type !== "output_text")
+    throw new Error("Missing fixture");
+  const cite = (url: string, title: string) => ({
+    type: "url_citation" as const,
+    url,
+    title,
+    start_index: 0,
+    end_index: 1,
+  });
+  message.content[0].annotations = [
+    cite("https://api.exchange.coinbase.com/ticker", ""),
+    cite("https://x.ai/news", "1"),
+    cite(
+      "https://altcoinview.com/coin/bitcoin",
+      "https://altcoinview.com/coin/bitcoin",
+    ),
+    cite("oai:finance", "Finance"),
+    cite("not a link", "Broken"),
+  ];
+  const service = new ResponsesWebSearchService(
+    { model: "gpt-6.3-astra", reasoningEffort: "low" },
+    { create: async () => result },
+  );
+  expect((await service.search("price")).sources).toEqual([
+    {
+      url: "https://api.exchange.coinbase.com/ticker",
+      title: "api.exchange.coinbase.com",
+    },
+    { url: "https://x.ai/news", title: "x.ai" },
+    {
+      url: "https://altcoinview.com/coin/bitcoin",
+      title: "altcoinview.com",
+    },
+  ]);
+});
+it("rejects incomplete and empty searches and respects cancellation", async () => {
   let result = response();
   const service = new ResponsesWebSearchService(
     { model: "gpt-6.3-astra", reasoningEffort: "low" },
@@ -83,8 +121,14 @@ it("rejects incomplete and uncited searches and respects cancellation", async ()
   const message = result.output.find((item) => item.type === "message");
   if (!message || message.content[0]?.type !== "output_text")
     throw new Error("Missing fixture");
+  // OpenAI answers prices from a data feed that has no page to link to.
   message.content[0].annotations = [];
-  await expect(service.search("news")).rejects.toThrow("no citable answer");
+  expect(await service.search("bitcoin price")).toEqual({
+    text: "News from NASA.",
+    sources: [],
+  });
+  message.content[0].text = " ";
+  await expect(service.search("news")).rejects.toThrow("no answer");
   const abort = new AbortController();
   abort.abort();
   await expect(service.search("news", abort.signal)).rejects.toThrow();

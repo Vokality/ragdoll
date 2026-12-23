@@ -161,7 +161,7 @@ it("serializes loading, saves, and clear without losing newer values", async () 
   expect(saved.at(-1)).toEqual({ clientId: "after clear", region: "default" });
 });
 
-it("rejects invalid select and numeric values before persistence", async () => {
+it("rejects invalid select, numeric, date and time values before persistence", async () => {
   let writes = 0;
   const manager = new ConfigManager({
     extensionId: "example",
@@ -172,6 +172,8 @@ it("rejects invalid select and numeric values before persistence", async () => {
         options: [{ value: "one", label: "One" }],
       },
       amount: { type: "number", label: "Amount" },
+      from: { type: "date", label: "From", min: "2027-01-01" },
+      at: { type: "time", label: "At" },
     },
     loadValues: async () => null,
     saveValues: async () => {
@@ -187,11 +189,20 @@ it("rejects invalid select and numeric values before persistence", async () => {
       "finite number",
     );
   }
+  for (const value of [0, "tomorrow", "2026-12-31"])
+    await expect(manager.setValue("from", value)).rejects.toThrow();
+  for (const value of [900, "9 am", "25:00"])
+    await expect(manager.setValue("at", value)).rejects.toThrow();
   await expect(manager.setValue("constructor", "invalid")).rejects.toThrow(
     "Unknown config field",
   );
   expect(writes).toBe(0);
-  await manager.setValues({ mode: "one", amount: 0 });
+  await manager.setValues({
+    mode: "one",
+    amount: 0,
+    from: "2027-01-01",
+    at: "09:00",
+  });
   expect(writes).toBe(1);
 });
 

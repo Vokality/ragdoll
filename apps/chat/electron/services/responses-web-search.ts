@@ -23,6 +23,29 @@ export interface WebSearchTransport {
     signal?: AbortSignal,
   ): Promise<WebSearchResponse>;
 }
+/**
+ * A source the user can open. One that Lumen cannot show is left out, so it
+ * does not cost the user the answer.
+ */
+function readSource({
+  url,
+  title,
+}: {
+  url: string;
+  title: string;
+}): SourceCitation | undefined {
+  if (!URL.canParse(url)) return undefined;
+  const label = title.trim();
+  // xAI uses the address or a citation number as the title, and OpenAI sends
+  // none for some pages. The site's name reads better than any of these.
+  return sourceCitationSchema.safeParse({
+    url,
+    title: /^(\d*|https?:\/\/\S+)$/i.test(label)
+      ? new URL(url).hostname
+      : label,
+  }).data;
+}
+
 /** The Responses web_search tool defaults to live access and medium context. */
 export class ResponsesWebSearchService implements WebSearchService {
   constructor(
@@ -70,23 +93,14 @@ export class ResponsesWebSearchService implements WebSearchService {
         text.push(part.text);
         for (const annotation of part.annotations) {
           if (annotation.type !== "url_citation") continue;
-          const source = sourceCitationSchema.parse({
-            url: annotation.url,
-            title: annotation.title,
-          });
-          // xAI uses citation numbers as titles. Resolve display labels here,
-          // before the search result reaches the agent or renderer.
-          sources.push({
-            ...source,
-            title: /^\d+$/.test(source.title)
-              ? new URL(source.url).hostname
-              : source.title,
-          });
+          const source = readSource(annotation);
+          if (source) sources.push(source);
         }
       }
     }
-    if (!text.join("").trim() || sources.length === 0)
-      throw new Error("Web search returned no citable answer");
+    // Prices, weather and scores come from the provider's own data feeds, which
+    // answer without linking to a page.
+    if (!text.join("").trim()) throw new Error("Web search returned no answer");
     return {
       text: text.join("\n"),
       sources: [
