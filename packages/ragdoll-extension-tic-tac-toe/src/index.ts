@@ -4,6 +4,7 @@
  * Tools:
  * - tic_tac_toe_start: Start a new game
  * - tic_tac_toe_place: Place the agent's mark
+ * - tic_tac_toe_place_for_user: Place the user's mark where they asked
  * - tic_tac_toe_get_board: Get the current GameSnapshot
  */
 
@@ -67,6 +68,7 @@ export type GetBoardArgs = Record<string, never>;
 export interface TicTacToeToolHandler {
   start(args: StartGameArgs): ToolResult;
   place(args: PlaceMarkArgs): ToolResult | Promise<ToolResult>;
+  placeForUser(args: PlaceMarkArgs): ToolResult | Promise<ToolResult>;
   getBoard(args: GetBoardArgs): ToolResult;
 }
 
@@ -169,6 +171,62 @@ function parsePlaceArgs(
   };
 }
 
+function placeTool(
+  name: string,
+  description: string,
+  place: (args: PlaceMarkArgs) => ToolResult | Promise<ToolResult>,
+): ExtensionTool {
+  return {
+    definition: {
+      type: "function",
+      function: {
+        name,
+        description,
+        parameters: {
+          type: "object",
+          properties: {
+            gameId: {
+              type: "string",
+              description: "Game identifier from the board",
+            },
+            moveIndex: {
+              type: "number",
+              minimum: 0,
+              maximum: 8,
+              description: "Current moveIndex before placing this mark",
+            },
+            row: {
+              type: "number",
+              description: "Row index 0..2, from the top",
+              minimum: 0,
+              maximum: 2,
+            },
+            col: {
+              type: "number",
+              description: "Column index 0..2, from the left",
+              minimum: 0,
+              maximum: 2,
+            },
+          },
+          required: ["row", "col", "gameId", "moveIndex"],
+          additionalProperties: false,
+        },
+      },
+    },
+    validate: (args) => validationResult(parsePlaceArgs(args)),
+    handler: (args) => {
+      const parsed = parsePlaceArgs(args);
+      return parsed.valid
+        ? place(parsed.args)
+        : {
+            success: false,
+            error: parsed.error,
+            retryable: parsed.retryable,
+          };
+    },
+  };
+}
+
 export function createTicTacToeTools(
   handler: TicTacToeToolHandler,
 ): ExtensionTool[] {
@@ -206,56 +264,16 @@ export function createTicTacToeTools(
           : { success: false, error: parsed.error };
       },
     },
-    {
-      definition: {
-        type: "function",
-        function: {
-          name: "tic_tac_toe_place",
-          description:
-            "Place the agent's mark at row/col (0-2). Copy gameId and moveIndex from the triggering event or board. Use legalMoves. Never transfer a move to another turn.",
-          parameters: {
-            type: "object",
-            properties: {
-              gameId: {
-                type: "string",
-                description: "Game identifier from the board",
-              },
-              moveIndex: {
-                type: "number",
-                minimum: 0,
-                maximum: 8,
-                description: "Current moveIndex before placing this mark",
-              },
-              row: {
-                type: "number",
-                description: "Row index 0..2",
-                minimum: 0,
-                maximum: 2,
-              },
-              col: {
-                type: "number",
-                description: "Column index 0..2",
-                minimum: 0,
-                maximum: 2,
-              },
-            },
-            required: ["row", "col", "gameId", "moveIndex"],
-            additionalProperties: false,
-          },
-        },
-      },
-      validate: (args) => validationResult(parsePlaceArgs(args)),
-      handler: (args) => {
-        const parsed = parsePlaceArgs(args);
-        return parsed.valid
-          ? handler.place(parsed.args)
-          : {
-              success: false,
-              error: parsed.error,
-              retryable: parsed.retryable,
-            };
-      },
-    },
+    placeTool(
+      "tic_tac_toe_place",
+      "Place the agent's mark at row/col (0-2). Copy gameId and moveIndex from the triggering event or board. Use legalMoves. Never transfer a move to another turn.",
+      (args) => handler.place(args),
+    ),
+    placeTool(
+      "tic_tac_toe_place_for_user",
+      "Place the user's mark on the square they named in chat, such as “top left” (row 0, col 0) or “the middle” (row 1, col 1). Only play a square the user chose. Then make your own move with tic_tac_toe_place.",
+      (args) => handler.placeForUser(args),
+    ),
     {
       definition: {
         type: "function",
@@ -536,6 +554,51 @@ function createRuntime(
     );
   });
 
+  const placeMark = async (
+    player: Player,
+    { row, col, gameId, moveIndex }: PlaceMarkArgs,
+  ): Promise<ToolResult> => {
+    const checkpoint = manager.getState();
+    if (checkpoint.gameId !== gameId || checkpoint.moveIndex !== moveIndex) {
+      return {
+        success: false,
+        error: "That turn has ended. Do not replay the move.",
+        retryable: false,
+        data: checkpoint,
+      };
+    }
+    const result =
+      player === "agent"
+        ? manager.placeAgentMark(row, col)
+        : manager.placeUserMark(row, col);
+    if (!result.ok) {
+      return {
+        success: false,
+        error: result.error,
+        retryable:
+          result.code === "illegal-move" ||
+          result.code === "invalid-coordinate",
+        data: manager.getState(),
+      };
+    }
+    // Durable end mark for later turns; no start-turn — agent is already mid-turn.
+    if (isFinished(result.state)) {
+      try {
+        await publishOrRollback(manager, checkpoint, result.state, () =>
+          publish("game.ended", result.state, "record-only"),
+        );
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+          retryable: true,
+          data: manager.getState(),
+        };
+      }
+    }
+    return { success: true, data: result.state };
+  };
+
   const handler: TicTacToeToolHandler = {
     start: ({ userMark, firstPlayer }) => ({
       success: true,
@@ -544,44 +607,8 @@ function createRuntime(
         firstPlayer: firstPlayer ?? "user",
       }),
     }),
-    place: async ({ row, col, gameId, moveIndex }) => {
-      const checkpoint = manager.getState();
-      if (checkpoint.gameId !== gameId || checkpoint.moveIndex !== moveIndex) {
-        return {
-          success: false,
-          error: "That turn has ended. Do not replay the move.",
-          retryable: false,
-          data: checkpoint,
-        };
-      }
-      const result = manager.placeAgentMark(row, col);
-      if (!result.ok) {
-        return {
-          success: false,
-          error: result.error,
-          retryable:
-            result.code === "illegal-move" ||
-            result.code === "invalid-coordinate",
-          data: manager.getState(),
-        };
-      }
-      // Durable end mark for later turns; no start-turn — agent is already mid-turn.
-      if (isFinished(result.state)) {
-        try {
-          await publishOrRollback(manager, checkpoint, result.state, () =>
-            publish("game.ended", result.state, "record-only"),
-          );
-        } catch (error) {
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : String(error),
-            retryable: true,
-            data: manager.getState(),
-          };
-        }
-      }
-      return { success: true, data: result.state };
-    },
+    place: (args) => placeMark("agent", args),
+    placeForUser: (args) => placeMark("user", args),
     getBoard: () => ({ success: true, data: manager.getState() }),
   };
 
@@ -610,7 +637,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Tic-Tac-Toe",
-    version: "0.1.0",
+    version: "0.2.0",
     description: "Play a game of tic-tac-toe with your assistant",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: [],

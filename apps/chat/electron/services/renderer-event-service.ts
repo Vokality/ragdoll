@@ -33,6 +33,10 @@ export class RendererEventService {
     this.send(IPC_CHANNELS.onHostPresentationChanged, value);
   }
 
+  notificationsBlockedChanged(blocked: boolean): void {
+    this.send(IPC_CHANNELS.onNotificationsBlockedChanged, blocked);
+  }
+
   toolActivityChanged(activity: ToolActivity | null): void {
     this.send(IPC_CHANNELS.onToolActivityChanged, activity);
   }
@@ -68,6 +72,10 @@ export class RendererEventService {
     this.send(IPC_CHANNELS.onConnectionsChanged);
   }
 
+  scheduledActionsChanged(): void {
+    this.send(IPC_CHANNELS.onScheduledActionsChanged);
+  }
+
   slotsChanged(): void {
     this.send(IPC_CHANNELS.onExtensionSlotsChanged);
   }
@@ -78,13 +86,6 @@ export class RendererEventService {
 
   oauthFailed(event: OAuthFailedEvent): void {
     this.send(IPC_CHANNELS.onOAuthFailed, event);
-  }
-
-  focus(): void {
-    const window = this.getLiveWindow();
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
   }
 
   private send<C extends EventChannel>(

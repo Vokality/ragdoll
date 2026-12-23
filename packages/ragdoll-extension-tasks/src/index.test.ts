@@ -3,6 +3,7 @@ import {
   createRegistry,
   type ExtensionHostCapability,
   type ExtensionHostEnvironment,
+  type HostTimersCapability,
 } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
@@ -11,12 +12,20 @@ import {
 import packageJson from "../package.json" with { type: "json" };
 import { createExtension } from "./index.js";
 
-const REQUIRED_CAPABILITIES = ["storage", "logger"];
+const REQUIRED_CAPABILITIES = ["storage", "logger", "timers"];
+const OPTIONAL_CAPABILITIES = ["dailyActivity", "lifecycle", "notifications"];
+const timers: HostTimersCapability = {
+  setTimeout: () => undefined,
+  clearTimeout: () => undefined,
+  setInterval: () => undefined,
+  clearInterval: () => undefined,
+};
 
 describe("Tasks package boundaries", () => {
   it("rejects corrupt stored state before exposing task tools", async () => {
     const host: ExtensionHostEnvironment = {
       capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
+      timers,
       storage: {
         read: async () => ({
           tasks: [{ id: "bad" }],
@@ -48,16 +57,17 @@ describe("Tasks package boundaries", () => {
     expect(createExtension().manifest.requiredCapabilities).toEqual(
       REQUIRED_CAPABILITIES,
     );
-    expect(descriptor?.optionalCapabilities).toEqual(["dailyActivity"]);
-    expect(createExtension().manifest.optionalCapabilities).toEqual([
-      "dailyActivity",
-    ]);
+    expect(descriptor?.optionalCapabilities).toEqual(OPTIONAL_CAPABILITIES);
+    expect(createExtension().manifest.optionalCapabilities).toEqual(
+      OPTIONAL_CAPABILITIES,
+    );
   });
 
   it("loads its initial state from required host storage", async () => {
     const reads: Array<{ extensionId: string; key: string }> = [];
     const host: ExtensionHostEnvironment = {
       capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
+      timers,
       storage: {
         read: async (extensionId, key) => {
           reads.push({ extensionId, key });
@@ -88,6 +98,7 @@ describe("Tasks package boundaries", () => {
   it("rolls a mutation back when required storage rejects the commit", async () => {
     const host: ExtensionHostEnvironment = {
       capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
+      timers,
       storage: {
         read: async () => undefined,
         write: async () => {
@@ -131,7 +142,8 @@ it("isolates overlapping writes, failed focus and active removal across reload",
   let saved: unknown;
   let writes = 0;
   const host: ExtensionHostEnvironment = {
-    capabilities: new Set(["storage", "logger"]),
+    capabilities: new Set(["storage", "logger", "timers"]),
+    timers,
     logger: { debug() {}, info() {}, warn() {}, error() {} },
     storage: {
       read: async () => structuredClone(saved),
@@ -187,6 +199,7 @@ it("offers open tasks first as references and names a task before removing it", 
   await registry.register(createExtension(), {
     host: {
       capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
+      timers,
       storage: {
         read: async () => undefined,
         write: async () => {},
@@ -196,7 +209,10 @@ it("offers open tasks first as references and names a task before removing it", 
       logger: { debug() {}, info() {}, warn() {}, error() {} },
     },
   });
-  await registry.executeTool("addTask", { text: "Book flights", status: "done" });
+  await registry.executeTool("addTask", {
+    text: "Book flights",
+    status: "done",
+  });
   await registry.executeTool("addTask", { text: "Pack bags" });
   const [{ provider } = { provider: undefined }] =
     registry.getReferenceProviders();

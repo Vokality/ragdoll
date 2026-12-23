@@ -80,11 +80,17 @@ describe("Pomodoro conversation events", () => {
     );
     if (!start) throw new Error("startPomodoro tool was not registered");
 
+    for (const sessionDuration of [0, 2.5, 181, "soon"])
+      expect(start.validate?.({ sessionDuration })).toMatchObject({
+        valid: false,
+        error: "Use whole minutes: 1–180 for a session and 1–60 for a break.",
+      });
+    expect(start.validate?.({ sessionDuration: 25 })).toEqual({ valid: true });
     await start.handler(
-      { sessionDuration: 5, breakDuration: 5 },
+      { sessionDuration: 25, breakDuration: 5 },
       { extensionId: "pomodoro" },
     );
-    jest.advanceTimersByTime(5 * 60 * 1_000);
+    jest.advanceTimersByTime(25 * 60 * 1_000);
     await Promise.resolve();
     jest.advanceTimersByTime(5 * 60 * 1_000);
     await Promise.resolve();

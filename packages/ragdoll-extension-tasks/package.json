@@ -44,10 +44,13 @@
     ],
     "requiredCapabilities": [
       "storage",
-      "logger"
+      "logger",
+      "timers"
     ],
     "optionalCapabilities": [
-      "dailyActivity"
+      "dailyActivity",
+      "lifecycle",
+      "notifications"
     ],
     "entry": "./dist/index.js",
     "canDisable": false

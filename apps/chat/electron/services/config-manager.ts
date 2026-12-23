@@ -8,11 +8,12 @@
  * - Provides HostConfigCapability to extensions
  */
 
-import type {
-  ConfigSchema,
-  ConfigValues,
-  ExtensionConfigStatus,
-  HostConfigCapability,
+import {
+  validateConfigValues,
+  type ConfigSchema,
+  type ConfigValues,
+  type ExtensionConfigStatus,
+  type HostConfigCapability,
 } from "@vokality/ragdoll-extensions";
 import type { ServiceLogger } from "./service-logger.js";
 
@@ -276,6 +277,11 @@ export class ConfigManager implements HostConfigCapability {
       if (!validValues.includes(value)) {
         return `${key} must be one of: ${validValues.join(", ")}`;
       }
+    }
+
+    if (field.type === "date" || field.type === "time") {
+      const result = validateConfigValues({ [key]: field }, { [key]: value });
+      if (!result.success) return result.error;
     }
 
     return null;

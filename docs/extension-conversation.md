@@ -20,12 +20,12 @@ The renderer never receives a question’s private `state` or a reference’s te
 
 ## Questions
 
-1. A tool returns `inputRequired`, or `AppToolService` finds that a `destructive` tool has no approval yet.
+1. A tool returns `inputRequired`, or `ExtensionManager` finds that a `destructive` tool has no approval yet. Tools from the built-in extensions (Character, Tasks, Working List and Notes) are approved in advance for turns the user started.
 2. Lumen saves the question with the tool execution and ends the turn. Later calls from the same round are not run.
 3. The answer is checked against the question and saved once. A second answer is refused.
 4. The same tool runs again with the answer and its `state`. The model then sees one finished call.
 
-Skipping a question or choosing **Don’t allow** completes the call as failed, with the reason. Sending a new message closes open questions. A restart keeps them. An event turn has no user to ask, so a tool that asks there fails.
+Skipping a question or choosing **Don’t allow** completes the call as failed, with the reason. Sending a new message closes open questions. A restart keeps them. An event turn has no user to ask, so a tool that asks there fails. Advance approval doesn’t apply there either, so a background turn can’t delete a task or a note.
 
 ## Live context
 
@@ -41,4 +41,4 @@ A message can hold 10 references and five files. Images are PNG or JPEG up to 10
 
 ## Notifications
 
-A notification opens its card when selected. `slotId` picks the card, and defaults to the extension’s only one. The registry checks that the extension owns it.
+A notification opens its card when selected. `slotId` picks the card, and defaults to the extension’s only one. The registry checks that the extension owns it. The system can refuse to show a notification, and Lumen then tells the user in the chat window. Extensions aren’t told, so keep anything the user must see on the card too.

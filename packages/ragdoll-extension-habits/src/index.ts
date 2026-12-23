@@ -23,7 +23,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id,
     name: "Habit companion",
-    version: "0.1.0",
+    version: "0.2.0",
     description:
       "Build routines with check-ins, streaks and optional reminders",
     requiredCapabilities: ["storage", "logger", "timers"],
@@ -98,6 +98,10 @@ async function createRuntime(
       : "No habits due today";
     return { habits, label, remaining };
   }
+  function requireNewName(habits: Habit[], name: string) {
+    if (habits.some((h) => h.name.toLowerCase() === name.toLowerCase()))
+      throw new Error("You already have this habit.");
+  }
   async function add(name: string, schedule: Habit["schedule"]) {
     const habit: Habit = {
       id: crypto.randomUUID(),
@@ -107,27 +111,45 @@ async function createRuntime(
       started: localDay(),
     };
     await store.update((old) => {
-      if (
-        old.habits.some(
-          (h) => h.name.toLowerCase() === habit.name.toLowerCase(),
-        )
-      )
-        throw new Error("You already have this habit.");
+      requireNewName(old.habits, habit.name);
       if (old.habits.length >= 100)
         throw new Error("Remove a habit to make room for a new one.");
       return { ...old, habits: [...old.habits, habit] };
     });
     return progress(habit);
   }
-  async function change(key: string, edit: (h: Habit) => Habit | null) {
+  async function change(
+    key: string,
+    edit: (h: Habit, habits: Habit[]) => Habit | null,
+  ) {
     return store.update((old) => {
       if (!old.habits.some((h) => h.id === key))
         throw new Error("Habit no longer available.");
       return {
         ...old,
-        habits: old.habits.flatMap((h) => (h.id === key ? (edit(h) ?? []) : h)),
+        habits: old.habits.flatMap((h) =>
+          h.id === key ? (edit(h, old.habits) ?? []) : h,
+        ),
       };
     });
+  }
+  async function edit(
+    key: string,
+    { name, schedule }: Partial<Pick<Habit, "name" | "schedule">>,
+  ) {
+    await change(key, (h, habits) => {
+      if (name)
+        requireNewName(
+          habits.filter((other) => other !== h),
+          name,
+        );
+      return {
+        ...h,
+        name: name ?? h.name,
+        schedule: schedule ?? h.schedule,
+      };
+    });
+    return report();
   }
   async function check(key: string, done: boolean) {
     const day = localDay();
@@ -379,6 +401,50 @@ async function createRuntime(
         async (args) => {
           await check(args.id, args.done);
           return report();
+        },
+      ),
+      validatedTool(
+        "update_habit",
+        "Rename a habit or change its schedule by id. Its check-ins are kept.",
+        {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            name: { type: "string", maxLength: 72 },
+            schedule: { type: "string", enum: frequency.options },
+          },
+          required: ["id"],
+          additionalProperties: false,
+        },
+        z.strictObject({
+          id: z.uuid(),
+          name: title.optional(),
+          schedule: frequency.optional(),
+        }),
+        ({ id: key, ...changes }) => edit(key, changes),
+      ),
+      validatedTool(
+        "remove_habit",
+        "Remove a habit and its check-in history by id.",
+        {
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+          additionalProperties: false,
+        },
+        z.strictObject({ id: z.uuid() }),
+        async (args) => {
+          await change(args.id, () => null);
+          return report();
+        },
+        {
+          effect: "destructive",
+          confirmation: (args) => {
+            const habit = store.get().habits.find((h) => h.id === args.id);
+            return habit
+              ? `Remove the habit “${habit.name}” and its check-in history?`
+              : "Remove this habit?";
+          },
         },
       ),
     ],

@@ -106,6 +106,14 @@ function FormField({
             onChange(Number.isNaN(next) ? undefined : next);
           }}
         />
+      ) : field.type === "date" || field.type === "time" ? (
+        <input
+          {...text}
+          type={field.type}
+          value={typeof value === "string" ? value : ""}
+          {...(field.type === "date" ? { min: field.min, max: field.max } : {})}
+          onChange={(event) => onChange(event.currentTarget.value || undefined)}
+        />
       ) : (field.maxLength ?? 0) > MULTILINE_LENGTH ? (
         <textarea
           {...text}

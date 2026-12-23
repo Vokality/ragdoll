@@ -293,9 +293,7 @@ function PanelContent({
         </PanelLayout>
       );
     case "form":
-      return (
-        <FormPanel key={panel.formId} config={panel} onClose={onClose} />
-      );
+      return <FormPanel key={panel.formId} config={panel} onClose={onClose} />;
     case "document":
       return <DocumentPanel config={panel} onClose={onClose} />;
     case "list":
@@ -506,6 +504,11 @@ function FormPanel({
   const [values, setValues] = useState(() => initialFormValues(config.fields));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const submission = usePanelAction();
+  const failure = useRef<HTMLParagraphElement>(null);
+  // The end of a long form is out of sight on a compact card.
+  useEffect(() => {
+    if (submission.error) failure.current?.scrollIntoView({ block: "nearest" });
+  }, [submission.error]);
   const { onSubmit } = config;
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -567,7 +570,7 @@ function FormPanel({
           }
         />
         {submission.error && (
-          <p className="slot-panel-error" role="alert">
+          <p ref={failure} className="slot-panel-error" role="alert">
             {submission.error}
           </p>
         )}

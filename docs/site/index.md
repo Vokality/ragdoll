@@ -9,7 +9,7 @@ Use the Cards menu to open any of the eleven built-in cards. You can also ask Lu
 </figure>
 <figure>
 <img src="./public/screenshots/lumen-tasks.png" alt="Milo shows a checklist with croissants, a thermos and a blanket." width="450" height="720">
-<figcaption><strong>Tasks</strong> turns a request into a checklist. Select a task to focus on it or tick the box to finish it.</figcaption>
+<figcaption><strong>Tasks</strong> turns a request into a checklist. Tick the box to finish a task, or select it to set a reminder.</figcaption>
 </figure>
 <figure>
 <img src="./public/screenshots/lumen-garden.png" alt="Maple tends two flowers and a violet one step away from blooming." width="450" height="720">

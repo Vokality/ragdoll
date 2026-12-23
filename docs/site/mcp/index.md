@@ -50,6 +50,6 @@ Apps don’t get a card in the toolbar. For that, write a [Ragdoll extension](..
 | Disconnect              | Blocks the agent and deletes the local credentials.                |
 | Remove                  | Deletes the connection and its credentials.                        |
 
-Connections with agent access on reconnect when Lumen starts. If the provider asks you to sign in again, reconnect from Settings. Changing a connection's endpoint or authentication discards its old credentials.
+Connections with agent access on reconnect when Lumen starts, when your computer wakes or comes back online, and when Lumen next uses them. If the provider asks you to sign in again, Lumen tells you in chat. Sign in from Settings. Changing a connection's endpoint or authentication discards its old credentials.
 
 [Authentication and access](./authentication.md) covers what providers need to support.

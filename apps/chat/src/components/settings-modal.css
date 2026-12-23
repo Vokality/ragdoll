@@ -60,7 +60,8 @@
   background: var(--mint);
   color: var(--on-mint);
 }
-[data-settings-page="provider"] .settings-symbol {
+:is([data-settings-page="scheduled"], [data-settings-page="provider"])
+  .settings-symbol {
   background: var(--sky);
   color: var(--on-sky);
 }

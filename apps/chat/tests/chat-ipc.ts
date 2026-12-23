@@ -118,6 +118,7 @@ export async function verifyChatIpc(preload: string): Promise<void> {
       getTool: () => mapTool,
       reviewCall: () => ({ tool: mapTool, toolTitle: "Map", approval: null }),
       allowTool: async () => ({ success: true }),
+      restore: async () => undefined,
       call: async (_id, name) => ({
         content: [{ type: "text", text: `${name} done` }],
       }),

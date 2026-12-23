@@ -50,3 +50,29 @@ it("keeps the schedule when removal is cancelled and rejects a stale delete", as
   );
   await stop?.();
 });
+
+it("renames, reschedules and removes a habit from chat", async () => {
+  const host = companionHost();
+  const { panel, runTool, stop } = await host.start(createExtension());
+  await panel().onSubmit?.("Stretch");
+  await panel().onSubmit?.("Read");
+  const [stretch, read] = panel().items ?? [];
+  await runTool("check_habit", { id: stretch?.id, done: true });
+
+  const renamed = await runTool("update_habit", {
+    id: stretch?.id,
+    name: "Morning stretch",
+  });
+  expect(renamed.data).toMatchObject({
+    habits: [{ name: "Morning stretch", streak: 1, schedule: "daily" }, {}],
+  });
+  await runTool("update_habit", { id: read?.id, schedule: "weekdays" });
+  expect(panel().items?.[1]?.sublabel).toStartWith("weekdays");
+  expect(
+    await runTool("update_habit", { id: read?.id, name: "morning STRETCH" }),
+  ).toMatchObject({ success: false, error: "You already have this habit." });
+
+  await runTool("remove_habit", { id: read?.id });
+  expect(panel().items?.map(({ label }) => label)).toEqual(["Morning stretch"]);
+  await stop?.();
+});

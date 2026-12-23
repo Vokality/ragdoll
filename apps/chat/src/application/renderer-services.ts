@@ -2,6 +2,7 @@ import { DEFAULT_CHARACTER_SETTINGS } from "../../shared/character";
 import type { ElectronAPI } from "../../shared/ipc";
 import { ExperienceService } from "./experience-service";
 import { ConnectionManagementService } from "./connection-management-service";
+import { ScheduledActionService } from "./scheduled-action-service";
 import { AppService } from "./app-service";
 import { CharacterCommandService } from "./character-command-service";
 import { ChatService } from "./chat-service";
@@ -26,6 +27,7 @@ export interface RendererServices {
   draftMaterials: DraftMaterialService;
   extensions: ExtensionManagementService;
   connections: ConnectionManagementService;
+  scheduled: ScheduledActionService;
   reportError(error: unknown): void;
 }
 
@@ -54,6 +56,7 @@ export function createRendererServices(api: ElectronAPI): RendererServices {
     ),
     extensions: new ExtensionManagementService(api),
     connections: new ConnectionManagementService(api),
+    scheduled: new ScheduledActionService(api),
     reportError,
   };
 }

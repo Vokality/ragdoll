@@ -15,6 +15,7 @@ import {
   CONVERSATION_EVENT_TYPE_PATTERN,
   presetIconSchema,
   REQUIRED_TOOL_NAME_PATTERN,
+  scheduleSchema,
 } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 
@@ -53,13 +54,25 @@ export const extensionConversationEventSchema = z.strictObject({
   occurredAt: z.number().int().nonnegative(),
 });
 
-export const appConversationEventSchema = extensionConversationEventSchema
+const appEventSchema = extensionConversationEventSchema
   .omit({ extensionId: true, requiredToolName: true })
-  .extend({
-    kind: z.literal("app-event"),
-    type: z.enum(["app.onboarding", "app.focused"]),
-  });
+  .extend({ kind: z.literal("app-event") });
+/** One run of a scheduled action. The payload keeps what Lumen was asked then. */
+const scheduledRunEventSchema = appEventSchema.extend({
+  type: z.literal("app.scheduled"),
+  payload: z.strictObject({
+    actionId: z.uuid(),
+    title: z.string(),
+    instructions: z.string(),
+    schedule: scheduleSchema,
+  }),
+});
+export const appConversationEventSchema = z.discriminatedUnion("type", [
+  appEventSchema.extend({ type: z.enum(["app.onboarding", "app.focused"]) }),
+  scheduledRunEventSchema,
+]);
 export type AppConversationEvent = z.infer<typeof appConversationEventSchema>;
+export type ScheduledRunEvent = z.infer<typeof scheduledRunEventSchema>;
 export type AgentConversationEvent =
   ExtensionConversationEvent | AppConversationEvent;
 export function isAgentConversationEvent(
@@ -83,6 +96,7 @@ export const persistedToolResultSchema = z.strictObject({
   data: z.json().optional(),
   error: z.string().optional(),
   retryable: z.boolean().optional(),
+  noEffect: z.boolean().optional(),
 });
 
 export const toolExecutionOriginSchema = z.discriminatedUnion("type", [
@@ -205,6 +219,35 @@ export function isExtensionConversationEvent(
   entry: ConversationEntry,
 ): entry is ExtensionConversationEvent {
   return "kind" in entry && entry.kind === "extension-event";
+}
+
+export function isScheduledRun(
+  entry: ConversationEntry,
+): entry is ScheduledRunEvent {
+  return (
+    "kind" in entry &&
+    entry.kind === "app-event" &&
+    entry.type === "app.scheduled"
+  );
+}
+
+/**
+ * What one turn may read. An event still waiting for its own turn is left out,
+ * so this turn does not do that work as well.
+ */
+export function conversationForTurn(
+  {
+    conversation,
+    pendingAgentTurns,
+  }: {
+    conversation: readonly ConversationEntry[];
+    pendingAgentTurns: readonly PendingAgentTurn[];
+  },
+  trigger?: AgentConversationEvent,
+): ConversationEntry[] {
+  const waiting = new Set(pendingAgentTurns.map((job) => job.triggerEventId));
+  if (trigger) waiting.delete(trigger.id);
+  return conversation.filter((entry) => !waiting.has(entry.id));
 }
 
 export function isConversationView(

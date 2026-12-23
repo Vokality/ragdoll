@@ -820,6 +820,60 @@ describe("ExtensionManager built-in boundaries", () => {
     await manager.destroy();
   });
 
+  it("lets built-in extensions delete what the user asked for without another question", async () => {
+    const removed: string[] = [];
+    const deleting = (id: string) =>
+      createExtension({
+        id,
+        name: id,
+        version: "1.0.0",
+        tools: [
+          {
+            effect: "destructive",
+            definition: {
+              type: "function",
+              function: {
+                name: `${id}_delete`,
+                description: "Delete an item",
+                parameters: { type: "object", properties: {} },
+              },
+            },
+            handler: () => {
+              removed.push(id);
+              return { success: true };
+            },
+          },
+        ],
+      });
+    const manager = createManager(undefined, [
+      {
+        descriptor: descriptor("builtin", ["tools"], { name: "builtin" }),
+        createExtension: () => deleting("builtin"),
+      },
+    ]);
+    await manager.initialize();
+    await manager.getRegistry().register(deleting("installed"), {
+      host: { capabilities: new Set() },
+    });
+
+    expect(await manager.executeTool("builtin_delete", {})).toEqual({
+      success: true,
+    });
+    expect(removed).toEqual(["builtin"]);
+
+    // Installed extensions ask, and nothing is deleted in the background.
+    for (const [name, options] of [
+      ["installed_delete", {}],
+      ["builtin_delete", { background: true }],
+    ] as const)
+      expect(await manager.executeTool(name, {}, options)).toMatchObject({
+        status: "input-required",
+        request: { kind: "approval" },
+      });
+    expect(removed).toEqual(["builtin"]);
+    await manager.destroy();
+  });
+
   it("grants conversation events only when declared and binds the source extension", async () => {
     const published: Array<{ extensionId: string; type: string }> = [];
     let undeclaredCapabilityWasPresent = false;

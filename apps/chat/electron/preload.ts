@@ -42,6 +42,10 @@ function subscribe<C extends EventChannel>(channel: C) {
 contextBridge.exposeInMainWorld("electronAPI", {
   getHostPresentation: request(IPC_CHANNELS.getHostPresentation),
   onHostPresentationChanged: subscribe(IPC_CHANNELS.onHostPresentationChanged),
+  getNotificationsBlocked: request(IPC_CHANNELS.getNotificationsBlocked),
+  onNotificationsBlockedChanged: subscribe(
+    IPC_CHANNELS.onNotificationsBlockedChanged,
+  ),
   refreshConnectivity: request(IPC_CHANNELS.refreshConnectivity),
   getToolActivity: request(IPC_CHANNELS.getToolActivity),
   onToolActivityChanged: subscribe(IPC_CHANNELS.onToolActivityChanged),
@@ -59,6 +63,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   removeConnection: request(IPC_CHANNELS.removeConnection),
   resetConnectionApprovals: request(IPC_CHANNELS.resetConnectionApprovals),
   onConnectionsChanged: subscribe(IPC_CHANNELS.onConnectionsChanged),
+  getScheduledActions: request(IPC_CHANNELS.getScheduledActions),
+  cancelScheduledAction: request(IPC_CHANNELS.cancelScheduledAction),
+  onScheduledActionsChanged: subscribe(IPC_CHANNELS.onScheduledActionsChanged),
   getModelProviders: request(IPC_CHANNELS.getModelProviders),
   selectModelProvider: request(IPC_CHANNELS.selectModelProvider),
   hasApiKey: request(IPC_CHANNELS.hasApiKey),

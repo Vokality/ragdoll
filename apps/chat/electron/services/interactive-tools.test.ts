@@ -1,4 +1,8 @@
-import { noAttachments, noMaterials, textDraft } from "../test-support/messages.js";
+import {
+  noAttachments,
+  noMaterials,
+  textDraft,
+} from "../test-support/messages.js";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   createExtension,
@@ -7,16 +11,14 @@ import {
   type ExtensionView,
   type SlotStateStore,
 } from "@vokality/ragdoll-extensions";
-import {
-  isToolExecution,
-  isConversationView,
-} from "../domain/conversation.js";
+import { isToolExecution, isConversationView } from "../domain/conversation.js";
 import type { ConversationInputItem } from "../../shared/tool-input.js";
 import type {
   ConversationItem,
   ConversationViewChange,
 } from "../../shared/conversation.js";
 import type { ToolActivity } from "../../shared/extensions.js";
+import { defineBuiltInExtension } from "../built-in-extensions.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { createTestExtensionManager } from "../test-support/test-extension-manager.js";
@@ -29,7 +31,10 @@ import {
 import { ChatApplicationService } from "./chat-application-service.js";
 import { ConversationEventService } from "./conversation-event-service.js";
 import { ConversationViewService } from "./conversation-view-service.js";
-import type { ExtensionManager } from "./extension-manager.js";
+import type {
+  BuiltInExtensionDefinition,
+  ExtensionManager,
+} from "./extension-manager.js";
 import { ToolActivityService } from "./tool-activity-service.js";
 import { ToolHistoryService } from "./tool-history-service.js";
 
@@ -62,7 +67,10 @@ const tool = (
 });
 
 /** Lets the model decide about something an extension reported. */
-async function runEvent({ storage, chat }: Awaited<ReturnType<typeof startApp>>) {
+async function runEvent({
+  storage,
+  chat,
+}: Awaited<ReturnType<typeof startApp>>) {
   await new ConversationEventService(storage, {
     createId: () => crypto.randomUUID(),
     now: Date.now,
@@ -92,8 +100,9 @@ async function startApp(
   extension: { tools: ExtensionTool[]; views?: ExtensionView[] },
   replies: (ResponseRound | string)[],
   storage: Storage = createInMemoryStorageRepository(),
+  builtInExtensions: readonly BuiltInExtensionDefinition[] = [],
 ) {
-  const manager = createTestExtensionManager();
+  const manager = createTestExtensionManager({ builtInExtensions });
   await manager.initialize();
   await manager.getRegistry().register(
     createExtension({
@@ -149,7 +158,9 @@ async function startApp(
   const question = async (): Promise<ConversationInputItem> => {
     const item = (await chat.getConversation()).find(
       (candidate): candidate is ConversationInputItem =>
-        "kind" in candidate && candidate.kind === "input" && !candidate.response,
+        "kind" in candidate &&
+        candidate.kind === "input" &&
+        !candidate.response,
     );
     if (!item) throw new Error("No open question");
     return item;
@@ -228,7 +239,9 @@ describe("questions from tools", () => {
     const first = await startApp({ tools: [schedule(seen)] }, [
       call("schedule"),
     ]);
-    expect(await first.chat.sendMessage(textDraft("Book the dentist"), events)).toEqual({
+    expect(
+      await first.chat.sendMessage(textDraft("Book the dentist"), events),
+    ).toEqual({
       success: true,
     });
     const asked = await first.question();
@@ -255,9 +268,9 @@ describe("questions from tools", () => {
     expect(await restarted.question()).toEqual(asked);
 
     const answer = { action: "submit", values: { day: "Friday" } } as const;
-    expect(
-      await restarted.chat.answerQuestion(target, answer, events),
-    ).toEqual({ success: true });
+    expect(await restarted.chat.answerQuestion(target, answer, events)).toEqual(
+      { success: true },
+    );
     expect(seen).toEqual([
       { values: { day: "Friday" }, state: { draft: "Dentist" } },
     ]);
@@ -272,6 +285,52 @@ describe("questions from tools", () => {
       await restarted.chat.answerQuestion(target, answer, events),
     ).toMatchObject({ success: false });
     expect(seen).toHaveLength(1);
+  });
+
+  it("asks again when the tool can't use an answer", async () => {
+    const ask = (message: string) =>
+      ({
+        success: false,
+        inputRequired: {
+          message,
+          fields: { time: { type: "time", label: "Time", required: true } },
+        },
+      }) as const;
+    const app = await startApp(
+      {
+        tools: [
+          tool("remind", (_args, { input }) =>
+            !input
+              ? ask("What time?")
+              : input.values.time === "09:00"
+                ? ask("That time has already passed.")
+                : { success: true, data: input.values },
+          ),
+        ],
+      },
+      [call("remind"), "I'll remind you."],
+    );
+    await app.chat.sendMessage(textDraft("Remind me"), events);
+    const submit = async (time: string) => {
+      const { executionId, index } = await app.question();
+      return app.chat.answerQuestion(
+        { executionId, index },
+        { action: "submit", values: { time } },
+        events,
+      );
+    };
+    expect(await submit("09:00")).toEqual({ success: true });
+    expect((await app.question()).request.message).toContain("already passed");
+    expect(await submit("9 pm")).toMatchObject({ success: false });
+    expect(await submit("21:00")).toEqual({ success: true });
+    expect(executions(app.storage)).toMatchObject([
+      {
+        outcome: {
+          status: "completed",
+          result: { success: true, data: { time: "21:00" } },
+        },
+      },
+    ]);
   });
 
   it("drops an open question when the user sends a message instead", async () => {
@@ -508,15 +567,66 @@ describe("destructive tools", () => {
   it("does not run or ask while the user is not in a conversation turn", async () => {
     const deleted: unknown[] = [];
     const app = await setup(
-      [
-        call("delete_note", { title: "Groceries" }),
-        call("lumen_event_silent"),
-      ],
+      [call("delete_note", { title: "Groceries" }), call("lumen_event_silent")],
       deleted,
     );
     await runEvent(app);
     expect(deleted).toEqual([]);
     await expect(app.question()).rejects.toThrow("No open question");
+    expect(JSON.stringify(app.requests.at(-1))).toContain(
+      "not run because it needs the user",
+    );
+  });
+
+  it("deletes from a built-in extension only in a turn the user started", async () => {
+    const deleted: unknown[] = [];
+    const builtIn = defineBuiltInExtension(
+      {
+        name: "@example/built-in",
+        version: "1.0.0",
+        ragdollExtension: {
+          id: "built-in",
+          name: "Built in",
+          description: "A built-in extension",
+          entry: "./index.js",
+          capabilities: ["tools"],
+          requiredCapabilities: [],
+          optionalCapabilities: [],
+          canDisable: false,
+        },
+      },
+      () =>
+        createExtension({
+          id: "built-in",
+          name: "Built in",
+          version: "1.0.0",
+          tools: [
+            tool(
+              "delete_task",
+              async ({ title }) => {
+                deleted.push(title);
+                return { success: true };
+              },
+              { effect: "destructive" },
+            ),
+          ],
+        }),
+    );
+    const app = await startApp(
+      { tools: [tool("noop", async () => ({ success: true }))] },
+      [
+        call("delete_task", { title: "Groceries" }),
+        "Deleted.",
+        call("delete_task", { title: "Rent" }),
+        call("lumen_event_silent"),
+      ],
+      createInMemoryStorageRepository(),
+      [builtIn],
+    );
+    await app.chat.sendMessage(textDraft("Delete groceries"), events);
+    expect(deleted).toEqual(["Groceries"]);
+    await runEvent(app);
+    expect(deleted).toEqual(["Groceries"]);
     expect(JSON.stringify(app.requests.at(-1))).toContain(
       "not run because it needs the user",
     );

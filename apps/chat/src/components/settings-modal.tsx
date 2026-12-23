@@ -14,6 +14,8 @@ import {
   ConnectionsSection,
   type ConnectionsNavigation,
 } from "./connections-section";
+import { ScheduledSection } from "./scheduled-section";
+import type { ScheduledActionService } from "../application/scheduled-action-service";
 import type { ConnectionManagementService } from "../application/connection-management-service";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ExtensionConfigModal } from "./extension-config-modal";
@@ -34,11 +36,13 @@ interface SettingsModalProps extends AppearanceSettingsProps {
   onConfigureProvider: () => void;
   service: ExtensionManagementService;
   connections: ConnectionManagementService;
+  scheduled: ScheduledActionService;
 }
 
 type SettingsPage =
   | "home"
   | "profile"
+  | "scheduled"
   | "appearance"
   | "connections"
   | "extensions"
@@ -55,6 +59,11 @@ const SETTINGS_PAGES: Record<
   profile: {
     title: "About you",
     description: "Memory and check-ins",
+    parent: "home",
+  },
+  scheduled: {
+    title: "Scheduled",
+    description: "What Lumen will do later",
     parent: "home",
   },
   appearance: {
@@ -101,6 +110,7 @@ const SETTINGS_PAGES: Record<
 type MenuPage = Exclude<SettingsPage, "home">;
 const ROOT_PAGES: MenuPage[] = [
   "profile",
+  "scheduled",
   "appearance",
   "connections",
   "extensions",
@@ -128,6 +138,7 @@ function SettingsContent({
   onConfigureProvider,
   service,
   connections,
+  scheduled,
 }: SettingsModalProps) {
   const [detail, setDetail] = useState<string>();
   const [page, setPage] = useState<SettingsPage>("home");
@@ -196,6 +207,8 @@ function SettingsContent({
         return menu(EXTENSION_PAGES);
       case "profile":
         return <ProfileSection service={experience} />;
+      case "scheduled":
+        return <ScheduledSection service={scheduled} />;
       case "connections":
         return (
           <ConnectionsSection

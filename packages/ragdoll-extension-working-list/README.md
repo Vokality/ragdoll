@@ -6,4 +6,5 @@ snapshot of current work, not a live inbox.
 
 State is a Zod-validated document. Mutations write storage first, then update
 the slot. Selecting an item publishes `list.item.selected` so the agent can
-continue with that row. Clearing the list does not call remote tools.
+continue with that row. Finished rows are ticked off, on the card or with
+`working_list_check_item`, and stay until they are removed. Clearing the list does not call remote tools.

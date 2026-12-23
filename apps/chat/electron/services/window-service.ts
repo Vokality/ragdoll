@@ -1,7 +1,7 @@
 import type { HostAppWindow } from "@vokality/ragdoll-extensions";
 import { pathToFileURL } from "node:url";
 import { isAuthorizedRenderer } from "../ipc/renderer-authority.js";
-import { BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { MainProcessConfig } from "../main-process-config.js";
 import type { ExternalNavigationService } from "./external-navigation-service.js";
 import type { RendererEventService } from "./renderer-event-service.js";
@@ -122,7 +122,15 @@ export class WindowService {
     return Boolean(this.window && !this.window.isDestroyed());
   }
 
+  /**
+   * Bring Lumen in front of other apps. Only for something the user just did,
+   * such as choosing a notification or signing in from the browser.
+   */
   focus(): void {
-    this.rendererEvents.focus();
+    const window = this.window;
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    app.focus({ steal: true });
   }
 }

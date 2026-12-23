@@ -79,6 +79,8 @@ sends or saves authoritative conversation history.
 - User turns and event turns never execute concurrently.
 - A pending event job is removed in the same update that stores its outcome.
 - Failed event turns remain pending and can be resumed after restart.
+- A message or answer from the user goes ahead of queued event turns. A turn that is already running finishes first.
+- An event that is still waiting for its own turn is left out of the context of every other turn, so its work is not done twice.
 - A failed or interrupted event turn does not block the jobs queued behind it; a job whose trigger event no longer exists is dropped.
 - Clearing the conversation clears both entries and pending turns.
 - Internal events are never exposed through the renderer conversation DTO.
@@ -149,8 +151,24 @@ See OpenAI's [function-calling guide](https://developers.openai.com/api/docs/gui
 
 ## App events and personal context
 
-Lumen also publishes host-owned `app-event` entries for `app.onboarding` and `app.focused`. They use the existing durable queue and model respond/silent decisions but have no extension identity or required extension tool; extensions cannot publish this kind. Introduction completion is persisted with its event disposition. Failed introductions remain pending for retry.
+Lumen also publishes host-owned `app-event` entries for `app.onboarding`, `app.focused` and `app.scheduled`. They use the existing durable queue and model respond/silent decisions but have no extension identity or required extension tool; extensions cannot publish this kind. Introduction completion is persisted with its event disposition. Failed introductions remain pending for retry.
 
 `profile` (preferred name, optional short notes, and check-in preference) and `experience` (introduction completion, first successful useful tool, focus cooldown) are separate validated storage domains outside the conversation. Clearing conversation never clears them. Settings edits use a revision check to avoid overwriting concurrent agent memories. User turns can use `lumen_update_profile`; background turns cannot write personal memory. Each turn receives the preferred name, up to 50 working facts, and a long-term summary/count as data, not instructions. Long-term facts have no count cap and are retrieved through paginated `lumen_search_memory` (10 facts per page). `lumen_update_profile` requires a memory tier for remember/move; its use action records IDs actually relied upon, not mere context exposure. Facts carry created/last-used timestamps. Working overflow archives the least recently used fact atomically. Original notes migrate to working memory with their IDs intact. Long-term content changes invalidate the summary immediately; an internal model request rebuilds it in batches of 50 with a 2000-character output limit; a longer result is cut at the last whole word that fits rather than rejected. Summary writes compare current long-term content to the source snapshot, so concurrent edits cannot publish stale summaries. Failed generation leaves a pending summary and retries next turn without losing facts. No summary request is added to chat history. Settings preserve host-owned timestamps and use revision checks.
+
+### Scheduled actions
+
+`scheduledActions` holds what the user asked Lumen to do later: a title, self-contained instructions and a `Schedule` from `@vokality/ragdoll-extensions`. It is a separate storage domain, so clearing the conversation keeps it. `ScheduledActionService` watches the next occurrence. When it comes due, one storage update appends an `app.scheduled` event and its pending job. The event copies the instructions, so the run does what was agreed at that time.
+
+The action keeps its due occurrence until the run ends. The update that removes the job also moves a repeating action to its next occurrence, or removes one that does not repeat. These rules follow from that:
+
+- An action has at most one queued run. Occurrences missed while Lumen was closed, asleep or offline become one run, which is told it is late after five minutes.
+- Clearing the conversation empties the queue. An action that is still due is queued again.
+- Cancelling or changing an action withdraws a run that has not started.
+- A failed run stays pending like any other event turn. The user is notified once per run. A run with an unknown or failed tool outcome is not repeated: the action moves on and the user is told to check. A failure marked `noEffect` changed nothing, so it does not count. Lumen marks failed reads, failed web searches and tools that needed an answer this way.
+- A run that stopped partway, for example when the connection dropped, continues from its recorded steps when it is retried. It tries failed steps again.
+
+`app.scheduled` always starts a turn. The check-in preference and the 15-minute expiry apply only to `app.focused`. As in every event turn, a tool that needs an answer or approval does not run. That includes deleting tasks and notes, which needs no approval in a user turn. `lumen_schedule_action`, `lumen_change_scheduled_action` and `lumen_cancel_scheduled_action` work only in user turns, so a run cannot extend its own schedule.
+
+### Check-ins
 
 Native window blur/focus callbacks admit a focus event only after 15 minutes away, once per four hours, after a successful useful action, with check-ins enabled, and with no active or pending turn. Stale focus events expire after 15 minutes. Timer/focus check-ins can be disabled independently of other extension-event turns. Actual agent lifecycle events drive renderer busy state and character reactions; no assistant messages or memories are synthesized by the host.

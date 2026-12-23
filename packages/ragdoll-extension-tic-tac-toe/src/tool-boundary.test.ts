@@ -12,6 +12,7 @@ it("rejects malformed game arguments without reaching game handlers and preserve
       calls.push(args);
       return { success: true };
     },
+    placeForUser: () => ({ success: true }),
     getBoard: () => ({ success: true }),
   });
   const start = tools.find(

@@ -158,7 +158,7 @@ flowchart LR
 
 A tool can wait for the user. The question is saved with its execution, the turn ends, and the answer resumes the same call, including after a restart. A new message closes open questions. See [extensions in the conversation](docs/extension-conversation.md) for the contracts and data flow.
 
-Extension events and check-ins persist their trigger and pending job together. A new scheduling request during the last storage read causes another scan before the worker goes idle. Failed jobs stay pending for a later batch. Shutdown stops accepting turns, interrupts the active turn and waits for outstanding work before unloading extensions.
+Extension events, check-ins and [scheduled actions](docs/conversation-events.md#scheduled-actions) persist their trigger and pending job together. A new scheduling request during the last storage read causes another scan before the worker goes idle. Failed jobs stay pending for a later batch. Shutdown stops accepting turns, interrupts the active turn and waits for outstanding work before unloading extensions.
 
 [`projectVisibleConversation`](apps/chat/electron/domain/conversation.ts) selects the latest 100 messages, views and questions, normalizes legacy citations and omits other tool executions and event records. The full history remains available to the agent. The renderer counts a live reply within the same limit.
 

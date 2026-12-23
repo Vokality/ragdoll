@@ -1,7 +1,16 @@
 import type { ComponentProps } from "react";
 
 export type TextInputProps = Omit<ComponentProps<"input">, "type"> & {
-  type?: "text" | "password" | "email" | "url" | "tel" | "search" | "number";
+  type?:
+    | "text"
+    | "password"
+    | "email"
+    | "url"
+    | "tel"
+    | "search"
+    | "number"
+    | "date"
+    | "time";
 };
 
 export function TextInput({

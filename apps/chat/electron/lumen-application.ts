@@ -27,6 +27,8 @@ import { AttachmentService } from "./services/attachment-service.js";
 import { MessageMaterialService } from "./services/message-material-service.js";
 import { ReferenceService } from "./services/reference-service.js";
 import { LiveContextService } from "./services/live-context-service.js";
+import { ScheduledActionService } from "./services/scheduled-action-service.js";
+import { ScheduledActionToolService } from "./services/scheduled-action-tool-service.js";
 import { AppToolService } from "./services/app-tool-service.js";
 import { app, Notification, ipcMain, safeStorage, shell } from "electron";
 import { mkdir } from "node:fs/promises";
@@ -44,6 +46,7 @@ import { ExtensionHostDataRepository } from "./infrastructure/extension-host-dat
 import { registerIpc } from "./ipc/register-ipc.js";
 import { ApiKeyService } from "./services/api-key-service.js";
 import { ChatApplicationService } from "./services/chat-application-service.js";
+import { isScheduledRun } from "./domain/conversation.js";
 import { ConversationEventService } from "./services/conversation-event-service.js";
 import { ExtensionInstaller } from "./services/extension-installer.js";
 import { ExtensionArchiveService } from "./services/extension-archive-service.js";
@@ -85,6 +88,8 @@ export class LumenApplication {
   private readonly windows;
   private readonly oauthRedirects;
   private readonly apiKeys;
+  private readonly scheduledActions;
+  private readonly notifications;
   private readonly chat;
   private readonly conversationEvents;
   private readonly hostContext: HostContextService;
@@ -161,10 +166,27 @@ export class LumenApplication {
       this.rendererEvents.functionCall(name, args),
     );
     const messageBus = this.messageBus;
-    const notifications = new NotificationService(
+    this.notifications = new NotificationService(
       (options) => new Notification(options),
       (slotId) => this.openCard(slotId),
-      (error) => console.error("Could not open a notification", error),
+      (error) => console.error("Notification failed", error),
+      (blocked) => this.rendererEvents.notificationsBlockedChanged(blocked),
+    );
+    this.scheduledActions = new ScheduledActionService(
+      storage,
+      {
+        timers,
+        lifecycle: this.hostContext.signals.lifecycle,
+        logger: console,
+      },
+      {
+        startTurns: () => this.chat.schedulePendingEventTurns(),
+        changed: () => this.rendererEvents.scheduledActionsChanged(),
+        notify: Notification.isSupported()
+          ? (request) => this.notifications.show(request, null)
+          : undefined,
+        createId: () => globalThis.crypto.randomUUID(),
+      },
     );
     this.installed = new InstalledExtensionRepository(
       config.extensionsRegistryPath,
@@ -205,13 +227,13 @@ export class LumenApplication {
         viewsChanged: (extensionId) => this.views.extensionChanged(extensionId),
         oauthConnected: (extensionId) => {
           this.rendererEvents.oauthConnected({ extensionId });
-          this.rendererEvents.focus();
+          this.windows.focus();
         },
         oauthFailed: (extensionId, error) =>
           this.rendererEvents.oauthFailed({ extensionId, error }),
       },
       onNotification: Notification.isSupported()
-        ? (request, slotId) => notifications.show(request, slotId)
+        ? (request, slotId) => this.notifications.show(request, slotId)
         : undefined,
     });
     this.cards = new ExtensionCardService(this.extensions, (slotId) =>
@@ -267,7 +289,10 @@ export class LumenApplication {
             this.experience,
             new ConnectionToolService(
               new WebToolService(
-                new AppToolService(this.extensions, this.cards),
+                new ScheduledActionToolService(
+                  new AppToolService(this.extensions, this.cards),
+                  this.scheduledActions,
+                ),
                 webSearch,
               ),
               this.connections,
@@ -285,14 +310,17 @@ export class LumenApplication {
         this.apps.retain(conversation);
         this.rendererEvents.conversationChanged(conversation);
       },
-      (error) => {
+      (error, failure) => {
         console.error("Failed to process event turn", error);
         this.experience.finished(
           false,
-          "Lumen couldn’t finish its check-in. Check your API key or connection.",
+          failure && isScheduledRun(failure.event)
+            ? this.scheduledActions.failed(failure.event, failure.dropped)
+            : "Lumen couldn’t finish its check-in. Check your API key or connection.",
         );
       },
       this.hostContext.backgroundReady,
+      this.scheduledActions,
     );
     this.stopObserving = observeDevice(this.hostContext);
     this.unsubscribeConversationEvents = this.conversationEvents.onTurnQueued(
@@ -350,6 +378,7 @@ export class LumenApplication {
     this.disposeIpc = null;
     this.stopObserving();
     this.unsubscribeConversationEvents();
+    this.scheduledActions.destroy();
     this.oauthRedirects.destroy();
     await Promise.all([
       this.chat.destroy(),
@@ -398,6 +427,7 @@ export class LumenApplication {
     this.stopServingApps = serveAppDocuments((id) => this.apps.getDocument(id));
     await this.extensions.initialize();
     await this.connections.initialize();
+    await this.scheduledActions.start();
     void this.chat.schedulePendingEventTurns();
 
     const extensionOperations = new ExtensionOperationsService(
@@ -413,6 +443,8 @@ export class LumenApplication {
         experience: this.experience,
         activity: this.activity,
         connections: this.connections,
+        scheduledActions: this.scheduledActions,
+        notifications: this.notifications,
         apiKeys: this.apiKeys,
         chat: this.chat,
         views: this.views,

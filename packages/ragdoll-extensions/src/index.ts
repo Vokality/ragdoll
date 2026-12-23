@@ -1,4 +1,6 @@
 export * from "./daily-activity.js";
+export * from "./schedule.js";
+export * from "./schedule-input.js";
 export {
   createHostContext,
   type HostContext,

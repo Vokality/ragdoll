@@ -107,7 +107,7 @@
     },
     "packages/ragdoll-extension-flash-cards": {
       "name": "@vokality/ragdoll-extension-flash-cards",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -127,7 +127,7 @@
     },
     "packages/ragdoll-extension-habits": {
       "name": "@vokality/ragdoll-extension-habits",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -147,7 +147,7 @@
     },
     "packages/ragdoll-extension-pomodoro": {
       "name": "@vokality/ragdoll-extension-pomodoro",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -167,7 +167,7 @@
     },
     "packages/ragdoll-extension-tic-tac-toe": {
       "name": "@vokality/ragdoll-extension-tic-tac-toe",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },

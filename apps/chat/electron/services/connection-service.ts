@@ -38,8 +38,13 @@ export interface ConnectionCallReview {
   approval: ApprovalRequest | null;
 }
 
+/** The service could not be used, so the call it stopped changed nothing. */
+export class ConnectionUnavailableError extends Error {}
+
 interface RuntimeConnection {
   info: Omit<ConnectionInfo, "allowedToolTitles">;
+  /** The user is signing in, which can take minutes. */
+  signingIn?: boolean;
   controller?: AbortController;
   client?: McpConnectionClient;
   pending?: Promise<OperationResult>;
@@ -48,6 +53,24 @@ interface RuntimeConnection {
 /** A tool's own title, or its name in words when it has none. */
 function toolTitle({ name, title, annotations }: Tool): string {
   return title?.trim() || annotations?.title?.trim() || readableLabel(name);
+}
+
+function isReadOnly(tool: Tool | undefined): boolean {
+  return tool?.annotations?.readOnlyHint === true;
+}
+
+function unavailable({
+  enabled,
+  name,
+  status,
+}: RuntimeConnection["info"]): ConnectionUnavailableError {
+  return new ConnectionUnavailableError(
+    !enabled
+      ? `Nothing was done. The user has not let you use ${name}. They can turn it on in Settings → Connections.`
+      : status === "needs_auth"
+        ? `Nothing was done. The user has to sign in to ${name} again in Settings → Connections.`
+        : `Nothing was done. ${name} could not be reached. Lumen connects again the next time you use it.`,
+  );
 }
 
 function connectionInfo({ info, client }: RuntimeConnection): ConnectionInfo {
@@ -85,13 +108,23 @@ export class ConnectionService {
     for (const { info } of this.entries.values()) {
       if (
         info.enabled &&
-        info.status === "disconnected" &&
+        (info.status === "disconnected" || info.status === "error") &&
         (this.backgroundReady() ||
           isLoopbackHost(new URL(info.serverUrl).hostname))
       ) {
         void this.connect(info.id, false).catch(console.error);
       }
     }
+  }
+  /**
+   * Connect again before a connection is used, so one outage doesn't take its
+   * tools away. A sign-in is left to the user.
+   */
+  async restore(id: string): Promise<void> {
+    const entry = this.entries.get(id);
+    if (!entry?.info.enabled || entry.client || entry.signingIn) return;
+    if (entry.info.status === "needs_auth") return;
+    await this.connect(id, false);
   }
   list(): ConnectionInfo[] {
     return [...this.entries.values()].map(connectionInfo);
@@ -165,6 +198,7 @@ export class ConnectionService {
     if (entry.client) return { success: true };
     const controller = new AbortController();
     entry.controller = controller;
+    entry.signingIn = interactive;
     entry.info = {
       ...entry.info,
       status: "connecting",
@@ -215,6 +249,7 @@ export class ConnectionService {
         return { success: false, error: message };
       } finally {
         entry.pending = undefined;
+        entry.signingIn = false;
         this.changed();
       }
     };
@@ -297,9 +332,7 @@ export class ConnectionService {
       );
     client.check(name, args);
     const title = toolTitle(tool);
-    const allowed =
-      tool.annotations?.readOnlyHint === true ||
-      info.allowedTools.includes(name);
+    const allowed = isReadOnly(tool) || info.allowedTools.includes(name);
     return {
       tool,
       toolTitle: title,
@@ -356,14 +389,25 @@ export class ConnectionService {
     });
   }
 
-  async call(
+  call(
     id: string,
     name: string,
     args: Record<string, unknown>,
     options: ConnectionCallOptions = {},
   ): Promise<CallToolResult> {
+    return this.run(id, name, args, options, true);
+  }
+
+  private async run(
+    id: string,
+    name: string,
+    args: Record<string, unknown>,
+    options: ConnectionCallOptions,
+    canRepeat: boolean,
+  ): Promise<CallToolResult> {
     const client = this.requireClient(id);
     const entry = this.require(id);
+    const reads = isReadOnly(this.getTool(id, name));
     try {
       return await client.call(name, args, options);
     } catch (error) {
@@ -377,32 +421,33 @@ export class ConnectionService {
       ) {
         throw new Error("The remote server reported that the call failed.");
       }
+      const refused =
+        error instanceof ConnectionAuthorizationRequired ||
+        error instanceof UnauthorizedError;
       // A disconnected client may finish after a reconnect. Only the current
       // client owns the connection's status and teardown.
+      if (entry.client === client && refused) {
+        await this.drop(entry, "needs_auth", "Sign in again from Settings");
+        throw unavailable(entry.info);
+      }
+      if (entry.client === client && !options.signal?.aborted)
+        await this.drop(
+          entry,
+          "error",
+          "The connection dropped. Lumen connects again when it next uses it.",
+        );
+      // Reading twice is harmless, so a lost link costs the user nothing. A
+      // service that is too slow to answer would only double the wait.
       if (
-        entry.client === client &&
-        (error instanceof ConnectionAuthorizationRequired ||
-          error instanceof UnauthorizedError)
+        reads &&
+        canRepeat &&
+        !refused &&
+        !options.signal?.aborted &&
+        !(error instanceof McpError && error.code === ErrorCode.RequestTimeout)
       ) {
-        entry.info = {
-          ...entry.info,
-          status: "needs_auth",
-          toolCount: 0,
-          error: "Sign in again from Settings",
-        };
-        entry.client = undefined;
-        await client.close();
-        this.changed();
-      } else if (!options.signal?.aborted && entry.client === client) {
-        entry.info = {
-          ...entry.info,
-          status: "error",
-          toolCount: 0,
-          error: "Connection interrupted. Reconnect to use its tools again.",
-        };
-        entry.client = undefined;
-        await client.close();
-        this.changed();
+        await this.restore(id);
+        if (isReadOnly(this.getTool(id, name)))
+          return this.run(id, name, args, options, false);
       }
       // Transport errors can include headers/provider responses. Never persist them in model history.
       throw new Error(
@@ -425,8 +470,19 @@ export class ConnectionService {
   private requireClient(id: string): McpConnectionClient {
     const { client, info } = this.require(id);
     if (!info.enabled || !client || info.status !== "connected")
-      throw new Error("Connection is not available to the agent");
+      throw unavailable(info);
     return client;
+  }
+  private async drop(
+    entry: RuntimeConnection,
+    status: "needs_auth" | "error",
+    error: string,
+  ): Promise<void> {
+    const { client } = entry;
+    entry.info = { ...entry.info, status, toolCount: 0, error };
+    entry.client = undefined;
+    await client?.close();
+    this.changed();
   }
   private async stop(entry: RuntimeConnection): Promise<void> {
     entry.controller?.abort();

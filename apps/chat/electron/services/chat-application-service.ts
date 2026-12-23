@@ -10,14 +10,18 @@ import type { InputResponse, InputTarget } from "../../shared/tool-input.js";
 import type { OperationResult } from "../../shared/operation.js";
 import { answerQuestion } from "../domain/tool-input.js";
 import {
+  conversationForTurn,
   isAgentConversationEvent,
   isConversationView,
+  isScheduledRun,
   isToolExecution,
   projectVisibleConversation,
   type ToolExecution,
   type ConversationEntry,
   type AgentConversationEvent,
+  type ScheduledRunEvent,
 } from "../domain/conversation.js";
+import { finishRun } from "../domain/scheduled-action.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type { AgentRunner } from "./agent-service.js";
 import type { MessageMaterials } from "./message-material-service.js";
@@ -35,6 +39,20 @@ export type ConversationChangedCallback = (
   conversation: ConversationItem[],
 ) => void;
 
+/** An event turn that did not finish. A dropped one is never tried again. */
+export interface EventTurnFailure {
+  event: AgentConversationEvent;
+  dropped: boolean;
+}
+
+/** Follows runs of scheduled actions through the turn queue. */
+export interface ScheduledRuns {
+  /** A run ended, with the message it left in the chat if there was one. */
+  finished(run: ScheduledRunEvent, message?: string): Promise<void>;
+  /** Clearing the chat emptied the queue. */
+  refresh(): Promise<void>;
+}
+
 /** Records what the user did. Returns the call to finish first, if they answered one. */
 type Admit = (entries: ConversationEntry[]) => ToolExecution | undefined;
 
@@ -42,6 +60,8 @@ export class ChatApplicationService {
   private turnQueue = Promise.resolve();
   private pendingEventRun: Promise<void> | null = null;
   private eventScanRequested = false;
+  /** Messages and answers from the user that have not started yet. */
+  private waitingReplies = 0;
   private activeTurn: AbortController | null = null;
   private stopping = false;
 
@@ -50,8 +70,12 @@ export class ChatApplicationService {
     private readonly materials: MessageMaterials,
     private readonly agent: ConfiguredAgent,
     private readonly conversationChanged: ConversationChangedCallback,
-    private readonly reportError: (error: unknown) => void,
+    private readonly reportError: (
+      error: unknown,
+      failure?: EventTurnFailure,
+    ) => void,
     private readonly backgroundReady: () => boolean = () => true,
+    private readonly scheduledRuns?: ScheduledRuns,
   ) {}
 
   async getConversation(): Promise<ConversationItem[]> {
@@ -68,6 +92,7 @@ export class ChatApplicationService {
         draft.pendingAgentTurns = [];
       });
       this.conversationChanged([]);
+      await this.scheduledRuns?.refresh().catch(this.reportError);
       // The chat is already cleared. Files left behind go at the next start.
       await this.materials.retain([]).catch(this.reportError);
       return { success: true };
@@ -121,7 +146,9 @@ export class ChatApplicationService {
     prepare: (signal: AbortSignal) => Promise<Admit>,
     onSaved?: () => void,
   ): Promise<ChatSendResult> {
+    this.waitingReplies += 1;
     return this.enqueueTurn<ChatSendResult>(async () => {
+      this.waitingReplies -= 1;
       if (this.stopping)
         return { success: false, error: "Application is shutting down" };
       const abort = new AbortController();
@@ -144,7 +171,7 @@ export class ChatApplicationService {
         const { runner, key } = await this.agent.create();
         await runner.runUserTurn(
           key,
-          data.conversation.filter(
+          conversationForTurn(data).filter(
             (entry) => !("role" in entry && entry.incomplete),
           ),
           {
@@ -234,26 +261,45 @@ export class ChatApplicationService {
     this.eventScanRequested = true;
     if (this.pendingEventRun) return this.pendingEventRun;
 
-    this.pendingEventRun = this.enqueueTurn(async () => {
-      // A publish can race the last empty read. Recheck before relinquishing
-      // the worker, without retrying failed jobs in the same batch.
-      const failed = new Set<string>();
-      try {
-        while (this.eventScanRequested && !this.stopping) {
-          this.eventScanRequested = false;
-          await this.processPendingEventTurns(failed);
-        }
-      } catch (error) {
-        this.reportError(error);
-      } finally {
-        this.pendingEventRun = null;
-      }
-    });
+    this.pendingEventRun = this.runPendingEventTurns();
     return this.pendingEventRun;
+  }
+
+  private async runPendingEventTurns(): Promise<void> {
+    // Jobs that failed wait for a later call.
+    const failed = new Set<string>();
+    let more = true;
+    while (more)
+      more = await this.enqueueTurn(() => this.runEventTurnBatch(failed));
+  }
+
+  /** Resolves to whether jobs remain because a reply to the user goes first. */
+  private async runEventTurnBatch(failed: Set<string>): Promise<boolean> {
+    try {
+      // A publish can race the last empty read. Recheck before relinquishing
+      // the worker.
+      while (
+        this.eventScanRequested &&
+        !this.stopping &&
+        !this.waitingReplies
+      ) {
+        this.eventScanRequested = false;
+        await this.processPendingEventTurns(failed);
+      }
+    } catch (error) {
+      this.reportError(error);
+    }
+    if (this.eventScanRequested && !this.stopping) return true;
+    this.pendingEventRun = null;
+    return false;
   }
 
   private async processPendingEventTurns(failed: Set<string>): Promise<void> {
     while (!this.stopping && this.backgroundReady()) {
+      if (this.waitingReplies) {
+        this.eventScanRequested = true;
+        return;
+      }
       const data = await this.storage.read();
       if (this.stopping || !this.backgroundReady()) return;
       const job = data.pendingAgentTurns.find(
@@ -288,16 +334,20 @@ export class ChatApplicationService {
           entry.origin.type === "event" &&
           entry.origin.eventId === trigger.id &&
           (entry.outcome.status !== "completed" ||
-            (!entry.outcome.result.success && !entry.outcome.result.retryable)),
+            (!entry.outcome.result.success &&
+              !entry.outcome.result.retryable &&
+              !entry.outcome.result.noEffect)),
       );
       if (uncertain) {
         await this.storage.update((draft) => {
+          if (isScheduledRun(trigger)) finishRun(draft, trigger, Date.now());
           draft.pendingAgentTurns = draft.pendingAgentTurns.filter(
             (p) => p.triggerEventId !== trigger.id,
           );
         });
         this.reportError(
           new Error("Check the previous action before repeating it."),
+          { event: trigger, dropped: true },
         );
         continue;
       }
@@ -309,13 +359,13 @@ export class ChatApplicationService {
         if (this.stopping || !this.backgroundReady()) return;
         outcome = await runner.runEventTurn(
           key,
-          data.conversation,
+          conversationForTurn(data, trigger),
           trigger,
           abort.signal,
         );
       } catch (error) {
         failed.add(job.triggerEventId);
-        this.reportError(error);
+        this.reportError(error, { event: trigger, dropped: false });
         continue;
       } finally {
         if (this.activeTurn === abort) this.activeTurn = null;
@@ -341,6 +391,7 @@ export class ChatApplicationService {
         ) {
           draft.experience.introduced = true;
         }
+        if (isScheduledRun(trigger)) finishRun(draft, trigger, Date.now());
         draft.pendingAgentTurns = draft.pendingAgentTurns.filter(
           (pending) => pending.triggerEventId !== trigger.id,
         );
@@ -355,6 +406,13 @@ export class ChatApplicationService {
       ) {
         this.publishConversation(completed.conversation);
       }
+      if (isScheduledRun(trigger))
+        await this.scheduledRuns
+          ?.finished(
+            trigger,
+            outcome.disposition === "respond" ? outcome.content : undefined,
+          )
+          .catch(this.reportError);
     }
   }
 

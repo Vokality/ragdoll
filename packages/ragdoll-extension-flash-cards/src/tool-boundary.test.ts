@@ -3,35 +3,26 @@ import { createFlashCardTools } from "./index.js";
 
 it("rejects malformed arguments before invoking domain handlers", () => {
   const calls: unknown[] = [];
+  const record = (args: unknown) => {
+    calls.push(args);
+    return { success: true };
+  };
   const tools = createFlashCardTools({
-    addDeck: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    addCard: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    listDecks: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    listDueCards: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    startReview: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    getReviewState: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
-    endReview: (args) => {
-      calls.push(args);
-      return { success: true };
-    },
+    addDeck: record,
+    addCard: record,
+    listDecks: record,
+    listCards: record,
+    listDueCards: record,
+    renameDeck: record,
+    updateCard: record,
+    removeDeck: record,
+    removeCard: record,
+    startReview: record,
+    answerReviewCard: record,
+    getReviewState: record,
+    endReview: record,
+    describeDeck: () => undefined,
+    describeCard: () => undefined,
   });
   for (const { name, args } of [
     { name: "addDeck", args: { name: false } },
@@ -42,6 +33,14 @@ it("rejects malformed arguments before invoking domain handlers", () => {
     },
     { name: "listDueCards", args: { deckId: 123 } },
     { name: "startReview", args: { deckId: " " } },
+    { name: "startReview", args: { all: "yes" } },
+    { name: "answerReviewCard", args: { answer: "" } },
+    { name: "listCards", args: {} },
+    { name: "renameDeck", args: { deckId: "id", name: "" } },
+    { name: "updateCard", args: { cardId: "id" } },
+    { name: "updateCard", args: { cardId: "id", back: " " } },
+    { name: "removeDeck", args: {} },
+    { name: "removeCard", args: { cardId: 4 } },
   ]) {
     const tool = tools.find((entry) => entry.definition.function.name === name);
     if (!tool) throw new Error(`Missing tool: ${name}`);

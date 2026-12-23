@@ -60,6 +60,7 @@ import type {
   AppToolOutcome,
   ConversationAppState,
 } from "./conversation-app.js";
+import type { ScheduledActionInfo } from "./scheduled-actions.js";
 import type { InputResponse, InputTarget } from "./tool-input.js";
 
 export interface ElectronAPI {
@@ -72,6 +73,12 @@ export interface ElectronAPI {
   onToolActivityChanged(
     callback: (activity: ToolActivity | null) => void,
   ): () => void;
+  /** Whether the system refused to show the latest notification. */
+  getNotificationsBlocked(): Promise<boolean>;
+  onNotificationsBlockedChanged(
+    callback: (blocked: boolean) => void,
+  ): () => void;
+
   getExperience(): Promise<ExperienceSnapshot>;
   beginExperience(): Promise<void>;
   saveProfile(input: ProfileEdit): Promise<void>;
@@ -90,6 +97,10 @@ export interface ElectronAPI {
   /** Ask again before every tool that can change something. */
   resetConnectionApprovals(id: string): Promise<OperationResult>;
   onConnectionsChanged(callback: () => void): () => void;
+
+  getScheduledActions(): Promise<ScheduledActionInfo[]>;
+  cancelScheduledAction(id: string): Promise<OperationResult>;
+  onScheduledActionsChanged(callback: () => void): () => void;
 
   hasApiKey(): Promise<boolean>;
   getModelProviders(): Promise<ModelProviderInfo[]>;
@@ -197,6 +208,8 @@ export interface ElectronAPI {
 export const IPC_CHANNELS = {
   getHostPresentation: "host:presentation",
   onHostPresentationChanged: "host:presentation-changed",
+  getNotificationsBlocked: "notifications:blocked",
+  onNotificationsBlockedChanged: "notifications:blocked-changed",
   refreshConnectivity: "host:refresh-connectivity",
   getToolActivity: "chat:get-tool-activity",
   onToolActivityChanged: "chat:tool-activity-changed",
@@ -214,6 +227,9 @@ export const IPC_CHANNELS = {
   removeConnection: "connections:remove",
   resetConnectionApprovals: "connections:reset-approvals",
   onConnectionsChanged: "connections:changed",
+  getScheduledActions: "schedule:list",
+  cancelScheduledAction: "schedule:cancel",
+  onScheduledActionsChanged: "schedule:changed",
   getModelProviders: "auth:providers",
   selectModelProvider: "auth:select-provider",
   hasApiKey: "auth:has-key",
