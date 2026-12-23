@@ -542,7 +542,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Pomodoro Timer",
-    version: "0.2.0",
+    version: "0.3.0",
     description: "Pomodoro-style focus sessions and notifications",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["notifications", "lifecycle", "dailyActivity"],

@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-tic-tac-toe",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tic-tac-toe extension for playing with the Ragdoll agent",
   "type": "module",
   "license": "MIT",

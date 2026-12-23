@@ -23,7 +23,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id,
     name: "Habit companion",
-    version: "0.2.0",
+    version: "0.3.0",
     description:
       "Build routines with check-ins, streaks and optional reminders",
     requiredCapabilities: ["storage", "logger", "timers"],

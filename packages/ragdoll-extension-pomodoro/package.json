@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-pomodoro",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pomodoro timer extension for the Ragdoll framework",
   "type": "module",
   "license": "MIT",
