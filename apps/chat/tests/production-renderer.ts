@@ -51,7 +51,9 @@ export async function verifyProductionRenderer(
     const window = BrowserWindow.getAllWindows()[0];
     if (!window) throw new Error("Production renderer did not create a window");
     const opened = performance.now() - started;
-    if (opened > 8_000)
+    // First launch also unpacks the 8 bundled archives on disk; waiting for
+    // `never-ready` would take at least its 15_000 ms activation deadline.
+    if (opened > 12_000)
       throw new Error(`A slow extension delayed the window: ${opened} ms`);
     const result: unknown = await window.webContents.executeJavaScript(`
       new Promise((resolve, reject) => {
@@ -177,7 +179,8 @@ export async function verifyProductionRenderer(
     for (const window of BrowserWindow.getAllWindows()) window.destroy();
     await application.destroy();
   }
-  // An extension that is still starting must not delay quitting either.
+  // An extension that is still starting must not delay startup or quitting either.
+  const warmStart = performance.now();
   const starting = await LumenApplication.create({
     ...config,
     isDevelopment: false,
@@ -186,6 +189,9 @@ export async function verifyProductionRenderer(
     ...extensionPaths,
   });
   if (!starting) throw new Error("Saved data could not be read");
+  const warmMs = Math.round(performance.now() - warmStart);
+  if (warmMs > 5_000)
+    throw new Error(`A slow extension delayed warm startup: ${warmMs} ms`);
   const quit = performance.now();
   await starting.destroy();
   const quitMs = Math.round(performance.now() - quit);
