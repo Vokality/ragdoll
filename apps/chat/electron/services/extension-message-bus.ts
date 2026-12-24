@@ -24,6 +24,7 @@ export class ExtensionMessageBus {
       name: string,
       args: Record<string, unknown>,
     ) => void,
+    private readonly reportError: (error: unknown) => void,
   ) {}
 
   forExtension(extensionId: string): HostIpcBridge {
@@ -34,9 +35,7 @@ export class ExtensionMessageBus {
           const toolCall = this.parseToolCall(payload);
           this.onToolExecution(toolCall.tool, toolCall.args);
         }
-        for (const listener of this.listeners.get(topic) ?? []) {
-          listener(payload);
-        }
+        this.deliver(topic, payload);
       },
       subscribe: (topic, listener) => {
         assertOwnedTopic(extensionId, topic);
@@ -55,7 +54,14 @@ export class ExtensionMessageBus {
 
   /** Host-originated message to whichever extension subscribed to `topic`. */
   deliver(topic: string, payload: unknown): void {
-    for (const listener of this.listeners.get(topic) ?? []) listener(payload);
+    for (const listener of [...(this.listeners.get(topic) ?? [])]) {
+      try {
+        listener(payload);
+      } catch (error) {
+        // One listener must not keep the message from the others.
+        this.reportError(error);
+      }
+    }
   }
 
   clear(): void {

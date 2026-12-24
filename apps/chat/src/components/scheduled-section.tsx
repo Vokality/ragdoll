@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import type { ScheduledActionInfo } from "../../shared/scheduled-actions";
 import type { ScheduledActionService } from "../application/scheduled-action-service";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
@@ -125,12 +131,8 @@ function ScheduledRow({
   const confirm = useTimedConfirm();
   const [cancelling, setCancelling] = useState(false);
   const { title, when, instructions } = action;
-  const press = async () => {
-    if (!confirm.isArmed) {
-      confirm.arm();
-      return;
-    }
-    confirm.disarm();
+  const press = async (event: MouseEvent) => {
+    if (!confirm.press(event)) return;
     setCancelling(true);
     await onCancel();
     setCancelling(false);
@@ -147,7 +149,7 @@ function ScheduledRow({
           aria-label={`${confirm.isArmed ? "Confirm cancel" : "Cancel"} ${title}`}
           loading={cancelling}
           loadingLabel="Cancelling…"
-          onClick={() => void press()}
+          onClick={(event) => void press(event)}
         >
           {confirm.isArmed ? "Confirm cancel" : "Cancel"}
         </Button>

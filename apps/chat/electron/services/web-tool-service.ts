@@ -39,10 +39,7 @@ export class WebToolService implements AgentToolService {
     private readonly search: WebSearchService,
   ) {}
   getTools(): readonly ToolDefinition[] {
-    const tools = this.delegate.getTools();
-    if (tools.some((tool) => tool.function.name === searchTool.function.name))
-      throw new Error("Extension tool conflicts with lumen_search_web");
-    return [...tools, searchTool];
+    return [...this.delegate.getTools(), searchTool];
   }
   getToolActivity(
     name: string,

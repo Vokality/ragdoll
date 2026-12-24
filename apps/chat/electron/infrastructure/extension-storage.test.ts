@@ -73,6 +73,56 @@ it("treats prototype names as ordinary keys and isolates extension owners", asyn
   }
 });
 
+it("writes changes that arrive together at once, and refuses only those without room", async () => {
+  const { root, storage } = await createStorage();
+  const host = storage.forExtension("tasks", 1_000);
+  const file = join(root, "tasks", "storage.json");
+  await host.write("tasks", "first", 0);
+  const writes = Array.from({ length: 500 }, (_, index) =>
+    host.write("tasks", "count", index),
+  );
+  const tooLarge = host.write("tasks", "large", "x".repeat(1_000));
+  const last = host.write("tasks", "last", "saved");
+  await expect(tooLarge).rejects.toThrow("no room left");
+  await Promise.all([...writes, last]);
+  expect(await Bun.file(file).json()).toEqual({
+    first: 0,
+    count: 499,
+    last: "saved",
+  });
+  // Nothing changed, so nothing is written.
+  const { ino } = await stat(file);
+  await host.write("tasks", "count", 499);
+  await host.delete("tasks", "missing");
+  expect((await stat(file)).ino).toBe(ino);
+});
+
+it("lets a document that is already too large become smaller", async () => {
+  const { root, storage } = await createStorage();
+  await mkdir(join(root, "tasks"));
+  await writeFile(
+    join(root, "tasks", "storage.json"),
+    JSON.stringify({ state: "x".repeat(2_000) }),
+  );
+  const host = storage.forExtension("tasks", 1_000);
+  await expect(host.write("tasks", "state", "x".repeat(2_001))).rejects.toThrow(
+    "no room left",
+  );
+  await host.write("tasks", "state", "x".repeat(1_500));
+  expect(await host.read("tasks", "state")).toBe("x".repeat(1_500));
+});
+
+it("sees a file that something else replaced", async () => {
+  const { root, storage } = await createStorage();
+  const host = storage.forExtension("tasks");
+  await host.write("tasks", "state", "old");
+  await rm(join(root, "tasks"), { recursive: true });
+  expect(await host.read("tasks", "state")).toBeUndefined();
+  await mkdir(join(root, "tasks"));
+  await writeFile(join(root, "tasks", "storage.json"), '{"state":"restored"}');
+  expect(await host.read("tasks", "state")).toBe("restored");
+});
+
 it("preserves malformed documents and recovers its queue after failures", async () => {
   const { root, storage } = await createStorage();
   const host = storage.forExtension("tasks");

@@ -1,4 +1,3 @@
-import { HOST_CAPABILITY_FIELDS } from "./types/host-environment.js";
 /**
  * Extension Loader - Discovers and loads extensions from package directories.
  *
@@ -26,6 +25,7 @@ import { HOST_CAPABILITY_FIELDS } from "./types/host-environment.js";
  */
 
 import type { ExtensionRegistry } from "./registry.js";
+import { HOST_CAPABILITY_FIELDS } from "./types/host-environment.js";
 import { z } from "zod";
 import {
   ConfigSchemaSchema,
@@ -300,10 +300,17 @@ export interface ExtensionLoaderConfig {
   };
 
   /**
-   * Custom function to dynamically import a module.
+   * Turn a package entry into its module exports. A host that runs packages
+   * elsewhere returns a stand-in described by the package manifest.
    * Defaults to using dynamic import().
    */
-  importModule?: (modulePath: string) => Promise<unknown>;
+  importModule?: ImportExtensionModule;
+
+  /**
+   * Called for a directory that looks like a package but cannot be read as one.
+   * The other packages are still discovered.
+   */
+  onInvalidPackage?: (packagePath: string, error: unknown) => void;
 
   /**
    * Whether to continue loading other extensions if one fails.
@@ -347,16 +354,23 @@ export interface ExtensionPackageRoot {
 /**
  * Module exports from an extension package
  */
-interface ExtensionModuleExports {
+export interface ExtensionModuleExports {
   createExtension?: (config?: Record<string, unknown>) => RagdollExtension;
 }
+
+export type ImportExtensionModule = (
+  modulePath: string,
+  manifest: ExtensionManifest,
+  packagePath: string,
+) => Promise<unknown>;
 
 type NormalizedLoaderConfig = {
   packageRoots: ExtensionPackageRoot[];
   readFile: (path: string) => Promise<string>;
   readDirectory: (path: string) => Promise<string[]>;
   pathExists: (path: string) => Promise<boolean>;
-  importModule: (modulePath: string) => Promise<unknown>;
+  importModule: ImportExtensionModule;
+  onInvalidPackage: (packagePath: string, error: unknown) => void;
   continueOnError: boolean;
   registerOptions: Omit<RegisterOptions, "host">;
   hostEnvironment?: ExtensionHostEnvironment;
@@ -394,6 +408,7 @@ export class ExtensionLoader {
       readDirectory: config.fileSystem.readDirectory,
       pathExists: config.fileSystem.pathExists,
       importModule: config.importModule ?? defaultImportModule,
+      onInvalidPackage: config.onInvalidPackage ?? (() => {}),
       continueOnError: config.continueOnError ?? true,
       registerOptions: config.registerOptions ?? {},
       hostEnvironment: config.hostEnvironment,
@@ -471,13 +486,10 @@ export class ExtensionLoader {
       const packages = await Promise.all(
         entries.map(async (entry) => {
           if (entry.startsWith(".")) return [];
-          const packagePath = this.joinPath(root.path, entry);
-          const packageJsonPath = this.joinPath(packagePath, "package.json");
-          if (!(await this.config.pathExists(packageJsonPath))) return [];
-          const packageJson = parseExtensionPackageJson(
-            await this.config.readFile(packageJsonPath),
+          const packageJson = await this.readPackage(
+            this.joinPath(root.path, entry),
           );
-          return packageJson.ragdollExtension ? [packageJson.name] : [];
+          return packageJson?.ragdollExtension ? [packageJson.name] : [];
         }),
       );
       return packages.flat();
@@ -506,18 +518,24 @@ export class ExtensionLoader {
     return packages.flat();
   }
 
-  /**
-   * Check if a package directory contains a ragdoll extension.
-   */
   private async isExtensionPackage(packagePath: string): Promise<boolean> {
+    return Boolean((await this.readPackage(packagePath))?.ragdollExtension);
+  }
+
+  /** Null when there is no readable package here. One broken neighbour must not hide the rest. */
+  private async readPackage(
+    packagePath: string,
+  ): Promise<ExtensionPackageJson | null> {
     const packageJsonPath = this.joinPath(packagePath, "package.json");
-
-    if (!(await this.config.pathExists(packageJsonPath))) {
-      return false;
+    try {
+      if (!(await this.config.pathExists(packageJsonPath))) return null;
+      return parseExtensionPackageJson(
+        await this.config.readFile(packageJsonPath),
+      );
+    } catch (error) {
+      this.config.onInvalidPackage(packagePath, error);
+      return null;
     }
-
-    const content = await this.config.readFile(packageJsonPath);
-    return Boolean(parseExtensionPackageJson(content).ragdollExtension);
   }
 
   /**
@@ -576,10 +594,21 @@ export class ExtensionLoader {
       this.packageInfoCache.set(packageName, packageInfo);
 
       const fullModulePath = this.joinPath(packagePath, packageManifest.entry);
+      const extensionId = packageManifest.id;
+      const manifest: ExtensionManifest = {
+        id: extensionId,
+        name: packageManifest.name,
+        version: packageJson.version,
+        description: packageManifest.description ?? packageJson.description,
+        requiredCapabilities: packageManifest.requiredCapabilities,
+        optionalCapabilities: packageManifest.optionalCapabilities,
+      };
 
       // Import the module using the full resolved path
       const moduleExports = (await this.config.importModule(
         fullModulePath,
+        manifest,
+        packagePath,
       )) as ExtensionModuleExports;
 
       // Extract the extension
@@ -596,17 +625,9 @@ export class ExtensionLoader {
 
       // Package metadata augments the runtime manifest without exposing host details
       // to the extension implementation.
-      const extensionId = packageManifest.id;
       const finalExtension = wrapExtensionWithPackageManifest(extension, {
-        id: extensionId,
-        name: packageManifest.name,
-        version: packageJson.version,
-        description:
-          packageManifest.description ??
-          packageJson.description ??
-          extension.manifest.description,
-        requiredCapabilities: packageManifest.requiredCapabilities,
-        optionalCapabilities: packageManifest.optionalCapabilities,
+        ...manifest,
+        description: manifest.description ?? extension.manifest.description,
       });
 
       const host = this.resolveHostEnvironment(finalExtension.manifest);
@@ -804,12 +825,8 @@ export class ExtensionLoader {
       for (const entry of await this.config.readDirectory(root.path)) {
         if (entry.startsWith(".")) continue;
         const packagePath = this.joinPath(root.path, entry);
-        const packageJsonPath = this.joinPath(packagePath, "package.json");
-        if (!(await this.config.pathExists(packageJsonPath))) continue;
-        const packageJson = parseExtensionPackageJson(
-          await this.config.readFile(packageJsonPath),
-        );
-        if (packageJson.name === packageName) {
+        const packageJson = await this.readPackage(packagePath);
+        if (packageJson?.name === packageName) {
           return { packageJson, packagePath };
         }
       }

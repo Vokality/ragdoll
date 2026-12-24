@@ -85,7 +85,7 @@ Set `effect: "destructive"` on a tool that removes data or can’t be undone. Lu
 
 ## Stop and show progress
 
-`context.signal` aborts when the user presses Stop. Pass it to `fetch` and check it in long loops. Call `context.reportProgress({ current: 3, total: 10, label: "Reading pages" })` to show how far along the work is.
+`context.signal` aborts when the user presses Stop or the tool runs out of time. Pass it to `fetch` and check it in long loops. A tool that hasn’t stopped a second later is reported as failed. Call `context.reportProgress({ current: 3, total: 10, label: "Reading pages" })` to show how far along the work is. Each report gives the tool another 2 minutes.
 
 ## Tell the model what’s on screen
 

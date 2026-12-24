@@ -1,21 +1,43 @@
 import type { HostAppWindow } from "@vokality/ragdoll-extensions";
-import { pathToFileURL } from "node:url";
-import { isAuthorizedRenderer } from "../ipc/renderer-authority.js";
+import { createRateLimit } from "../rate-limit.js";
+import { WINDOW_URL } from "../window-page.js";
+import { isAuthorizedRenderer } from "./renderer-authority.js";
 import { app, BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { MainProcessConfig } from "../main-process-config.js";
 import type { ExternalNavigationService } from "./external-navigation-service.js";
 import type { RendererEventService } from "./renderer-event-service.js";
 
+export type WindowProblem = "unresponsive" | "crashing";
+/** Asks the user whether to reload the window, until it works again. */
+export type AskToReload = (
+  window: BrowserWindow,
+  problem: WindowProblem,
+  recovered: AbortSignal,
+) => Promise<boolean>;
+
 export class WindowService {
+  /** A window that crashes more often than this is not fixed by reloading. */
+  private readonly mayReload = createRateLimit(3, 60_000);
   private window: BrowserWindow | null = null;
   private creation: Promise<BrowserWindow> | null = null;
+  /** The open question about reloading. Aborts when the window works again. */
+  private question: AbortController | null = null;
+  /** Lumen itself is ending the page's process. */
+  private replacing = false;
 
   constructor(
     private readonly config: MainProcessConfig,
     private readonly navigation: ExternalNavigationService,
     private readonly rendererEvents: RendererEventService,
     private readonly windowChanged: (value: HostAppWindow) => void = () => {},
+    private readonly askToReload: AskToReload = async () => false,
   ) {}
+
+  private get pageUrl(): string {
+    return this.config.isDevelopment
+      ? this.config.developmentServerUrl
+      : WINDOW_URL;
+  }
 
   create(): Promise<BrowserWindow> {
     if (this.creation) return this.creation;
@@ -64,8 +86,29 @@ export class WindowService {
       return { action: "deny" };
     });
     window.webContents.on("will-navigate", (event, url) => {
+      // The page may reload itself.
+      if (url === window.webContents.getURL()) return;
       event.preventDefault();
       void this.navigation.open(url);
+    });
+    window.webContents.on("render-process-gone", (_event, { reason }) => {
+      if (reason === "clean-exit" || this.window !== window) return;
+      if (this.replacing) {
+        this.replacing = false;
+        window.webContents.reload();
+        return;
+      }
+      console.error(`Lumen's window stopped: ${reason}`);
+      if (this.mayReload()) {
+        this.question?.abort();
+        window.webContents.reload();
+      } else void this.offerReload(window, "crashing");
+    });
+    window.on("unresponsive", () => {
+      void this.offerReload(window, "unresponsive");
+    });
+    window.on("responsive", () => {
+      this.question?.abort();
     });
     const updateWindow = () => {
       if (this.window !== window || window.isDestroyed()) return;
@@ -82,6 +125,7 @@ export class WindowService {
     window.on("minimize", updateWindow);
     window.on("restore", updateWindow);
     window.on("closed", () => {
+      this.question?.abort();
       this.rendererEvents.detach(window);
       if (this.window === window) {
         this.window = null;
@@ -91,12 +135,9 @@ export class WindowService {
     updateWindow();
 
     try {
-      if (this.config.isDevelopment) {
-        await window.loadURL(this.config.developmentServerUrl);
+      await window.loadURL(this.pageUrl);
+      if (this.config.isDevelopment)
         window.webContents.openDevTools({ mode: "detach" });
-      } else {
-        await window.loadFile(this.config.rendererHtmlPath);
-      }
     } catch (error) {
       // A failed load must not leave a blank window registered as usable.
       // The closed listener releases both ownership and renderer delivery.
@@ -106,15 +147,38 @@ export class WindowService {
     return window;
   }
 
+  private async offerReload(
+    window: BrowserWindow,
+    problem: WindowProblem,
+  ): Promise<void> {
+    if (this.question) return;
+    const question = new AbortController();
+    this.question = question;
+    const reload = await this.askToReload(
+      window,
+      problem,
+      question.signal,
+    ).finally(() => {
+      this.question = null;
+    });
+    if (!reload || question.signal.aborted) return;
+    if (window.webContents.isCrashed()) {
+      window.webContents.reload();
+      return;
+    }
+    // A busy page cannot reload itself. Its process has to end first, and
+    // Electron ignores a reload until it has.
+    this.replacing = true;
+    window.webContents.forcefullyCrashRenderer();
+  }
+
   authorizeIpc(event: IpcMainInvokeEvent): boolean {
     const window = this.window;
     if (!window || window.isDestroyed()) return false;
     return isAuthorizedRenderer(event, {
       sender: window.webContents,
       mainFrame: window.webContents.mainFrame,
-      documentUrl: this.config.isDevelopment
-        ? this.config.developmentServerUrl
-        : pathToFileURL(this.config.rendererHtmlPath).href,
+      documentUrl: this.pageUrl,
     });
   }
 

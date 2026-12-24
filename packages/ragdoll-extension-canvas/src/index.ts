@@ -130,7 +130,19 @@ async function createRuntime(
     state = next;
     history = nextHistory;
     slotState.replaceState(project(ids));
-    return { success: true, data: structuredClone(state) };
+    // The whole drawing can be long. canvas_get returns it when it is needed.
+    const { title, width, height, elements } = state.document;
+    return {
+      success: true,
+      data: {
+        revision: state.revision,
+        title,
+        width,
+        height,
+        elementCount: elements.length,
+        ...(ids?.length ? { changedIds: ids } : {}),
+      },
+    };
   }
   function change(
     expected: number | undefined,
@@ -259,7 +271,7 @@ async function createRuntime(
       ),
       tool(
         "canvas_undo",
-        "Undo the last drawing edit in this session. Returns the updated document and revision.",
+        "Undo the last drawing edit in this session. Returns the new revision; call canvas_get to read the drawing.",
         revisionSchema,
         revisionParameters,
         ({ expectedRevision }) => undo(expectedRevision),

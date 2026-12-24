@@ -2,9 +2,8 @@ import { describe, expect, it, jest } from "bun:test";
 import {
   createRegistry,
   z,
-  type ConversationEventInput,
   type ExtensionHostCapability,
-  type ExtensionHostEnvironment,
+  type HostTimersCapability,
 } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
@@ -16,6 +15,12 @@ import {
   FlashCardManager,
   SRS_INTERVALS_MS,
 } from "./index.js";
+import {
+  createTestHost,
+  failWrites,
+  systemTimers,
+} from "../../ragdoll-extensions/tests/test-host.js";
+import { toolContext } from "../../ragdoll-extensions/tests/tool-context.js";
 
 const REQUIRED_CAPABILITIES = [
   "storage",
@@ -25,54 +30,27 @@ const REQUIRED_CAPABILITIES = [
 ] as const;
 
 function createHost(
-  overrides: Partial<ExtensionHostEnvironment> = {},
-  published: ConversationEventInput[] = [],
-): ExtensionHostEnvironment {
-  return {
-    capabilities: new Set<ExtensionHostCapability>(REQUIRED_CAPABILITIES),
-    storage: {
-      read: async () => undefined,
-      write: async () => undefined,
-      delete: async () => undefined,
-      list: async () => [],
-    },
+  capabilities: readonly ExtensionHostCapability[] = REQUIRED_CAPABILITIES,
+  onResume?: HostTimersCapability["onResume"],
+) {
+  return createTestHost(capabilities, {
     timers: {
-      setTimeout: (fn, delay) => {
-        const id = setTimeout(fn, delay);
-        return () => clearTimeout(id);
-      },
-      clearTimeout: (cancel) => {
-        if (typeof cancel === "function") cancel();
-      },
+      ...systemTimers,
       setInterval: () => {
         throw new Error("Unexpected interval");
       },
-      clearInterval() {},
+      onResume,
     },
-    logger: {
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    },
-    conversationEvents: {
-      publish: async (event) => {
-        published.push(event);
-        return { eventId: `event-${published.length}` };
-      },
-    },
-    ...overrides,
-  };
+  });
 }
 
-function createManager(now = 1_000) {
-  let clock = now;
+function createManager(now: number | (() => number) = 1_000) {
   let ids = 0;
   return new FlashCardManager(
     { version: 1, decks: [] },
     {
       createId: () => `id-${++ids}`,
-      now: () => clock,
+      now: typeof now === "number" ? () => now : now,
       onListenerError: () => undefined,
     },
   );
@@ -98,26 +76,11 @@ describe("Flash cards package boundaries", () => {
       "lifecycle",
       "dailyActivity",
     ]);
-    expect(descriptor?.capabilities).toEqual([
-      "tools",
-      "slots",
-      "references",
-    ]);
+    expect(descriptor?.capabilities).toEqual(["tools", "slots", "references"]);
   });
 
   it("loads its initial state from required host storage", async () => {
-    const reads: Array<{ extensionId: string; key: string }> = [];
-    const host = createHost({
-      storage: {
-        read: async (extensionId, key) => {
-          reads.push({ extensionId, key });
-          return undefined;
-        },
-        write: async () => undefined,
-        delete: async () => undefined,
-        list: async () => [],
-      },
-    });
+    const { host, reads } = createHost();
     const registry = createRegistry({
       now: Date.now,
       onListenerError: () => undefined,
@@ -130,16 +93,8 @@ describe("Flash cards package boundaries", () => {
   });
 
   it("rolls a mutation back when required storage rejects the commit", async () => {
-    const host = createHost({
-      storage: {
-        read: async () => undefined,
-        write: async () => {
-          throw new Error("storage unavailable");
-        },
-        delete: async () => undefined,
-        list: async () => [],
-      },
-    });
+    const { host, onWrite } = createHost();
+    onWrite(failWrites());
     const runtime = await createExtension().activate(host, {
       instanceId: "flash-cards-test",
       createdAt: 0,
@@ -155,10 +110,10 @@ describe("Flash cards package boundaries", () => {
     }
 
     await expect(
-      addDeck.handler({ name: "Spanish" }, { extensionId: "flash-cards" }),
+      addDeck.handler({ name: "Spanish" }, toolContext("flash-cards")),
     ).rejects.toThrow("storage unavailable");
     expect(
-      await listDecks.handler({}, { extensionId: "flash-cards" }),
+      await listDecks.handler({}, toolContext("flash-cards")),
     ).toMatchObject({
       success: true,
       data: { decks: [] },
@@ -188,8 +143,7 @@ describe("Flash cards package boundaries", () => {
       recap: { label: "0 of 1 correct", status: "default" },
     },
   ])("reports the review after $answer is rated $rating", async (review) => {
-    const published: ConversationEventInput[] = [];
-    const host = createHost({}, published);
+    const { host, published } = createHost();
     const runtime = await createExtension().activate(host, {
       instanceId: "flash-cards-review-event",
       createdAt: 0,
@@ -210,7 +164,7 @@ describe("Flash cards package boundaries", () => {
 
     const deckResult = await addDeck.handler(
       { name: "Spanish" },
-      { extensionId: "flash-cards" },
+      toolContext("flash-cards"),
     );
     expect(deckResult.success).toBe(true);
     const data = deckResult.data;
@@ -224,9 +178,9 @@ describe("Flash cards package boundaries", () => {
     const deckId = data.id;
     await addCard.handler(
       { deckId, front: "hola", back: "hello" },
-      { extensionId: "flash-cards" },
+      toolContext("flash-cards"),
     );
-    await startReview.handler({ deckId }, { extensionId: "flash-cards" });
+    await startReview.handler({ deckId }, toolContext("flash-cards"));
 
     const panel = slot.state.getState().panel;
     if (
@@ -266,8 +220,7 @@ describe("Flash cards package boundaries", () => {
   });
 
   it("returns a record-only summary from the endReview tool", async () => {
-    const published: ConversationEventInput[] = [];
-    const host = createHost({}, published);
+    const { host, published } = createHost();
     const runtime = await createExtension().activate(host, {
       instanceId: "flash-cards-end-tool",
       createdAt: 0,
@@ -291,7 +244,7 @@ describe("Flash cards package boundaries", () => {
 
     const deckResult = await addDeck.handler(
       { name: "Spanish" },
-      { extensionId: "flash-cards" },
+      toolContext("flash-cards"),
     );
     const data = deckResult.data;
     if (
@@ -304,9 +257,9 @@ describe("Flash cards package boundaries", () => {
     const deckId = data.id;
     await addCard.handler(
       { deckId, front: "hola", back: "hello" },
-      { extensionId: "flash-cards" },
+      toolContext("flash-cards"),
     );
-    await startReview.handler({ deckId }, { extensionId: "flash-cards" });
+    await startReview.handler({ deckId }, toolContext("flash-cards"));
 
     const panel = slot.state.getState().panel;
     if (
@@ -318,7 +271,7 @@ describe("Flash cards package boundaries", () => {
     }
     await panel.onSubmitAnswer("nope");
 
-    const ended = await endReview.handler({}, { extensionId: "flash-cards" });
+    const ended = await endReview.handler({}, toolContext("flash-cards"));
     expect(ended).toMatchObject({
       success: true,
       data: {
@@ -455,6 +408,59 @@ describe("FlashCardManager", () => {
     );
   });
 
+  it("waits longer after each easy answer and starts over after a hard one", () => {
+    let now = 0;
+    const manager = createManager(() => now);
+    const deck = manager.addDeck("Spanish");
+    manager.addCard(deck.id, "hola", "hello");
+    const day = SRS_INTERVALS_MS.easy;
+    const rate = (rating: "easy" | "hard") => {
+      manager.startReview();
+      const { attemptId } = manager.getState().session;
+      if (!attemptId) throw new Error("The card was not due");
+      manager.submitAnswer(attemptId, "hello");
+      manager.rateCard(attemptId, rating);
+      const card = manager.getDeck(deck.id)?.cards[0];
+      if (!card) throw new Error("The card is gone");
+      now = card.dueAt;
+      return card.intervalMs;
+    };
+    const easy = Array.from({ length: 12 }, () => rate("easy"));
+    expect(easy[0]).toBe(day);
+    expect(easy[1]).toBeGreaterThan(2 * day);
+    expect(easy[2]).toBeGreaterThan(2 * easy[1]!);
+    expect(easy.at(-1)).toBe(365 * day);
+    expect(rate("hard")).toBe(SRS_INTERVALS_MS.hard);
+    expect(rate("easy")).toBe(day);
+  });
+
+  it("does not push a card further away for practising it before it is due", () => {
+    let now = 0;
+    const manager = createManager(() => now);
+    const deck = manager.addDeck("Spanish");
+    manager.addCard(deck.id, "hola", "hello");
+    const day = SRS_INTERVALS_MS.easy;
+    const practise = () => {
+      manager.startReview(deck.id, true);
+      const { attemptId } = manager.getState().session;
+      if (!attemptId) throw new Error("No card to practise");
+      manager.submitAnswer(attemptId, "hello");
+      manager.rateCard(attemptId, "easy");
+      const card = manager.getDeck(deck.id)?.cards[0];
+      if (!card) throw new Error("The card is gone");
+      return card;
+    };
+    const cramming = Array.from({ length: 6 }, practise);
+    expect(cramming.map(({ intervalMs }) => intervalMs)).toEqual(
+      Array.from({ length: 6 }, () => day),
+    );
+    const { ease, dueAt } = cramming[5]!;
+    expect(ease).toBe(cramming[0]!.ease);
+    // Waiting out the interval is what makes the next one longer.
+    now = dueAt;
+    expect(practise().intervalMs).toBeGreaterThan(2 * day);
+  });
+
   it("resolves current cards across multiple decks", () => {
     const manager = createManager();
     const spanish = manager.addDeck("Spanish");
@@ -470,14 +476,8 @@ describe("FlashCardManager", () => {
   });
 
   it("fails activation when storage returns corrupt state", async () => {
-    const host = createHost({
-      storage: {
-        read: async () => ({ version: 999, decks: "nope" }),
-        write: async () => undefined,
-        delete: async () => undefined,
-        list: async () => [],
-      },
-    });
+    const { host, saved } = createHost();
+    saved.set("state", { version: 999, decks: "nope" });
 
     await expect(
       createExtension().activate(host, {
@@ -490,21 +490,11 @@ describe("FlashCardManager", () => {
   it("serializes overlapping mutations through the extension queue", async () => {
     const writeGate = Promise.withResolvers<void>();
     const writing = Promise.withResolvers<void>();
-    let writeCount = 0;
-
-    const host = createHost({
-      storage: {
-        read: async () => undefined,
-        write: async () => {
-          writeCount += 1;
-          if (writeCount === 1) {
-            writing.resolve();
-            await writeGate.promise;
-          }
-        },
-        delete: async () => undefined,
-        list: async () => [],
-      },
+    const { host, writes, onWrite } = createHost();
+    onWrite(async () => {
+      if (writes() > 1) return;
+      writing.resolve();
+      await writeGate.promise;
     });
 
     const runtime = await createExtension().activate(host, {
@@ -516,17 +506,11 @@ describe("FlashCardManager", () => {
     );
     if (!addDeck) throw new Error("addDeck missing");
 
-    const first = addDeck.handler(
-      { name: "A" },
-      { extensionId: "flash-cards" },
-    );
-    const second = addDeck.handler(
-      { name: "B" },
-      { extensionId: "flash-cards" },
-    );
+    const first = addDeck.handler({ name: "A" }, toolContext("flash-cards"));
+    const second = addDeck.handler({ name: "B" }, toolContext("flash-cards"));
 
     await writing.promise;
-    expect(writeCount).toBe(1);
+    expect(writes()).toBe(1);
     writeGate.resolve();
     await Promise.all([first, second]);
 
@@ -534,7 +518,7 @@ describe("FlashCardManager", () => {
       (tool) => tool.definition.function.name === "listDecks",
     );
     if (!listDecks) throw new Error("listDecks missing");
-    const listed = await listDecks.handler({}, { extensionId: "flash-cards" });
+    const listed = await listDecks.handler({}, toolContext("flash-cards"));
     expect(listed).toMatchObject({
       success: true,
       data: {
@@ -567,18 +551,15 @@ it("refreshes the due badge and review button at the next deadline and cancels o
         },
       ],
     };
-    const host = createHost();
-    if (!host.storage) throw new Error("Missing test storage");
-    if (!host.timers) throw new Error("Missing test timers");
     let unsubscribed = false;
     let resume = () => {};
-    host.timers.onResume = (listener) => {
+    const { host, saved } = createHost(REQUIRED_CAPABILITIES, (listener) => {
       resume = listener;
       return () => {
         unsubscribed = true;
       };
-    };
-    host.storage.read = async () => ({ version: 1, decks: [deck] });
+    });
+    saved.set("state", { version: 1, decks: [deck] });
     await registry.register(createExtension(), { host });
     const state = () =>
       registry.getSlot("flash-cards.main")?.slot.state.getState();
@@ -630,12 +611,65 @@ it("rejects impossible new answers and can split legacy answers without losing c
   expect(cards.map((c) => c.back).join("")).toBe(back);
 });
 
+it("saves only when cards change, and starts no turn for a review without answers", async () => {
+  const { host, writes, published, milestones } = createHost([
+    ...REQUIRED_CAPABILITIES,
+    "dailyActivity",
+  ]);
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: (error) => {
+      throw error;
+    },
+  });
+  await registry.register(createExtension(), { host });
+  try {
+    await registry.executeTool("addDeck", { name: "Spanish" });
+    const { data } = await registry.executeTool("listDecks", {});
+    const { decks } = z
+      .object({ decks: z.array(z.object({ id: z.string() })) })
+      .parse(data);
+    await registry.executeTool("addCard", {
+      deckId: decks[0]?.id,
+      front: "hola",
+      back: "hello",
+    });
+    expect(writes()).toBe(2);
+    const panel = () => {
+      const current = registry
+        .getSlot("flash-cards.main")
+        ?.slot.state.getState();
+      if (!current) throw new Error("Missing card");
+      return current.panel;
+    };
+    const press = (label: string) =>
+      panel()
+        .actions?.find((action) => action.label === label)
+        ?.onClick();
+    await panel().actions?.[0]?.onClick();
+    await press("End");
+    expect(published).toEqual([]);
+    expect(milestones).toEqual([]);
+    await panel().actions?.[0]?.onClick();
+    const review = panel();
+    if (review.type !== "cards") throw new Error("Expected a card");
+    await review.onSubmitAnswer?.("hello");
+    expect(writes()).toBe(2);
+    await press("Easy");
+    expect(writes()).toBe(3);
+    expect(milestones).toMatchObject([{ kind: "review" }]);
+    expect(published).toMatchObject([{ turnPolicy: "start-turn" }]);
+  } finally {
+    await registry.destroy();
+  }
+});
+
 it("offers decks with their cards as references", async () => {
   const registry = createRegistry({
     now: Date.now,
     onListenerError: () => undefined,
   });
-  await registry.register(createExtension(), { host: createHost() });
+  await registry.register(createExtension(), { host: createHost().host });
   try {
     await registry.executeTool("addDeck", { name: "Spanish" });
     const [{ provider } = { provider: undefined }] =
@@ -665,8 +699,9 @@ const cardListSchema = z.object({
   cards: z.array(z.object({ id: z.string() })),
 });
 
-async function startCards(published: ConversationEventInput[] = []) {
-  const runtime = await createExtension().activate(createHost({}, published), {
+async function startCards() {
+  const { host, published } = createHost();
+  const runtime = await createExtension().activate(host, {
     instanceId: "chat",
     createdAt: 0,
   });
@@ -678,7 +713,7 @@ async function startCards(published: ConversationEventInput[] = []) {
     return found;
   };
   const run = async (name: string, args: Record<string, unknown> = {}) =>
-    tool(name).handler(args, {});
+    tool(name).handler(args, toolContext("flash-cards"));
   await run("addDeck", { name: "Greetings" });
   const [deck] = deckListSchema.parse((await run("listDecks")).data).decks;
   if (!deck) throw new Error("Missing deck");
@@ -691,6 +726,7 @@ async function startCards(published: ConversationEventInput[] = []) {
     (await run("listCards", { deckId: deck.id })).data,
   );
   return {
+    published,
     run,
     tool,
     deckId: deck.id,
@@ -701,8 +737,7 @@ async function startCards(published: ConversationEventInput[] = []) {
 
 describe("Flash cards in chat", () => {
   it("runs a whole quiz without giving an answer away early", async () => {
-    const published: ConversationEventInput[] = [];
-    const { run, stop } = await startCards(published);
+    const { run, published, stop } = await startCards();
 
     expect((await run("startReview")).data).toEqual({
       reviewing: true,

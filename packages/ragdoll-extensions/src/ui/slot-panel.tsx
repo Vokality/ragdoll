@@ -31,7 +31,12 @@ import { FormFields } from "./form-fields.js";
 import { usePanelChange } from "./use-panel-change.js";
 import { CanvasPanel } from "./canvas-panel.js";
 import { downloadCanvasSvg } from "./download-canvas.js";
-import { usePanelAction } from "./use-panel-action.js";
+import { RenderBoundary } from "./render-boundary.js";
+import {
+  pendingControl,
+  useControlState,
+  usePanelAction,
+} from "./use-panel-action.js";
 import { useSlotState } from "./hooks.js";
 import { getSlotIcon } from "./slot-icons.js";
 import type {
@@ -266,13 +271,30 @@ function CanvasControls({
   );
 }
 
-function PanelContent({
-  panel,
-  onClose,
-}: {
+interface PanelContentProps {
   panel: PanelConfig;
   onClose?: () => void;
-}) {
+}
+
+/** A panel that cannot be drawn keeps its title and close button. */
+function PanelContent({ panel, onClose }: PanelContentProps) {
+  return (
+    <RenderBoundary
+      resetOn={panel}
+      fallback={
+        <PanelLayout panel={{ title: panel.title }} onClose={onClose}>
+          <div className="slot-panel-body" role="alert">
+            <EmptyState message="This card couldn’t be shown." />
+          </div>
+        </PanelLayout>
+      }
+    >
+      <PanelRenderer panel={panel} onClose={onClose} />
+    </RenderBoundary>
+  );
+}
+
+function PanelRenderer({ panel, onClose }: PanelContentProps) {
   switch (panel.type) {
     case "scene": {
       const frame = { ...panel, actions: undefined };
@@ -537,8 +559,7 @@ function FormPanel({
           className="slot-panel-action"
           data-variant="primary"
           disabled={!onSubmit}
-          aria-disabled={submission.pending || undefined}
-          aria-busy={submission.pending || undefined}
+          {...pendingControl(submission.pending)}
         >
           {submission.pending ? "Sending…" : (config.submitLabel ?? "Submit")}
         </button>
@@ -657,6 +678,10 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
   const { card } = config;
   const { draft, setDraft, pending, error, accepting, handleSubmit } =
     useCardAnswer(config);
+  const submitState = useControlState(
+    !accepting || pending || draft.trim().length === 0,
+    pending,
+  );
 
   return (
     <PanelLayout
@@ -687,7 +712,7 @@ function CardsPanel({ config, onClose }: CardsPanelProps) {
             />
             <button
               type="submit"
-              disabled={!accepting || pending || draft.trim().length === 0}
+              {...submitState}
               className="slot-panel-action"
               data-variant="primary"
             >
@@ -882,6 +907,7 @@ interface GridCellProps {
 
 function GridCell({ cell, index, pending, onSelect }: GridCellProps) {
   const clickable = typeof cell.onClick === "function" && !cell.disabled;
+  const state = useControlState(!clickable, clickable && pending);
 
   return (
     <button
@@ -889,8 +915,7 @@ function GridCell({ cell, index, pending, onSelect }: GridCellProps) {
       className="slot-panel-grid-cell"
       data-status={cell.status}
       onClick={clickable ? () => void onSelect(cell.onClick) : undefined}
-      disabled={!clickable}
-      aria-disabled={(clickable && pending) || undefined}
+      {...state}
       aria-label={
         cell.ariaLabel ??
         (cell.sublabel
@@ -926,10 +951,12 @@ function ListEntry({
 }) {
   const [text, setText] = useState("");
   const action = usePanelAction();
+  const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
   return (
     <>
       <form
+        ref={form}
         className="slot-entry"
         onSubmit={(e) => {
           e.preventDefault();
@@ -939,7 +966,11 @@ function ListEntry({
               await submit(text.trim());
               setText("");
             })
-            .then(() => field.current?.focus());
+            .then(() => {
+              // The user may have moved on while this was saving.
+              if (form.current?.contains(document.activeElement))
+                field.current?.focus();
+            });
         }}
       >
         <input
@@ -957,7 +988,8 @@ function ListEntry({
           type="submit"
           className="slot-panel-action"
           data-variant="primary"
-          disabled={!text.trim() || action.pending || !submit}
+          disabled={!submit || (!text.trim() && !action.pending)}
+          {...pendingControl(action.pending)}
         >
           {action.pending ? "Working…" : entry.label}
         </button>
@@ -1094,7 +1126,8 @@ function PanelItem({ item, index }: PanelItemProps) {
         <button
           onClick={() => void interaction.run(item.onToggle)}
           type="button"
-          disabled={!item.onToggle || interaction.pending}
+          disabled={!item.onToggle}
+          {...pendingControl(interaction.pending)}
           className="slot-panel-checkbox"
           data-checked={item.checked === true}
           aria-label={`Mark ${item.label} as ${item.checked ? "incomplete" : "complete"}`}
@@ -1113,7 +1146,7 @@ function PanelItem({ item, index }: PanelItemProps) {
 
       <Content
         {...(item.onClick
-          ? { type: "button" as const, disabled: interaction.pending }
+          ? { type: "button" as const, ...pendingControl(interaction.pending) }
           : {})}
         className={`slot-panel-item-content${item.onClick ? " slot-panel-item-clickable" : ""}`}
         onClick={
@@ -1181,18 +1214,16 @@ function ActionButton({
 }: ActionButtonProps) {
   const interaction = usePanelAction();
   const disabled = action.disabled === true || forceDisabled;
+  const state = useControlState(disabled, interaction.pending);
 
   return (
     <>
       <button
         type="button"
-        onClick={() => {
-          if (!disabled && !interaction.pending)
-            void interaction.run(action.onClick);
-        }}
-        disabled={disabled}
-        aria-disabled={interaction.pending || undefined}
-        aria-busy={interaction.pending || undefined}
+        onClick={
+          disabled ? undefined : () => void interaction.run(action.onClick)
+        }
+        {...state}
         className={
           appearance === "section"
             ? "slot-panel-section-action"
@@ -1228,6 +1259,9 @@ function CheckIcon() {
 // =============================================================================
 // CSS Styles (as string for animations)
 // =============================================================================
+
+/** Includes a control that is only kept enabled so it can hold focus. */
+const UNAVAILABLE = `:is(:disabled, [aria-disabled="true"]:not([aria-busy="true"]))`;
 
 const panelStyles = `
   @keyframes slotPanelSlideUp {
@@ -1274,6 +1308,15 @@ const panelStyles = `
     to {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+
+  @keyframes slotPanelBusy {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.6;
     }
   }
 
@@ -1504,12 +1547,17 @@ const panelStyles = `
       box-shadow 150ms ease,
       translate 150ms ease;
   }
-  .slot-panel-action:hover:not(:disabled) {
+  .slot-panel-action:hover:not(${UNAVAILABLE}) {
     background: var(--bg-glass-light, rgba(51, 65, 85, 0.6));
     border-color: var(--border-strong, rgba(148, 173, 202, 0.4));
   }
-  .slot-panel-action:active:not(:disabled) { translate: 0 1px; }
-  .slot-panel-action:disabled { opacity: 0.5; cursor: not-allowed; }
+  .slot-panel-action:active:not(${UNAVAILABLE}) { translate: 0 1px; }
+  .slot-panel-action${UNAVAILABLE} { opacity: 0.5; cursor: not-allowed; }
+  /* Most actions finish before this starts, so quick ones do not flicker. */
+  :is(.inline-slot-panel, .slot-panel-sheet) button[aria-busy="true"] {
+    cursor: progress;
+    animation: slotPanelBusy 150ms 200ms ease both;
+  }
   .slot-panel-action[data-variant="primary"] {
     border-color: transparent;
     border-radius: var(--radius-full, 999px);
@@ -1518,14 +1566,14 @@ const panelStyles = `
     font-weight: 800;
     box-shadow: 0 3px 0 var(--accent-strong, #3c7398);
   }
-  .slot-panel-action[data-variant="primary"]:hover:not(:disabled) {
+  .slot-panel-action[data-variant="primary"]:hover:not(${UNAVAILABLE}) {
     background: var(--accent-hover, #6fabd1);
   }
-  .slot-panel-action[data-variant="primary"]:active:not(:disabled) {
+  .slot-panel-action[data-variant="primary"]:active:not(${UNAVAILABLE}) {
     translate: 0 2px;
     box-shadow: 0 1px 0 var(--accent-strong, #3c7398);
   }
-  .slot-panel-action[data-variant="primary"]:disabled {
+  .slot-panel-action[data-variant="primary"]${UNAVAILABLE} {
     background: var(--disabled-bg, #334155);
     color: var(--disabled-text, #94a3b8);
     box-shadow: none;
@@ -1536,12 +1584,8 @@ const panelStyles = `
     background: var(--error-dim, rgba(248, 113, 113, 0.2));
     color: var(--error, #f87171);
   }
-  .slot-panel-action[data-variant="danger"]:hover:not(:disabled) {
+  .slot-panel-action[data-variant="danger"]:hover:not(${UNAVAILABLE}) {
     border-color: var(--error, #f87171);
-  }
-  .slot-panel-action[aria-busy="true"], .slot-panel-section-action[aria-busy="true"] {
-    cursor: progress;
-    opacity: 0.7;
   }
 
   .slot-panel-section-action {
@@ -1556,10 +1600,10 @@ const panelStyles = `
     cursor: pointer;
     transition: background 150ms ease;
   }
-  .slot-panel-section-action:hover:not(:disabled) { background: var(--accent-dim, #8361ed20); }
+  .slot-panel-section-action:hover:not(${UNAVAILABLE}) { background: var(--accent-dim, #8361ed20); }
   .slot-panel-section-action[data-variant="danger"] { color: var(--error, #f87171); }
-  .slot-panel-section-action[data-variant="danger"]:hover:not(:disabled) { background: var(--error-dim, rgba(248, 113, 113, 0.2)); }
-  .slot-panel-section-action:disabled { opacity: 0.5; cursor: not-allowed; }
+  .slot-panel-section-action[data-variant="danger"]:hover:not(${UNAVAILABLE}) { background: var(--error-dim, rgba(248, 113, 113, 0.2)); }
+  .slot-panel-section-action${UNAVAILABLE} { opacity: 0.5; cursor: not-allowed; }
 
   .slot-panel-input {
     box-sizing: border-box;
@@ -1607,6 +1651,9 @@ const panelStyles = `
     border-radius: var(--radius-md, 10px);
     background: var(--bg-glass, rgba(30, 41, 59, 0.8));
     transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+    /* A list can hold thousands of rows. Only lay out and paint the ones in view. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 48px;
   }
   .slot-panel-item:has(> .slot-panel-item-clickable:hover:not(:disabled)) {
     border-color: var(--border-strong, rgba(148, 173, 202, 0.4));
@@ -1674,8 +1721,8 @@ const panelStyles = `
     cursor: pointer;
     transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
   }
-  .slot-panel-grid-cell:disabled { cursor: default; opacity: 1; }
-  .slot-panel-grid-cell:hover:not(:disabled) {
+  .slot-panel-grid-cell${UNAVAILABLE} { cursor: default; opacity: 1; }
+  .slot-panel-grid-cell:hover:not(${UNAVAILABLE}) {
     border-color: var(--accent, #5a9bc4);
     background: var(--accent-dim, rgba(51, 65, 85, 0.6));
   }

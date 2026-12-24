@@ -51,7 +51,7 @@ export function ConversationQuestion({
   if (request.kind === "approval")
     return <ApprovalCard request={request} respond={respond} />;
   return (
-    <div className="conversation-panel">
+    <div className="conversation-panel" data-open-question>
       <EmbeddedPanel
         panel={{
           type: "form",

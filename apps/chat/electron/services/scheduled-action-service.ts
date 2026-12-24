@@ -19,6 +19,7 @@ import {
 import type {
   StorageData,
   StorageRepository,
+  StorageSnapshot,
 } from "../infrastructure/storage-repository.js";
 
 /** Each one costs the user a model call, so keep the list reviewable. */
@@ -71,7 +72,7 @@ export class ScheduledActionService {
     const data = await this.storage.read();
     const now = Date.now();
     const queued = queuedRuns(data);
-    return data.scheduledActions
+    return [...data.scheduledActions]
       .sort((a, b) => scheduledAt(a.schedule) - scheduledAt(b.schedule))
       .map(({ id, title, instructions, schedule }) => ({
         id,
@@ -169,7 +170,7 @@ export class ScheduledActionService {
     this.follow(await this.storage.update(mutator));
   }
 
-  private follow(data: StorageData): void {
+  private follow(data: StorageSnapshot): void {
     this.nextRun = nextRunAt(data);
     this.watch?.refresh();
     this.dependencies.changed();

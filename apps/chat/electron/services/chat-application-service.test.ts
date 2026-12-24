@@ -63,7 +63,7 @@ function createChat(agent = new StubAgentRunner()) {
 }
 
 describe("ChatApplicationService", () => {
-  it("shutdown saves partial text and rejects queued user turns", async () => {
+  it("shutdown saves partial text and queued messages, and takes no more", async () => {
     let markStarted = () => {};
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
@@ -97,7 +97,7 @@ describe("ChatApplicationService", () => {
     const second = chat.sendMessage(textDraft("Queued"), callbacks);
     await chat.destroy();
     expect(await first).toEqual({ success: true });
-    expect(await second).toMatchObject({ success: false });
+    expect(await second).toMatchObject({ success: false, saved: true });
     expect(await chat.sendMessage(textDraft("Late"), callbacks)).toMatchObject({
       success: false,
     });
@@ -105,6 +105,95 @@ describe("ChatApplicationService", () => {
     expect(storage.snapshot().conversation).toEqual([
       { id: expect.any(String), role: "user", content: "First" },
       { id: expect.any(String), role: "assistant", content: "Partial answer" },
+      {
+        id: expect.any(String),
+        role: "user",
+        content: "Queued",
+        recovery: { kind: "retry", request: expect.any(Object) },
+      },
+    ]);
+  });
+
+  it("answers a message sent during startup once Lumen is ready", async () => {
+    const { agent, chat, storage } = createChat();
+    const ready = Promise.withResolvers<void>();
+    chat.holdUntil(ready.promise);
+    const callbacks = { streamingText() {}, streamEnded() {} };
+    const sent = chat.sendMessage(textDraft("Early"), callbacks);
+    await Bun.sleep(5);
+    expect(agent.userConversations).toEqual([]);
+    ready.resolve();
+    expect(await sent).toEqual({ success: true });
+    expect(storage.snapshot().conversation).toMatchObject([
+      { role: "user", content: "Early" },
+      { role: "assistant", content: "Hello there" },
+    ]);
+  });
+
+  it("stops a message that is waiting, and lets the work ahead of it finish", async () => {
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let eventStopped: boolean | undefined;
+    let asked = 0;
+    const storage = createInMemoryStorageRepository();
+    const chat = new ChatApplicationService(
+      storage,
+      noMaterials,
+      configuredAgent({
+        runUserTurn: async (_key, _history, events) => {
+          asked++;
+          await events.onMessage({ content: "Hello" });
+        },
+        runEventTurn: async (_key, _history, _event, signal) => {
+          started.resolve();
+          await gate.promise;
+          eventStopped = signal?.aborted;
+          return { disposition: "respond", content: "Checked." };
+        },
+      }),
+      () => {},
+      ignoreError,
+    );
+    await new ConversationEventService(storage, eventDependencies).publish(
+      "pomodoro",
+      { type: "timer.completed", payload: {}, turnPolicy: "start-turn" },
+    );
+    const background = chat.schedulePendingEventTurns();
+    await started.promise;
+    const callbacks = { streamingText() {}, streamEnded() {} };
+    const waiting = chat.sendMessage(textDraft("Never mind"), callbacks);
+    chat.cancelActiveTurn();
+    expect(await waiting).toEqual({
+      success: false,
+      error: "Stopped before the message was sent.",
+    });
+
+    gate.resolve();
+    await background;
+    expect(eventStopped).toBe(false);
+    expect(asked).toBe(0);
+    expect(await chat.sendMessage(textDraft("Hi"), callbacks)).toEqual({
+      success: true,
+    });
+    expect(await chat.getConversation()).toMatchObject([
+      { role: "assistant", content: "Checked." },
+      { role: "user", content: "Hi" },
+      { role: "assistant", content: "Hello" },
+    ]);
+  });
+
+  it("keeps a message sent during startup when Lumen quits before it is ready", async () => {
+    const { agent, chat, storage } = createChat();
+    chat.holdUntil(new Promise(() => {}));
+    const sent = chat.sendMessage(textDraft("Early"), {
+      streamingText() {},
+      streamEnded() {},
+    });
+    await chat.destroy();
+    expect(await sent).toMatchObject({ success: false, saved: true });
+    expect(agent.userConversations).toEqual([]);
+    expect(storage.snapshot().conversation).toMatchObject([
+      { role: "user", content: "Early", recovery: { kind: "retry" } },
     ]);
   });
 
@@ -463,6 +552,41 @@ describe("ChatApplicationService", () => {
     ]);
   });
 
+  it("ends the stream when the reply cannot be saved", async () => {
+    const storage = createInMemoryStorageRepository();
+    let canSave = true;
+    const chat = new ChatApplicationService(
+      {
+        ...storage,
+        update: (recipe) =>
+          canSave
+            ? storage.update(recipe)
+            : Promise.reject(new Error("disk full")),
+      },
+      noMaterials,
+      configuredAgent({
+        runUserTurn: async (_key, _entries, { onText, onMessage }) => {
+          onText("Hello");
+          canSave = false;
+          await onMessage({ content: "Hello" });
+        },
+        runEventTurn: async () => ({ disposition: "silent" }),
+      }),
+      () => {},
+      ignoreError,
+    );
+    let streamEnded = 0;
+    expect(
+      await chat.sendMessage(textDraft("Hi"), {
+        streamingText: () => {},
+        streamEnded: () => {
+          streamEnded += 1;
+        },
+      }),
+    ).toMatchObject({ success: false, error: "disk full" });
+    expect(streamEnded).toBe(1);
+  });
+
   it("cancels cleanly when nothing has streamed yet", async () => {
     let releaseTurn: () => void = () => {};
     const turnGate = new Promise<void>((resolve) => {
@@ -596,7 +720,9 @@ it("preserves streamed progress on failure and accepts the next user turn", asyn
     incomplete: true,
     recovery: expect.objectContaining({ kind: "retry" }),
   });
-  expect(await chat.sendMessage(textDraft("Continue"), events)).toEqual({ success: true });
+  expect(await chat.sendMessage(textDraft("Continue"), events)).toEqual({
+    success: true,
+  });
   expect(storage.snapshot().conversation).toContainEqual({
     id: expect.any(String),
     role: "assistant",

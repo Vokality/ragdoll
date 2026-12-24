@@ -1,3 +1,4 @@
+import { readableEncryption } from "../electron/test-support/readable-encryption.js";
 import assert from "node:assert/strict";
 import { BrowserWindow, ipcMain } from "electron";
 import { ApiKeyService } from "../electron/services/api-key-service.js";
@@ -18,15 +19,7 @@ export async function verifyProviderIpc(preload: string): Promise<void> {
       },
     });
   }
-  const service = new ApiKeyService(
-    storage,
-    {
-      isEncryptionAvailable: () => true,
-      encryptString: (value) => Buffer.from(value),
-      decryptString: (value) => value.toString(),
-    },
-    providers,
-  );
+  const service = new ApiKeyService(storage, readableEncryption, providers);
   const window = new BrowserWindow({
     show: false,
     webPreferences: { preload, contextIsolation: true, sandbox: true },

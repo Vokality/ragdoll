@@ -9,6 +9,7 @@
  */
 
 import {
+  createOperationQueue,
   validateConfigValues,
   type ConfigSchema,
   type ConfigValues,
@@ -45,7 +46,7 @@ export class ConfigManager implements HostConfigCapability {
   private values: ConfigValues = {};
   private listeners: Set<ConfigChangeListener> = new Set();
   private initialized = false;
-  private updates = Promise.resolve();
+  private readonly enqueue = createOperationQueue().enqueue;
 
   constructor(config: ConfigManagerConfig) {
     this.config = config;
@@ -201,15 +202,6 @@ export class ConfigManager implements HostConfigCapability {
     });
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
-    const result = this.updates.then(operation);
-    this.updates = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  }
-
   private validateValues(values: ConfigValues): void {
     for (const [key, value] of Object.entries(values)) {
       if (!Object.hasOwn(this.config.schema, key))
@@ -252,12 +244,6 @@ export class ConfigManager implements HostConfigCapability {
       }
       if (field.maxLength !== undefined && value.length > field.maxLength) {
         return `${key} must be at most ${field.maxLength} characters`;
-      }
-      if (field.pattern) {
-        const regex = new RegExp(field.pattern);
-        if (!regex.test(value)) {
-          return `${key} does not match required pattern`;
-        }
       }
     }
 

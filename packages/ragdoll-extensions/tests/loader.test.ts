@@ -467,3 +467,41 @@ it("discovers independent roots concurrently while preserving root precedence", 
   expect(await discovery).toEqual(["first", "second"]);
   await registry.destroy();
 });
+
+it("reports an unreadable package without hiding its neighbours", async () => {
+  const files: Record<string, string> = {
+    "/installed/broken/package.json": "{ not json",
+    "/installed/partial/package.json": JSON.stringify({ name: "partial" }),
+    "/installed/healthy/package.json": JSON.stringify({
+      name: "healthy",
+      version: "1.0.0",
+      ragdollExtension: {
+        id: "healthy",
+        name: "Healthy",
+        entry: "./index.js",
+        canDisable: true,
+        capabilities: ["tools"],
+        requiredCapabilities: [],
+        optionalCapabilities: [],
+      },
+    }),
+  };
+  const invalid: string[] = [];
+  const loader = createLoader(createRegistry(registryDependencies), {
+    packageRoots: [{ path: "/installed", layout: "installed" }],
+    fileSystem: {
+      readFile: async (path) => files[path] ?? "",
+      readDirectory: async () => ["broken", "partial", "locked", "healthy"],
+      pathExists: async (path) => {
+        if (path.startsWith("/installed/locked")) throw new Error("EACCES");
+        return path === "/installed" || path in files;
+      },
+    },
+    onInvalidPackage: (path) => invalid.push(path),
+  });
+  expect(await loader.discoverPackages()).toEqual(["healthy"]);
+  expect((await loader.getPackageInfo("healthy"))?.extensionId).toBe("healthy");
+  expect(new Set(invalid)).toEqual(
+    new Set(["/installed/broken", "/installed/partial", "/installed/locked"]),
+  );
+});

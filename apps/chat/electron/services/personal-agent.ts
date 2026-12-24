@@ -22,7 +22,7 @@ import type { AttachmentReader } from "./message-content.js";
 import type { ToolActivityService } from "./tool-activity-service.js";
 import type { AgentToolHistory } from "./tool-history-service.js";
 import type { UserProfileService } from "./user-profile-service.js";
-import { refreshMemorySummary } from "./memory-summary-service.js";
+import type { MemorySummaryService } from "./memory-summary-service.js";
 import type { ExperienceService } from "./experience-service.js";
 
 const MEMORY_TOOL: ToolDefinition = {
@@ -179,37 +179,25 @@ export class PersonalAgent implements AgentRunner {
   constructor(
     private readonly storage: StorageRepository,
     private readonly profile: UserProfileService,
+    private readonly memorySummary: Pick<MemorySummaryService, "refresh">,
     private readonly experience: ExperienceService,
     private readonly tools: AgentToolService,
     private readonly config: AgentModelConfig,
     private readonly sessions: AgentResponseSessionFactory,
     private readonly history: AgentToolHistory,
     private readonly attachments: AttachmentReader,
-    private readonly liveContext: { describe(): string },
+    private readonly liveContext: { describe(): Promise<string> },
     private readonly activity?: ToolActivityService,
   ) {}
 
-  private async runner(
-    userTurn: boolean,
-    key: string,
-    signal?: AbortSignal,
-  ): Promise<ToolCallingAgentRunner> {
-    const refreshSummary = (abort?: AbortSignal) =>
-      refreshMemorySummary(
-        this.profile,
-        this.sessions,
-        this.config,
-        key,
-        abort,
-      );
-    await refreshSummary(signal);
+  private async runner(userTurn: boolean): Promise<ToolCallingAgentRunner> {
     const data = await this.storage.read();
     const context = JSON.stringify({
       profile: await this.profile.context(),
       firstSuccessfulAction: data.experience.firstSuccess,
       localTime: new Date().toString(),
     });
-    const live = this.liveContext.describe();
+    const live = await this.liveContext.describe();
     return new ToolCallingAgentRunner(
       new PersonalTools(this.tools, this.profile, userTurn),
       {
@@ -238,17 +226,12 @@ export class PersonalAgent implements AgentRunner {
     this.experience.started();
     try {
       await (
-        await this.runner(true, key, signal)
+        await this.runner(true)
       ).runUserTurn(key, conversation, events, signal, answered);
-      // Coalesce all fact changes into one summary refresh after the user-facing response.
-      await refreshMemorySummary(
-        this.profile,
-        this.sessions,
-        this.config,
-        key,
-        signal,
-      );
       this.experience.finished(true);
+      // One refresh covers every fact this turn changed. The user can already
+      // write the next message.
+      void this.memorySummary.refresh(this.sessions, this.config, key);
     } catch (error) {
       // Stopping a reply is the user's choice, not something that went wrong.
       this.experience.finished(signal?.aborted ?? false);
@@ -274,7 +257,7 @@ export class PersonalAgent implements AgentRunner {
     this.experience.started();
     try {
       const result = await (
-        await this.runner(false, key, signal)
+        await this.runner(false)
       ).runEventTurn(key, conversation, trigger, signal);
       this.experience.finished(
         true,

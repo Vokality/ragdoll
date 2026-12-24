@@ -364,7 +364,7 @@ describe("questions from tools", () => {
             success: false,
             inputRequired: {
               message: "Which key?",
-              fields: { key: { type: "string", label: "Key", pattern: "(" } },
+              fields: { key: { type: "string", label: "Key", secret: true } },
             },
           })),
         ],
@@ -377,7 +377,7 @@ describe("questions from tools", () => {
       status: "completed",
       result: {
         success: false,
-        error: expect.stringContaining("a question Lumen cannot show"),
+        error: expect.stringContaining("inputRequired.fields.key"),
       },
     });
   });
@@ -732,6 +732,7 @@ describe("conversation views", () => {
 
     await manager.getRegistry().unregister("demo");
     panels.extensionChanged("demo");
+    expect(await panels.getState(shown.id)).toBeNull();
     expect(changes.at(-1)).toEqual({ id: shown.id, state: null });
     expect(
       await panels.execute(shown.id, {
@@ -746,6 +747,61 @@ describe("conversation views", () => {
     expect(changes).toEqual([]);
     expect(await panels.getState(crypto.randomUUID())).toBeNull();
     panels.destroy();
+  });
+
+  it("waits for the newest attempt when an extension restarts while its view opens", async () => {
+    const id = crypto.randomUUID();
+    const storage = createInMemoryStorageRepository({
+      conversation: [
+        {
+          id,
+          kind: "view",
+          executionId: "execution",
+          createdAt: 0,
+          label: "Counter",
+          source: {
+            type: "extension",
+            extensionId: "demo",
+            viewId: "counter",
+            icon: "star",
+            params: null,
+          },
+        },
+      ],
+    });
+    const store = (title: string) =>
+      createSlotState(
+        {
+          badge: null,
+          visible: true,
+          panel: { type: "list" as const, title },
+        },
+        () => undefined,
+      );
+    for (const lateFirst of [false, true]) {
+      const attempts: ((store: SlotStateStore) => void)[] = [];
+      const panels = new ConversationViewService(
+        storage,
+        { openView: () => new Promise((resolve) => attempts.push(resolve)) },
+        () => {},
+        { debug() {}, info() {}, warn() {}, error() {} },
+      );
+      const state = panels.getState(id);
+      while (attempts.length < 1) await Bun.sleep(1);
+      panels.extensionChanged("demo");
+      const [first, second] = attempts;
+      const answers = [
+        () => first?.(store("Stopped")),
+        () => second?.(store("Running")),
+      ];
+      for (const answer of lateFirst ? answers.reverse() : answers) {
+        answer();
+        await Bun.sleep(1);
+      }
+      expect((await state)?.panel.title).toBe("Running");
+      expect((await panels.getState(id))?.panel.title).toBe("Running");
+      panels.destroy();
+    }
   });
 
   it("shows a view opened while handling an event", async () => {

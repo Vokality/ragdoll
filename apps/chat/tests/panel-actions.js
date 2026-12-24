@@ -118,6 +118,62 @@ try {
     );
     check(!control.disabled, "Control stayed disabled after failure");
   }
+  // Focus stays on a row or checkbox while its action runs.
+  const slow = Promise.withResolvers();
+  let runs = 0;
+  const wait = () => {
+    runs++;
+    return slow.promise;
+  };
+  await render({
+    type: "list",
+    title: "Slow",
+    items: [
+      {
+        id: "slow",
+        label: "Slow",
+        checkable: true,
+        onClick: wait,
+        onToggle: wait,
+      },
+    ],
+    entry: { id: "new", label: "Add", placeholder: "New item", maxLength: 40 },
+    onSubmit: wait,
+  });
+  for (const selector of [
+    ".slot-panel-checkbox",
+    ".slot-panel-item-clickable",
+  ]) {
+    const control = document.querySelector(selector);
+    control.focus();
+    runs = 0;
+    await act(async () => control.click());
+    await act(async () => control.click());
+    check(
+      runs <= 1 &&
+        document.activeElement === control &&
+        control.ariaBusy === "true",
+      "A pending row lost focus or ran twice",
+    );
+  }
+  // Saving an entry must not pull focus back from where the user went next.
+  const entry = document.querySelector(".slot-entry input");
+  entry.focus();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(entry, "Oats");
+    entry.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => entry.form.requestSubmit());
+  const elsewhere = document.querySelector(".slot-panel-close");
+  elsewhere.focus();
+  await act(async () => slow.resolve());
+  check(
+    entry.value === "" && document.activeElement === elsewhere,
+    "Saving an entry took focus back",
+  );
   await render({
     type: "grid",
     title: "Grid",
@@ -131,6 +187,58 @@ try {
     document.querySelector('[role="alert"]').textContent === "Control failed",
     "Grid failure was not shown",
   );
+  // A control that its own action switches off keeps focus until it moves on.
+  // The test window is hidden, so the browser moves focus without an event.
+  const focus = async (control) => {
+    control.focus();
+    await act(async () =>
+      control.dispatchEvent(new FocusEvent("focusin", { bubbles: true })),
+    );
+  };
+  let moves = 0;
+  const board = (disabled) => ({
+    type: "grid",
+    title: "Board",
+    columns: 2,
+    cells: ["a", "b"].map((id) => ({
+      id,
+      label: id,
+      disabled,
+      onClick: () => void moves++,
+    })),
+    actions: [
+      {
+        id: "refresh",
+        label: "Refresh",
+        disabled,
+        onClick: () => void moves++,
+      },
+    ],
+  });
+  for (const selector of [".slot-panel-grid-cell", ".slot-panel-action"]) {
+    await render(board(false));
+    const control = document.querySelector(selector);
+    await focus(control);
+    await render(board(true));
+    moves = 0;
+    await act(async () => control.click());
+    check(
+      document.activeElement === control &&
+        !control.disabled &&
+        control.ariaDisabled === "true" &&
+        moves === 0,
+      `${selector} lost focus or still acted when it was switched off`,
+    );
+    check(
+      [...document.querySelectorAll(".slot-panel-grid-cell")].at(-1).disabled,
+      "A control without focus stayed enabled",
+    );
+    await act(async () => {
+      control.blur();
+      control.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    check(control.disabled, `${selector} stayed enabled after focus left`);
+  }
   let submitted = 0;
   await render({
     type: "cards",

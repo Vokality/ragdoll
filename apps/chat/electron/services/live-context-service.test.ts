@@ -92,10 +92,10 @@ describe("live context", () => {
       warn() {},
       error: (...details) => errors.push(details),
     });
-    expect(live.describe()).not.toContain("Groceries");
+    expect(await live.describe()).not.toContain("Groceries");
     cards.select("shopping.main");
     sorted = "name";
-    const lines = live.describe().split("\n");
+    const lines = (await live.describe()).split("\n");
     expect(lines[0]).toBe(
       '"Open card: Shopping": {"title":"Groceries","items":[{"label":"Oats","status":"active"},{"label":"Milk","checked":true}]}',
     );
@@ -106,7 +106,7 @@ describe("live context", () => {
     expect(lines).toHaveLength(4);
     expect(errors).toHaveLength(2); // One for each read so far.
     cards.select(null);
-    expect(live.describe()).not.toContain("Groceries");
+    expect(await live.describe()).not.toContain("Groceries");
     await manager.destroy();
   });
 

@@ -32,7 +32,9 @@ Lumen requires `type` to match `domain.event`
 (`CONVERSATION_EVENT_TYPE_PATTERN` from `@vokality/ragdoll-extensions`).
 `requiredToolName` is allowed only with `turnPolicy: "start-turn"` and must name
 a tool owned by the publishing extension. The event turn cannot finish until
-that tool succeeds.
+that tool succeeds. The payload can hold 64,000 characters of JSON. An installed
+extension can publish 60 events at once and then one every 10 seconds, because
+each one saves the whole chat.
 
 `record-only` and `start-turn` have deliberately narrow meanings:
 

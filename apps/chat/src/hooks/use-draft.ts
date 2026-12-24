@@ -7,6 +7,7 @@ import {
   type ReferenceSuggestion,
 } from "../../shared/message-materials";
 import type { DraftMaterialService } from "../application/draft-material-service";
+import type { SentMaterials } from "../domain/chat";
 
 export type DraftMaterials = Pick<
   DraftMaterialService,
@@ -33,6 +34,19 @@ function toRequest({ text, attachments, references }: Draft): ChatDraft {
   };
 }
 
+function toMaterials({ attachments, references }: Draft): SentMaterials {
+  return {
+    ...(attachments.length > 0 && { attachments }),
+    ...(references.length > 0 && {
+      references: references.map(({ title, label, icon }) => ({
+        title,
+        label,
+        icon,
+      })),
+    }),
+  };
+}
+
 function isSameItem(a: ReferenceSuggestion, b: ReferenceSuggestion): boolean {
   return (
     a.extensionId === b.extensionId &&
@@ -44,7 +58,7 @@ function isSameItem(a: ReferenceSuggestion, b: ReferenceSuggestion): boolean {
 /** The message being written: its text, files and extension items. */
 export function useDraft(
   materials: DraftMaterials,
-  onSend: (draft: ChatDraft) => Promise<boolean>,
+  onSend: (draft: ChatDraft, materials: SentMaterials) => Promise<boolean>,
 ) {
   const [draft, setDraft] = useState(EMPTY);
   const [adding, setAdding] = useState<{ id: number; name: string }[]>([]);
@@ -122,18 +136,24 @@ export function useDraft(
     async send() {
       setDraft(EMPTY);
       setProblem(null);
-      if (await onSend(request)) return;
-      // Give the message back, unless the user already started another one.
-      setDraft((current) => {
-        if (isEmptyDraft(toRequest(current))) return draft;
-        return {
-          ...current,
-          attachments: [...draft.attachments, ...current.attachments].slice(
-            0,
-            MAX_ATTACHMENTS,
+      if (await onSend(request, toMaterials(draft))) return;
+      // Give the message back, in front of what the user typed since.
+      setDraft((current) => ({
+        text: [draft.text, current.text]
+          .filter((text) => text.trim())
+          .join("\n\n"),
+        attachments: [...draft.attachments, ...current.attachments].slice(
+          0,
+          MAX_ATTACHMENTS,
+        ),
+        references: [
+          ...draft.references,
+          ...current.references.filter(
+            (item) =>
+              !draft.references.some((entry) => isSameItem(entry, item)),
           ),
-        };
-      });
+        ].slice(0, MAX_REFERENCES),
+      }));
     },
   };
 }

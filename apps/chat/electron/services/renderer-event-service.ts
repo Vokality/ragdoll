@@ -80,6 +80,10 @@ export class RendererEventService {
     this.send(IPC_CHANNELS.onExtensionSlotsChanged);
   }
 
+  stoppedExtensionChanged(name: string | null): void {
+    this.send(IPC_CHANNELS.onStoppedExtensionChanged, name);
+  }
+
   oauthConnected(event: OAuthConnectedEvent): void {
     this.send(IPC_CHANNELS.onOAuthConnected, event);
   }

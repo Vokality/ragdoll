@@ -1,3 +1,7 @@
+import {
+  readableEncryption,
+  unavailableEncryption,
+} from "../test-support/readable-encryption.js";
 import { ConnectionAuthorizationRequired } from "./connection-oauth-provider.js";
 import { connectionSaveSchema } from "../../shared/connections.js";
 import { describe, expect, it } from "bun:test";
@@ -43,11 +47,10 @@ function setup(
   },
 ) {
   const storage = createInMemoryStorageRepository();
-  const credentials = new ConnectionCredentialRepository(storage, {
-    isEncryptionAvailable: () => true,
-    encryptString: (text) => Buffer.from(text.split("").reverse().join("")),
-    decryptString: (buffer) => buffer.toString().split("").reverse().join(""),
-  });
+  const credentials = new ConnectionCredentialRepository(
+    storage,
+    readableEncryption,
+  );
   return {
     storage,
     credentials,
@@ -214,6 +217,29 @@ describe("connections", () => {
     ).toBe(false);
     await service.destroy();
   });
+  it("stops waiting for a connection when the user stops the reply", async () => {
+    const connecting = Promise.withResolvers<McpConnectionClient>();
+    const attempts: boolean[] = [];
+    const { service } = setup({
+      connect: async (_connection, interactive) => {
+        attempts.push(interactive);
+        if (attempts.length === 1) throw new Error("Offline");
+        return connecting.promise;
+      },
+    });
+    const { id } = await service.save(config);
+    await service.setEnabled(id, true);
+    const stop = new AbortController();
+    const waiting = service.restore(id, stop.signal);
+    stop.abort(new Error("Stopped"));
+    await expect(waiting).rejects.toThrow("Stopped");
+    // The connection still finishes, for whoever needs it next.
+    connecting.resolve(readClient());
+    await service.restore(id);
+    expect(service.list()[0]?.status).toBe("connected");
+    expect(attempts).toHaveLength(2);
+    await service.destroy();
+  });
   it("reconnects an enabled connection after it is renamed", async () => {
     const { service } = setup();
     const saved = await service.save(config);
@@ -332,15 +358,10 @@ it("a cancelled credential write cannot restore tokens after disconnect", async 
 
 it("credential encryption failure does not create a partial saved connection", async () => {
   const storage = createInMemoryStorageRepository();
-  const credentials = new ConnectionCredentialRepository(storage, {
-    isEncryptionAvailable: () => false,
-    encryptString: () => {
-      throw new Error("unavailable");
-    },
-    decryptString: () => {
-      throw new Error("unavailable");
-    },
-  });
+  const credentials = new ConnectionCredentialRepository(
+    storage,
+    unavailableEncryption,
+  );
   const service = new ConnectionService(
     storage,
     credentials,

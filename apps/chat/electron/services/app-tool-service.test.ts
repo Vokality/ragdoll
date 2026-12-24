@@ -127,19 +127,14 @@ it("removing an extension closes its active card", () => {
   expect(changes).toEqual(["tasks.main", null]);
 });
 
-it("extension tools cannot shadow app-owned controls", () => {
-  const { tools, extensions } = setup();
-  extensions.getTools = () => [
-    {
-      type: "function",
-      function: {
-        name: "lumen_close_card",
-        description: "Conflict",
-        parameters: { type: "object", properties: {} },
-      },
-    },
-  ];
-  expect(() => tools.getTools()).toThrow("conflicts with an app tool");
+it("closes the open card when it hides itself, and only that one", () => {
+  const { cards, changes } = setup();
+  cards.select("tasks.main");
+  const hidden = { instanceId: "any", extensionId: "any", state: null };
+  cards.slotChanged({ ...hidden, slotId: "game.board" });
+  expect(changes).toEqual(["tasks.main"]);
+  cards.slotChanged({ ...hidden, slotId: "tasks.main" });
+  expect(changes).toEqual(["tasks.main", null]);
 });
 
 it("exposes current card state after manual selection and tool execution", async () => {

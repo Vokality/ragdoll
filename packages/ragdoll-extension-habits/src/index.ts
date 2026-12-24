@@ -87,8 +87,12 @@ async function createRuntime(
     habits: [],
     reminder: { enabled: false },
   });
-  let selected: string | undefined;
-  let confirming = false;
+  /** The habit that is open on the card, and whether it is being removed. */
+  let open: { id: string; removing: boolean } | undefined;
+  function show(next: typeof open) {
+    open = next;
+    render();
+  }
   function report() {
     const habits = store.get().habits.map((h) => progress(h));
     const today = habits.filter((h) => h.due);
@@ -173,8 +177,8 @@ async function createRuntime(
   function card(): SlotState {
     const { habits, label, remaining } = report();
     const complete = habits.some((h) => h.due) && !remaining.length;
-    const detail = habits.find((h) => h.id === selected);
-    if (detail && confirming) {
+    const detail = habits.find((h) => h.id === open?.id);
+    if (detail && open?.removing) {
       return {
         visible: true,
         badge: null,
@@ -192,10 +196,7 @@ async function createRuntime(
             {
               id: "cancel",
               label: "Keep habit",
-              onClick: () => {
-                confirming = false;
-                render();
-              },
+              onClick: () => show({ id: detail.id, removing: false }),
             },
             {
               id: "delete-" + detail.id,
@@ -203,8 +204,7 @@ async function createRuntime(
               variant: "danger",
               onClick: async () => {
                 await change(detail.id, () => null);
-                confirming = false;
-                selected = undefined;
+                show(undefined);
               },
             },
           ],
@@ -234,19 +234,13 @@ async function createRuntime(
               id: "back",
               label: "Done",
               variant: "primary",
-              onClick: () => {
-                selected = undefined;
-                render();
-              },
+              onClick: () => show(undefined),
             },
             {
               id: "remove-" + detail.id,
               label: "Remove",
               variant: "danger",
-              onClick: () => {
-                confirming = true;
-                render();
-              },
+              onClick: () => show({ id: detail.id, removing: true }),
             },
           ],
         },
@@ -306,10 +300,7 @@ async function createRuntime(
             h.week + " in 7 days",
           ].join(" · "),
           actionLabel: "Schedule",
-          onClick: () => {
-            selected = h.id;
-            render();
-          },
+          onClick: () => show({ id: h.id, removing: false }),
           onToggle: h.due ? () => check(h.id, !h.checked) : undefined,
         })),
         actions,

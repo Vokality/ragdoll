@@ -4,29 +4,36 @@ import {
   conversationAppPage,
   designSystemPage,
 } from "./browser-pages.js";
-import { registerAppScheme } from "../electron/app-documents.js";
+import { configureBeforeReady } from "../electron/before-ready.js";
 import { verifyConversationApp } from "./conversation-app-window.js";
 import { verifyProductionRenderer } from "./production-renderer.js";
 import { app, BrowserWindow } from "electron";
 import { verifyProviderIpc } from "./provider-ipc.js";
 import { verifyChatIpc } from "./chat-ipc.js";
+import { verifyExtensionIsolation } from "./extension-isolation.js";
 import { verifyWindowLoadRecovery } from "./window-lifecycle.js";
 
 const origin = process.env.RAGDOLL_TEST_ORIGIN;
 const profile = process.env.RAGDOLL_TEST_PROFILE;
 const preload = process.env.RAGDOLL_TEST_PRELOAD;
 const renderer = process.env.RAGDOLL_TEST_RENDERER;
+const extensionPagePath = process.env.RAGDOLL_TEST_EXTENSION_PAGE;
+const extensionPreloadPath = process.env.RAGDOLL_TEST_EXTENSION_PRELOAD;
 if (
   !origin ||
   new URL(origin).hostname !== "127.0.0.1" ||
   !profile ||
   !preload ||
-  !renderer
+  !renderer ||
+  !extensionPagePath ||
+  !extensionPreloadPath
 ) {
   throw new Error("Run browser tests through the test:browser script");
 }
 app.setPath("userData", profile);
-registerAppScheme();
+configureBeforeReady();
+// The suite opens real windows. Never take the keyboard from whoever is working.
+if (process.platform === "darwin") app.setActivationPolicy("prohibited");
 app.on("window-all-closed", () => {});
 
 async function run(): Promise<void> {
@@ -36,10 +43,19 @@ async function run(): Promise<void> {
   }, 30_000);
   await app.whenReady();
   clearTimeout(startupDeadline);
+  // The checks before the first page have no deadline of their own.
+  setTimeout(() => {
+    console.error("The browser tests did not finish within 5 minutes");
+    app.exit(1);
+  }, 5 * 60_000);
   await verifyWindowLoadRecovery();
+  if (!extensionPagePath || !extensionPreloadPath)
+    throw new Error("Missing extension page");
+  const extensionPaths = { extensionPagePath, extensionPreloadPath };
+  await verifyExtensionIsolation(extensionPaths);
   if (!preload) throw new Error("Missing test preload");
   if (!renderer) throw new Error("Missing production renderer");
-  await verifyProductionRenderer(preload, renderer);
+  await verifyProductionRenderer(preload, renderer, extensionPaths);
   await verifyProviderIpc(preload);
   await verifyChatIpc(preload);
   for (const page of browserPages) {
@@ -57,8 +73,13 @@ async function run(): Promise<void> {
         backgroundThrottling: false,
       },
     });
+    // A page that fails while loading never reports a result, only this.
+    const errors: string[] = [];
+    window.webContents.on("console-message", ({ level, message }) => {
+      if (level === "error") errors.push(message);
+    });
     const deadline = setTimeout(() => {
-      console.error(`${page}: timed out after 30 seconds`);
+      console.error(`${page}: timed out after 30 seconds`, ...errors);
       app.exit(1);
     }, 30_000);
     try {

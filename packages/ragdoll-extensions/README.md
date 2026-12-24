@@ -193,6 +193,8 @@ const state = createSlotState(
 const payload = serializeSlotState(state.getState());
 ```
 
+Hosts can check an incoming state with `serializedSlotStateSchema`. It shortens text and lists that are too long. The [author guide](https://vokality.github.io/ragdoll/extensions/cards-and-host.html) lists the limits.
+
 Serialization removes callbacks while preserving `canClick`, `canToggle`, and `canSubmit`. The host routes action IDs back to the owning slot; executable functions never cross IPC.
 
 ## Events and cleanup
@@ -208,6 +210,8 @@ await registry.destroy();
 ```
 
 Registration reserves the extension ID while activation is pending; another registration for that ID rejects, including a replacement. Different IDs may activate concurrently, but global capability conflicts are checked before their contributions become visible. Failed registration disposes the activated contribution.
+
+The registry stops waiting for an activation after 15 seconds, for a cleanup after 3 seconds and for a tool after 2 minutes without a progress report. A tool that keeps running after its signal aborts is abandoned after one second.
 
 Destroying a registry closes it to new registrations and waits for pending activations to clean up before removing registered extensions. Create a new registry to start another host lifetime.
 

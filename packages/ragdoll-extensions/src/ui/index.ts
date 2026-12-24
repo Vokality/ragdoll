@@ -153,3 +153,4 @@ export type { CanvasPanelConfig } from "./types.js";
 export type { CanvasDocument, CanvasElement } from "../canvas.js";
 
 export { PanelMotion } from "./use-panel-change.js";
+export { RenderBoundary } from "./render-boundary.js";

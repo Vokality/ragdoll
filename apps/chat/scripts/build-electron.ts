@@ -11,6 +11,23 @@ const builds = await Promise.all([
     naming: "main.js",
   }),
   Bun.build({
+    entrypoints: [`${electronDirectory}/extension-isolation/extension-page.ts`],
+    outdir: outputDirectory,
+    target: "browser",
+    format: "esm",
+    naming: "extension-page.js",
+  }),
+  Bun.build({
+    entrypoints: [
+      `${electronDirectory}/extension-isolation/extension-preload.ts`,
+    ],
+    outdir: outputDirectory,
+    target: "node",
+    format: "cjs",
+    external: ["electron"],
+    naming: "extension-preload.cjs",
+  }),
+  Bun.build({
     entrypoints: [`${electronDirectory}/preload.ts`],
     outdir: outputDirectory,
     target: "node",

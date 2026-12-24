@@ -1,9 +1,22 @@
-import { skySchema } from "./daily-activity.js";
 import type { PresetIconName } from "./preset-icon.js";
-import { z } from "zod";
 import type { CanvasDocument } from "./canvas.js";
 import type { ConfigSchema, ConfigValues } from "./types/config-schema.js";
-import { formFieldsSchema } from "./form.js";
+import {
+  serializedSlotStateSchema,
+  type DraftSuggestion,
+  type InteractiveScene,
+  type PanelChange,
+  type PanelEntry,
+  type PanelScene,
+} from "./panel-schemas.js";
+export {
+  draftSchema,
+  serializedSlotStateSchema,
+  type DraftSuggestion,
+  type PanelChange,
+  type PanelScene,
+  type SceneSubject,
+} from "./panel-schemas.js";
 export {
   FORM_TEXT_MAX_LENGTH,
   formFieldsSchema,
@@ -132,35 +145,6 @@ export interface ListPanelSection {
   defaultCollapsed?: boolean;
 }
 
-/** A hint for the latest edit, scoped to a single slot. Content remains authoritative. */
-const panelChangeSchema = z.strictObject({
-  revision: z.number().int().nonnegative(),
-  ids: z.array(z.string().min(1).max(256)).min(1).max(100),
-});
-export type PanelChange = z.infer<typeof panelChangeSchema>;
-
-/** Drop invalid optional hints without losing the actual content. */
-function serializeChange(change: PanelChange | undefined) {
-  if (change === undefined) return {};
-  const parsed = panelChangeSchema.safeParse(change);
-  return { change: parsed.success ? parsed.data : undefined };
-}
-
-/** Plain text offered for editing. Selecting it never invokes a tool. */
-export const draftSchema = z.strictObject({
-  label: z
-    .string()
-    .min(1)
-    .max(24)
-    .regex(/^[^\r\n]+$/),
-  prompt: z
-    .string()
-    .min(1)
-    .max(500)
-    .regex(/^[^\r\n]+$/),
-});
-export type DraftSuggestion = z.infer<typeof draftSchema>;
-
 /** Shared card regions. The host owns dimensions and the leading avatar area. */
 export interface PanelFrame {
   draft?: DraftSuggestion;
@@ -179,63 +163,17 @@ export interface PanelStatus {
   tone?: ItemStatus;
 }
 
+export interface ScenePanelConfig extends PanelFrame {
+  type: "scene";
+  scene: InteractiveScene;
+  change?: PanelChange;
+}
 /**
  * Configuration for a list-based panel (React-free version)
  */
-const sceneSchema = z.strictObject({
-  sky: skySchema,
-  night: z.boolean(),
-  caption: z
-    .strictObject({
-      label: z.string().min(1).max(80),
-      detail: z.string().min(1).max(100),
-    })
-    .optional(),
-});
-export type PanelScene = z.infer<typeof sceneSchema>;
-/** Bounded scene vocabulary. The extension decides what each stage means. */
-const subjectSchema = z.strictObject({
-  actionId: z.string().min(1).max(128).optional(),
-  id: z.string().min(1).max(64),
-  label: z.string().min(1).max(36),
-  detail: z.string().min(1).max(96),
-  art: z.enum(["soil", "seedling", "sprout", "bud", "flower"]),
-  hue: z.enum(["rose", "cream", "violet", "gold", "peach"]),
-});
-export type SceneSubject = z.infer<typeof subjectSchema>;
-const interactiveSceneSchema = sceneSchema
-  .pick({ sky: true, night: true })
-  .extend({
-    tool: z.literal("water").optional(),
-    counter: z.strictObject({
-      value: z.int().nonnegative(),
-      label: z.string().min(1).max(24),
-    }),
-    guide: z.strictObject({
-      title: z.string().min(1).max(32),
-      body: z.string().min(1).max(240),
-    }),
-    subjects: z.array(subjectSchema).min(1).max(5),
-    focusId: z.string().min(1).max(64),
-  })
-  .refine((scene) => {
-    const ids = new Set(scene.subjects.map((item) => item.id));
-    return ids.size === scene.subjects.length && ids.has(scene.focusId);
-  }, "Scene subjects require distinct IDs and a valid focal subject");
-export interface ScenePanelConfig extends PanelFrame {
-  type: "scene";
-  scene: z.infer<typeof interactiveSceneSchema>;
-  change?: PanelChange;
-}
-const entrySchema = z.strictObject({
-  id: z.string().min(1).max(80),
-  label: z.string().min(1).max(24),
-  placeholder: z.string().min(1).max(80),
-  maxLength: z.int().min(1).max(100),
-});
 export interface ListPanelConfig extends PanelFrame {
   scene?: PanelScene;
-  entry?: z.infer<typeof entrySchema>;
+  entry?: PanelEntry;
   onSubmit?: (text: string) => Promise<void>;
   type: "list";
   /** Message to show when list is empty */
@@ -608,111 +546,48 @@ function serializeCardsPanel(
   };
 }
 
-/** Remove executable callbacks while preserving which actions the host supports. */
-export function serializeSlotState(state: SlotState): SerializedSlotState {
-  const panel = state.panel;
-  if (panel.draft !== undefined) draftSchema.parse(panel.draft);
-  if (panel.type === "scene") {
-    const scene = interactiveSceneSchema.parse(panel.scene);
-    const actions = panel.actions?.map(serializeAction) ?? [];
-    const ids = new Set(actions.map((action) => action.id));
-    if (
-      ids.size !== actions.length ||
-      scene.subjects.some(
-        (subject) => subject.actionId && !ids.has(subject.actionId),
-      )
-    ) {
-      throw new Error("Scene actions must resolve to unique panel controls");
+function serializePanel(panel: PanelConfig): SerializedPanelConfig {
+  const actions = panel.actions?.map(serializeAction);
+  switch (panel.type) {
+    case "scene":
+    case "canvas":
+    case "document":
+      return { ...panel, actions };
+    case "form": {
+      const { onSubmit, ...form } = panel;
+      return { ...form, canSubmit: typeof onSubmit === "function", actions };
     }
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: {
-        ...panel,
-        scene,
-        ...serializeChange(panel.change),
+    case "grid":
+      return { ...panel, cells: panel.cells.map(serializeCell), actions };
+    case "cards":
+      return serializeCardsPanel(panel);
+    case "list": {
+      const { onSubmit, ...list } = panel;
+      return {
+        ...list,
+        ...(panel.entry ? { canSubmit: typeof onSubmit === "function" } : {}),
+        items: panel.items?.map(serializeItem),
         actions,
-      },
-    };
+        sections: panel.sections?.map((section) => ({
+          ...section,
+          items: section.items.map(serializeItem),
+          actions: section.actions?.map(serializeAction),
+        })),
+      };
+    }
   }
-  if (panel.type === "form") {
-    const { onSubmit, ...form } = panel;
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: {
-        ...form,
-        fields: formFieldsSchema.parse(panel.fields),
-        canSubmit: typeof onSubmit === "function",
-        actions: panel.actions?.map(serializeAction),
-      },
-    };
-  }
-  if (panel.type === "canvas") {
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: {
-        ...panel,
-        ...serializeChange(panel.change),
-        document: structuredClone(panel.document),
-        actions: panel.actions?.map(serializeAction),
-      },
-    };
-  }
-  if (panel.type === "document") {
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: {
-        ...panel,
-        actions: panel.actions?.map(serializeAction),
-      },
-    };
-  }
-  if (panel.type === "grid") {
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: {
-        ...panel,
-        ...serializeChange(panel.change),
-        cells: panel.cells.map(serializeCell),
-        actions: panel.actions?.map(serializeAction),
-      },
-    };
-  }
+}
 
-  if (panel.type === "cards") {
-    return {
-      badge: state.badge,
-      visible: state.visible,
-      panel: serializeCardsPanel(panel),
-    };
-  }
-
-  const { onSubmit, ...list } = panel;
-  return {
+/**
+ * Remove executable callbacks while preserving which actions the host supports.
+ * Throws when the panel is not one a host can render.
+ */
+export function serializeSlotState(state: SlotState): SerializedSlotState {
+  return serializedSlotStateSchema.parse({
     badge: state.badge,
     visible: state.visible,
-    panel: {
-      ...list,
-      ...(panel.entry
-        ? {
-            entry: entrySchema.parse(panel.entry),
-            canSubmit: typeof onSubmit === "function",
-          }
-        : {}),
-      ...(panel.scene ? { scene: sceneSchema.parse(panel.scene) } : {}),
-      items: panel.items?.map(serializeItem),
-      actions: panel.actions?.map(serializeAction),
-      sections: panel.sections?.map((section) => ({
-        ...section,
-        items: section.items.map(serializeItem),
-        actions: section.actions?.map(serializeAction),
-      })),
-    },
-  };
+    panel: serializePanel(state.panel),
+  });
 }
 
 // =============================================================================

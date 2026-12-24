@@ -1,17 +1,12 @@
 import {
   OAuthTokensSchema,
-  z,
   type ConfigSchema,
   type ConfigValues,
   type OAuthTokens,
 } from "@vokality/ragdoll-extensions";
+import { configValuesSchema } from "../../shared/extensions.js";
 import type { EncryptionService } from "./encryption-service.js";
 import type { StorageRepository } from "./storage-repository.js";
-
-const configValuesSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.number(), z.boolean()]),
-);
 
 export interface ExtensionHostDataStore {
   loadConfig(
@@ -52,7 +47,9 @@ export class ExtensionHostDataRepository implements ExtensionHostDataStore {
 
     const secretValues = stored.configSecretsEncrypted
       ? configValuesSchema.parse(
-          JSON.parse(this.decrypt(stored.configSecretsEncrypted)),
+          JSON.parse(
+            await this.encryption.decrypt(stored.configSecretsEncrypted),
+          ),
         )
       : {};
     for (const key of Object.keys(secretValues)) {
@@ -78,7 +75,7 @@ export class ExtensionHostDataRepository implements ExtensionHostDataStore {
 
     const encryptedSecrets =
       Object.keys(secretValues).length > 0
-        ? this.encrypt(JSON.stringify(secretValues))
+        ? await this.encryption.encrypt(JSON.stringify(secretValues))
         : undefined;
     await this.storage.update((draft) => {
       const extensionHost = draft.extensionHost;
@@ -94,14 +91,16 @@ export class ExtensionHostDataRepository implements ExtensionHostDataStore {
     const encrypted = (await this.storage.read()).extensionHost[extensionId]
       ?.oauthTokensEncrypted;
     if (!encrypted) return null;
-    return OAuthTokensSchema.parse(JSON.parse(this.decrypt(encrypted)));
+    return OAuthTokensSchema.parse(
+      JSON.parse(await this.encryption.decrypt(encrypted)),
+    );
   }
 
   async saveOAuthTokens(
     extensionId: string,
     tokens: OAuthTokens,
   ): Promise<void> {
-    const encrypted = this.encrypt(
+    const encrypted = await this.encryption.encrypt(
       JSON.stringify(OAuthTokensSchema.parse(tokens)),
     );
     await this.storage.update((draft) => {
@@ -118,20 +117,6 @@ export class ExtensionHostDataRepository implements ExtensionHostDataStore {
       const data = draft.extensionHost[extensionId];
       if (data) delete data.oauthTokensEncrypted;
     });
-  }
-
-  private encrypt(value: string): string {
-    if (!this.encryption.isEncryptionAvailable()) {
-      throw new Error("Secure credential storage is unavailable");
-    }
-    return this.encryption.encryptString(value).toString("base64");
-  }
-
-  private decrypt(value: string): string {
-    if (!this.encryption.isEncryptionAvailable()) {
-      throw new Error("Secure credential storage is unavailable");
-    }
-    return this.encryption.decryptString(Buffer.from(value, "base64"));
   }
 }
 

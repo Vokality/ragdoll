@@ -24,11 +24,12 @@ export class LiveContextService {
     private readonly logger: ServiceLogger,
   ) {}
 
-  describe(): string {
+  async describe(): Promise<string> {
+    const channels = await this.channels();
     return formatLiveContext([
       ...this.openCard(),
       ...this.apps.getContexts(),
-      ...this.channels(),
+      ...channels,
     ]);
   }
 
@@ -49,21 +50,25 @@ export class LiveContextService {
       : [];
   }
 
-  private channels(): LiveContextSource[] {
-    return this.extensions.getStateChannels().flatMap((channel) => {
-      try {
-        // Undefined when the extension reports nothing JSON can hold.
-        const json: string | undefined = JSON.stringify(channel.getState());
-        return json === undefined
-          ? []
-          : [{ label: channel.description ?? channel.channelId, json }];
-      } catch (error) {
-        this.logger.error(
-          `Could not read live state '${channel.channelId}'`,
-          error,
-        );
-        return [];
-      }
-    });
+  private async channels(): Promise<LiveContextSource[]> {
+    const sources = await Promise.all(
+      this.extensions.getStateChannels().map(async (channel) => {
+        try {
+          const state = await channel.getState();
+          // Undefined when the extension reports nothing JSON can hold.
+          const json: string | undefined = JSON.stringify(state);
+          return json === undefined
+            ? []
+            : [{ label: channel.description ?? channel.channelId, json }];
+        } catch (error) {
+          this.logger.error(
+            `Could not read live state '${channel.channelId}'`,
+            error,
+          );
+          return [];
+        }
+      }),
+    );
+    return sources.flat();
   }
 }

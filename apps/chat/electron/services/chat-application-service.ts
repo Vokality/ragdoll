@@ -56,14 +56,24 @@ export interface ScheduledRuns {
 /** Records what the user did. Returns the call to finish first, if they answered one. */
 type Admit = (entries: ConversationEntry[]) => ToolExecution | undefined;
 
+const NOT_SENT: ChatSendResult = {
+  success: false,
+  error: "Stopped before the message was sent.",
+};
+const SHUTTING_DOWN = {
+  success: false,
+  error: "Application is shutting down",
+} as const;
+
 export class ChatApplicationService {
   private turnQueue = Promise.resolve();
   private pendingEventRun: Promise<void> | null = null;
   private eventScanRequested = false;
   /** Messages and answers from the user that have not started yet. */
-  private waitingReplies = 0;
+  private readonly waiting = new Set<AbortController>();
   private activeTurn: AbortController | null = null;
   private stopping = false;
+  private endHold = () => {};
 
   constructor(
     private readonly storage: StorageRepository,
@@ -78,6 +88,16 @@ export class ChatApplicationService {
     private readonly scheduledRuns?: ScheduledRuns,
   ) {}
 
+  /** Messages sent while Lumen is still starting are answered once it is ready. */
+  holdUntil(ready: Promise<void>): void {
+    const stopped = new Promise<void>((resolve) => {
+      this.endHold = resolve;
+    });
+    void this.enqueueTurn(() => Promise.race([ready, stopped])).catch(
+      this.reportError,
+    );
+  }
+
   async getConversation(): Promise<ConversationItem[]> {
     const data = await this.storage.read();
     return projectVisibleConversation(data.conversation);
@@ -85,8 +105,7 @@ export class ChatApplicationService {
 
   clearConversation(): Promise<OperationResult> {
     return this.enqueueTurn(async () => {
-      if (this.stopping)
-        return { success: false, error: "Application is shutting down" };
+      if (this.stopping) return SHUTTING_DOWN;
       await this.storage.update((draft) => {
         draft.conversation = [];
         draft.pendingAgentTurns = [];
@@ -110,18 +129,18 @@ export class ChatApplicationService {
       });
     if (isEmptyDraft(message))
       return Promise.resolve({ success: false, error: "Message is empty" });
-    const questionId = globalThis.crypto.randomUUID();
+    if (this.stopping) return Promise.resolve(SHUTTING_DOWN);
     return this.reply(
       events,
-      questionId,
+      message.id,
       async (signal) => {
         const material = await this.materials.collect(message, signal);
         return (entries) => {
-          admitQuestion(entries, message, questionId, material);
+          admitQuestion(entries, message, message.id, material);
           return undefined;
         };
       },
-      () => this.materials.sent(message),
+      { onSaved: () => this.materials.sent(message), saveOnQuit: true },
     );
   }
 
@@ -139,19 +158,30 @@ export class ChatApplicationService {
     );
   }
 
-  /** Run one user turn. Nothing is saved until `prepare` succeeds. */
+  /**
+   * Run one user turn. Nothing is saved until `prepare` succeeds. With
+   * `saveOnQuit`, quitting first still saves it, with a way to retry.
+   */
   private reply(
     events: ChatEvents,
     questionId: string,
     prepare: (signal: AbortSignal) => Promise<Admit>,
-    onSaved?: () => void,
+    {
+      onSaved,
+      saveOnQuit = false,
+    }: { onSaved?: () => void; saveOnQuit?: boolean } = {},
   ): Promise<ChatSendResult> {
-    this.waitingReplies += 1;
-    return this.enqueueTurn<ChatSendResult>(async () => {
-      this.waitingReplies -= 1;
-      if (this.stopping)
-        return { success: false, error: "Application is shutting down" };
-      const abort = new AbortController();
+    const abort = new AbortController();
+    this.waiting.add(abort);
+    const stopped = new Promise<ChatSendResult>((resolve) => {
+      abort.signal.addEventListener("abort", () => {
+        if (this.waiting.delete(abort)) resolve(NOT_SENT);
+      });
+    });
+    const turn = this.enqueueTurn<ChatSendResult>(async () => {
+      if (!this.waiting.delete(abort)) return NOT_SENT;
+      const quitting = this.stopping;
+      if (quitting && !saveOnQuit) return SHUTTING_DOWN;
       this.activeTurn = abort;
       let streamed = "";
       let messageId = globalThis.crypto.randomUUID();
@@ -167,6 +197,7 @@ export class ChatApplicationService {
         saved = true;
         onSaved?.();
         this.publishConversation(data.conversation);
+        if (quitting) throw new Error(SHUTTING_DOWN.error);
 
         const { runner, key } = await this.agent.create();
         await runner.runUserTurn(
@@ -195,7 +226,6 @@ export class ChatApplicationService {
           abort.signal,
           answered,
         );
-        events.streamEnded();
         return { success: true };
       } catch (error) {
         // Preserve visible progress on cancellation and failures without replaying
@@ -203,7 +233,7 @@ export class ChatApplicationService {
         if (!assistantSaveStarted) {
           try {
             const partial = streamed.trim();
-            let conversation: ConversationEntry[];
+            let conversation: readonly ConversationEntry[];
             if (saved && !abort.signal.aborted) {
               const updated = await this.storage.update((draft) => {
                 interruptReply(
@@ -222,34 +252,38 @@ export class ChatApplicationService {
             } else {
               conversation = (await this.storage.read()).conversation;
             }
-            events.streamEnded();
             this.publishConversation(conversation);
           } catch (persistenceError) {
             this.reportError(persistenceError);
           }
         }
-        if (abort.signal.aborted)
-          return saved
-            ? { success: true }
-            : { success: false, error: "Stopped before the message was sent." };
+        if (abort.signal.aborted) return saved ? { success: true } : NOT_SENT;
         return {
           success: false,
           ...(saved ? { saved: true } : {}),
           error: error instanceof Error ? error.message : String(error),
         };
       } finally {
+        events.streamEnded();
         if (this.activeTurn === abort) this.activeTurn = null;
       }
     });
+    return Promise.race([turn, stopped]);
   }
 
+  /**
+   * Stops what the user is waiting for. A message behind other work goes back
+   * to the composer, and that work carries on.
+   */
   cancelActiveTurn(): OperationResult {
-    this.activeTurn?.abort();
+    if (this.waiting.size) for (const reply of this.waiting) reply.abort();
+    else this.activeTurn?.abort();
     return { success: true };
   }
 
   async destroy(): Promise<void> {
     this.stopping = true;
+    this.endHold();
     this.activeTurn?.abort();
     // An event may already have executed tools. Finish and persist that turn
     // before unloading its extension; leave unstarted jobs for the next launch.
@@ -278,11 +312,7 @@ export class ChatApplicationService {
     try {
       // A publish can race the last empty read. Recheck before relinquishing
       // the worker.
-      while (
-        this.eventScanRequested &&
-        !this.stopping &&
-        !this.waitingReplies
-      ) {
+      while (this.eventScanRequested && !this.stopping && !this.waiting.size) {
         this.eventScanRequested = false;
         await this.processPendingEventTurns(failed);
       }
@@ -296,7 +326,7 @@ export class ChatApplicationService {
 
   private async processPendingEventTurns(failed: Set<string>): Promise<void> {
     while (!this.stopping && this.backgroundReady()) {
-      if (this.waitingReplies) {
+      if (this.waiting.size) {
         this.eventScanRequested = true;
         return;
       }
@@ -419,7 +449,7 @@ export class ChatApplicationService {
   private async appendAssistantResponse(
     response: AgentResponse,
     id: string,
-  ): Promise<ConversationEntry[]> {
+  ): Promise<readonly ConversationEntry[]> {
     const trimmed = response.content.trim();
     if (!trimmed) throw new Error("The agent returned an empty response");
 

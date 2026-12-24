@@ -143,9 +143,21 @@ For tasks, set `checkable` and provide `onToggle`. The checkbox aligns with the 
 
 For list rows, use `emphasis: "metric"` for a key number, `progress` for a measured amount and `actionLabel` to describe what choosing a row does. Use `retainGridOnResult` when the final board explains the result. The shared grid fits both available dimensions. Canvas opens a larger view with **Expand** and returns focus on close. A newly earned result or a transition from active to success can prompt a nod when the card is visible and motion is enabled. Timer ticks leave the character alone.
 
-When an extension fails to start, use **Retry** under **Settings → Extensions → Features**. Retry activates that extension independently and keeps its saved data.
+While an action runs, its control stays focusable, sets `aria-disabled` and ignores further presses, so keyboard focus stays in place. A control that its own action switches off, such as a square on a game board, keeps focus the same way until the user moves on; `useControlState` does both. If it fails, the reason appears beside that control. If the extension stops, its card stays open with the reason while Lumen starts it again.
+
+Wrap content that comes from an extension or a saved message in `RenderBoundary` from the extension UI entrypoint. It shows a short fallback when the content can’t be drawn and tries again when `resetOn` changes.
+
+An action that removes local data shows **Undo** when the data can be restored. When it can’t, use `useTimedConfirm`. A double-click never confirms.
+
+When an extension fails to start or keeps stopping, use **Retry** under **Settings → Extensions → Features**. Retry activates that extension independently and keeps its saved data.
 
 ## Offline and interrupted replies
+
+Read a reply to screen readers once, when it is complete. `ReplyAnnouncer` owns that live region; the streaming bubble isn’t one.
+
+The chat follows its newest message until the reader scrolls. A question longer than the view opens at its first line, with the arrow that jumps to the latest message.
+
+Show one banner above the character at a time. An error comes before a stopped extension, which comes before a blocked notification.
 
 Keep the offline indicator in the header without shifting the dock or the portrait. The composer stays editable and never submits on reconnect. Keep an interrupted answer in its bubble with the **Partial reply** label. **Retry reply** uses the original saved question and returns focus to the composer. If the agent reached a tool, prompt the user to check its effect before repeating the action.
 

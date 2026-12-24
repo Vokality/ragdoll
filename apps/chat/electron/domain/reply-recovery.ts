@@ -1,10 +1,8 @@
-import type {
-  ChatRequest,
-  SourceCitation,
-} from "../../shared/conversation.js";
+import type { ChatRequest, SourceCitation } from "../../shared/conversation.js";
 import {
   isConversationMessage,
   isToolExecution,
+  replaceEntry,
   type ConversationEntry,
   type ConversationMessage,
 } from "./conversation.js";
@@ -19,7 +17,7 @@ export function admitQuestion(
 ) {
   const latest = lastMessage(entries);
   if ("content" in request) {
-    if (latest) delete latest.recovery;
+    if (latest) forgetRecovery(entries, latest);
     dismissQuestions(entries, Date.now());
     entries.push({
       id: questionId,
@@ -39,7 +37,16 @@ export function admitQuestion(
   ) {
     throw new Error("This reply is no longer available to retry.");
   }
-  delete latest.recovery;
+  forgetRecovery(entries, latest);
+}
+
+function forgetRecovery(
+  entries: ConversationEntry[],
+  message: ConversationMessage,
+): void {
+  if (!message.recovery) return;
+  const { recovery: _, ...rest } = message;
+  replaceEntry(entries, message, rest);
 }
 
 /**
@@ -99,13 +106,16 @@ export function interruptReply(
     });
   const latest = lastMessage(entries);
   if (!latest) return;
-  latest.recovery = canRetry(entries, questionId)
-    ? {
-        kind: "retry",
-        request: {
-          messageId: questionId,
-          attemptId: globalThis.crypto.randomUUID(),
-        },
-      }
-    : { kind: "review" };
+  replaceEntry(entries, latest, {
+    ...latest,
+    recovery: canRetry(entries, questionId)
+      ? {
+          kind: "retry",
+          request: {
+            messageId: questionId,
+            attemptId: globalThis.crypto.randomUUID(),
+          },
+        }
+      : { kind: "review" },
+  });
 }

@@ -65,7 +65,7 @@ For tic-tac-toe, click a square or name it in chat: “top left.” For flash ca
 
 Open **Settings → Extensions → Extension library**.
 
-- **Discover** searches the signed catalog by name, description or publisher. Filter by category, then select a listing to review its publisher, version, preview when available, and declared access. Choose **Install** to run the extension. Only install code you trust. Extensions run inside Lumen and may access more than the capabilities they declare.
+- **Discover** searches the signed catalog by name, description or publisher. Filter by category, then select a listing to review its publisher, version, preview when available, and declared access. Choose **Install** to run the extension. Only install code you trust. Extensions can’t read files on this computer, but they can send what you share with them to any public server.
 - **Installed** lets you configure or switch off a package while keeping its saved data. **Remove** asks you to confirm and deletes its local package files, including extension storage. Reinstall from Discover if you change your mind.
 - **Updates** checks each package separately. Review release notes and declared access before updating a marketplace extension. Direct installs track GitHub releases independently.
 
@@ -131,6 +131,8 @@ Open **Cards** and select a card, or ask Lumen to show it. Use Tab to move betwe
 
 Opening and closing a card only changes what's on screen. "Close the timer card" hides the timer and leaves it running; to end it, ask Lumen to stop the timer.
 
+**Clear** on the working list and **Clear all** for completed tasks take effect at once. Choose **Undo** in the card to bring the items back. It stays available until the list next changes.
+
 The agent can read and change an extension's state whether or not its card is open, and you can use the card's buttons yourself at any time.
 
 ## Settings
@@ -155,7 +157,7 @@ Connections and extensions are separate. [Connections](./mcp/index.md) are MCP s
 
 Lumen saves every message and the outcome of every tool call. The agent uses that history to recall what it did, but the history is a record of the past. A remote service may have changed since.
 
-Stop cancels what hasn't happened yet. Anything that already finished stays done. If a tool was interrupted and its outcome is unknown, check the result yourself before asking Lumen to run the change again. Clearing chat history leaves your tasks, notes, drawings, scheduled actions, and remote data in place.
+Stop cancels what hasn't happened yet. Anything that already finished stays done. If your message is still waiting for a scheduled action to finish, Stop puts it back in the message box and the action carries on. If a tool was interrupted and its outcome is unknown, check the result yourself before asking Lumen to run the change again. Clearing chat history leaves your tasks, notes, drawings, scheduled actions, and remote data in place.
 
 ## Where data goes
 

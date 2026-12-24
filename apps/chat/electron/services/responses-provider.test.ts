@@ -7,6 +7,7 @@ import {
 } from "@vokality/ragdoll-extensions";
 import { createExtension as createCanvasExtension } from "@vokality/ragdoll-extension-canvas";
 import { createModelProviders } from "./provider-catalog.js";
+import { createResponsesProvider } from "./responses-provider.js";
 import {
   ToolCallingAgentRunner,
   type AgentModelConfig,
@@ -165,7 +166,8 @@ for (const id of ["openai", "grok"] as const) {
               success: true,
               data: {
                 revision: 1,
-                document: { elements: [circle] },
+                elementCount: 1,
+                changedIds: ["circle"],
               },
             },
           },
@@ -465,3 +467,96 @@ for (const event of [
     expect(texts).toEqual([]);
   });
 }
+
+const definition: Parameters<typeof createResponsesProvider>[0] = {
+  id: "openai",
+  name: "OpenAI",
+  model: "test",
+  apiKeyUrl: "https://example.com",
+  keyPlaceholder: "sk-...",
+  baseURL: "https://example.com/v1",
+  replay: { preserveMessagePhases: true, requestEncryptedReasoning: false },
+};
+
+it("gives a request with large attachments more time to upload", async () => {
+  const seconds: number[] = [];
+  const provider = createResponsesProvider(definition, async (_url, init) => {
+    seconds.push(Number(new Headers(init?.headers).get("x-stainless-timeout")));
+    return new Response(null, { status: 400 });
+  });
+  for (const content of ["Hi", "a".repeat(6_400_000)])
+    await expect(
+      provider.sessions
+        .create("key", {
+          model: "test",
+          reasoningEffort: "low",
+          maxOutputTokens: 100,
+          maxToolRounds: 1,
+          systemPrompt: "Test",
+        })
+        .respond({
+          input: [{ role: "user", content }],
+          tools: [],
+          toolChoice: "none",
+          events: { onText() {}, onMessage: async () => {} },
+        }),
+    ).rejects.toThrow("OpenAI");
+  expect(seconds).toEqual([45, 145]);
+});
+
+it("ends a reply that goes quiet and says the connection dropped", async () => {
+  const provider = createResponsesProvider(
+    definition,
+    async (_url, init) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(
+                'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hel"}\n\n',
+              ),
+            );
+            init?.signal?.addEventListener("abort", () =>
+              controller.error(new DOMException("Aborted", "AbortError")),
+            );
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+    20,
+  );
+  let text = "";
+  await expect(
+    provider.sessions
+      .create("key", {
+        model: "test",
+        reasoningEffort: "low",
+        maxOutputTokens: 100,
+        maxToolRounds: 1,
+        systemPrompt: "Test",
+      })
+      .respond({
+        input: [{ role: "user", content: "Hi" }],
+        tools: [],
+        toolChoice: "none",
+        events: {
+          onText: (delta) => {
+            text += delta;
+          },
+          onMessage: async () => {},
+        },
+      }),
+  ).rejects.toMatchObject({ reason: "interrupted" });
+  expect(text).toBe("Hel");
+});
+
+it("checks a key once and says the provider is unavailable instead of retrying", async () => {
+  let requests = 0;
+  const provider = createModelProviders(async () => {
+    requests++;
+    return new Response(null, { status: 503 });
+  }).get("openai");
+  if (!provider) throw new Error("Missing provider");
+  await expect(provider.validateKey("key")).rejects.toThrow("OpenAI");
+  expect(requests).toBe(1);
+});

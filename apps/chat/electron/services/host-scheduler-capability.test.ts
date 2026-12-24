@@ -5,7 +5,7 @@ import { createHostSchedulerCapability } from "./host-scheduler-capability.js";
 describe("createHostSchedulerCapability", () => {
   it("runs high-priority work before low-priority work queued at the same time", async () => {
     const scheduler = createHostSchedulerCapability(
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const order: string[] = [];
 
@@ -28,7 +28,7 @@ describe("createHostSchedulerCapability", () => {
 
   it("honors delayMs before enqueueing work", async () => {
     const scheduler = createHostSchedulerCapability(
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const order: string[] = [];
 

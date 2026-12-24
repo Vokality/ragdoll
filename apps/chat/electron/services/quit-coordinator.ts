@@ -1,4 +1,9 @@
-/** Holds Electron's quit event until asynchronous application cleanup settles. */
+import { withDeadline } from "@vokality/ragdoll-extensions";
+
+/** Long enough to save work, short enough that nobody reaches for Force Quit. */
+const CLEANUP_MS = 8_000;
+
+/** Holds Electron's quit event until application cleanup settles or runs out of time. */
 export class QuitCoordinator {
   private state: "running" | "stopping" | "stopped" = "running";
 
@@ -6,6 +11,7 @@ export class QuitCoordinator {
     private readonly cleanup: () => Promise<void>,
     private readonly quit: () => void,
     private readonly reportError: (error: unknown) => void,
+    private readonly cleanupMs = CLEANUP_MS,
   ) {}
 
   get isQuitting(): boolean {
@@ -22,7 +28,11 @@ export class QuitCoordinator {
 
   private async finish(): Promise<void> {
     try {
-      await this.cleanup();
+      await withDeadline(
+        this.cleanup(),
+        this.cleanupMs,
+        "Lumen quit before everything had stopped.",
+      );
     } catch (error) {
       this.reportError(error);
     }

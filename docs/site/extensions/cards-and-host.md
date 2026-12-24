@@ -68,6 +68,51 @@ function watchNetwork(host: ExtensionHostEnvironment, showOffline: (value: boole
 
 Use the returned function during disposal. The registry also releases subscriptions on unload or failed activation. Never send a draft, repeat a write or start a conversation solely because the network came back.
 
+## Limits for installed extensions
+
+Lumen runs each installed extension in its own sandboxed process, apart from the app and other extensions. Everything that crosses the boundary must be plain data: tool arguments and results, panels, view parameters and saved state.
+
+Extension code runs in a browser process, with the web features that JavaScript servers share too:
+
+- Use `fetch`, `WebSocket`, `EventSource`, `crypto`, `URL`, streams, timers and text encoding. Node.js modules, `process`, `require` and Electron aren’t there, and an extension that imports one doesn’t start.
+- Import your own files with relative paths and bundle everything else. The process can read only your package.
+- Requests can go to public `https` and `wss` addresses. Lumen blocks `http`, this computer and the local network.
+- Save state through `host.storage`. `localStorage` and `indexedDB` aren’t there.
+- There is no page to draw in, so DOM features, canvas and workers aren’t there either. Cards and views are the only interface.
+- Some libraries think they run in a web page because `document` exists, although it’s empty. The OpenAI SDK, for example, needs `dangerouslyAllowBrowser: true`.
+
+| What | Limit |
+| --- | --- |
+| Memory | 256 MB for objects, 640 MB for the whole process |
+| A message to Lumen | 12,000,000 characters of JSON, up to 1,024 unanswered calls at once |
+| Saved data | 10,000,000 characters of JSON |
+| Lines in the log | 100 at once, then 10 every second |
+| Changes to its settings and signing out | 60 at once, then one every second |
+| Opening the sign-in page | 3 at once, then one every minute |
+| Starting | 15 seconds |
+| A tool call | 2 minutes without a progress report |
+| A card action | 60 seconds |
+| Cleaning up | 2 seconds |
+| Not responding | 10 seconds |
+| Events in the chat | 60 at once, then one every 10 seconds, each with 64,000 characters of JSON |
+| Notifications | 5 at once, then one every 30 seconds |
+| Text on a card | 4,000 characters each |
+| Text in a badge | 24 characters |
+| A document body | 200,000 characters |
+| List or grid entries | 2,000 in each list or grid |
+| Sections | 200 in a list |
+| Buttons | 50 in the footer and in each section |
+
+Lumen shortens text and lists that go over their limit and shows the rest of the card. Put what matters most first.
+
+Log lines over the limit are left out, and calls to the host over their limit fail with a message that says why. Saved data over its limit stays as it was, and can still be made smaller.
+
+If your extension crashes, runs out of memory or stops responding, Lumen starts it again from its saved data. After three restarts in five minutes it stays off until the user chooses **Retry**. Save state as it changes, because `dispose` doesn’t run after a crash. In a long calculation, pause every second or so with `await new Promise((resolve) => setTimeout(resolve))` so the extension can answer. Awaiting a value that is already there isn’t a pause. Lumen logs an error thrown outside a call, such as in a timer, and the extension keeps running.
+
+Tool names starting with `lumen_` are reserved for Lumen. An extension that declares one doesn’t start, and Settings shows that it failed.
+
+The sandbox protects Lumen and the user’s files. It doesn’t restrict which public servers an extension sends data to, so marketplace review still matters.
+
 ## Lifecycle and conversation context
 
 Anything `createRuntime` creates should be released by the `dispose` callback on the contribution it returns. The factory also accepts `onDestroy` for lifecycle cleanup. Test unregistering and reloading the extension. Closing a card is not a cleanup signal.

@@ -2,6 +2,7 @@ import { afterEach, expect, it, setSystemTime } from "bun:test";
 import {
   createExtension,
   createHostContext,
+  formatTime,
   type ExtensionTool,
   type NotificationRequest,
 } from "@vokality/ragdoll-extensions";
@@ -239,14 +240,20 @@ it("does what the user asked for later, posts it and notifies them once", async 
   morning();
   const lumen = await startLumen([
     call("lumen_schedule_action", { ...flight, time: "09:00" }),
-    "I’ll check again tomorrow at 9:00 AM.",
+    `I’ll check again tomorrow at ${formatTime("09:00")}.`,
   ]);
   await lumen.ask("Can you check on that again tomorrow at 9?");
   expect(await lumen.actions.list()).toEqual([
-    { id: expect.any(String), ...flight, when: "Tomorrow at 9:00 AM" },
+    {
+      id: expect.any(String),
+      ...flight,
+      when: `Tomorrow at ${formatTime("09:00")}`,
+    },
   ]);
   // The model repeats the time the user will see in Settings.
-  expect(prompt(lumen.requests)).toContain("Tomorrow at 9:00 AM");
+  expect(prompt(lumen.requests)).toContain(
+    `Tomorrow at ${formatTime("09:00")}`,
+  );
 
   const later = await startLumen(
     [call("save_note"), respond("It fell to £380.\nI saved the details.")],
@@ -314,10 +321,12 @@ it("runs a missed repeat once, says it is late and moves on", async () => {
   setSystemTime(new Date("2026-12-26T18:00"));
   const lumen = await startLumen([respond("Late, but no change.")], storage);
   expect(lumen.requests).toHaveLength(1);
-  expect(prompt(lumen.requests)).toContain("due today at 10:00 AM");
+  expect(prompt(lumen.requests)).toContain(
+    `due today at ${formatTime("10:00")}`,
+  );
   expect(prompt(lumen.requests)).toContain("running late");
   expect((await lumen.actions.list())[0]?.when).toBe(
-    "Tomorrow at 10:00 AM · Daily",
+    `Tomorrow at ${formatTime("10:00")} · Daily`,
   );
   expect(lumen.notifications).toHaveLength(1);
 });
@@ -332,7 +341,9 @@ it("waits for a connection, and keeps a due action listed until it is done", asy
   lumen.online(false);
   await lumen.advanceTo("2026-12-23T11:00");
   expect(lumen.requests).toEqual([]);
-  expect((await lumen.actions.list())[0]?.when).toBe("Due today at 10:00 AM");
+  expect((await lumen.actions.list())[0]?.when).toBe(
+    `Due today at ${formatTime("10:00")}`,
+  );
   await lumen.online(true);
   await settle();
   expect(prompt(lumen.requests)).toContain("running late");
@@ -406,7 +417,7 @@ it("stays quiet when the instructions ask for that", async () => {
   expect(lumen.messages()).toEqual([]);
   expect(lumen.notifications).toEqual([]);
   expect((await lumen.actions.list())[0]?.when).toBe(
-    "Tomorrow at 10:00 AM · Weekdays",
+    `Tomorrow at ${formatTime("10:00")} · Weekdays`,
   );
 });
 
@@ -529,7 +540,7 @@ it("never repeats a run that may already have changed something", async () => {
   expect(lumen.notifications).toHaveLength(1);
   // The next day is unaffected.
   expect((await lumen.actions.list())[0]?.when).toBe(
-    "Tomorrow at 10:00 AM · Daily",
+    `Tomorrow at ${formatTime("10:00")} · Daily`,
   );
 });
 
@@ -562,7 +573,9 @@ it("cancels an action, including one that is waiting to run", async () => {
     schedule: { date: "2026-12-23", time: "10:00", repeat: "daily" },
   });
   await lumen.ask("What have you got planned?");
-  expect(prompt(lumen.requests)).toContain("Today at 10:00 AM · Daily");
+  expect(prompt(lumen.requests)).toContain(
+    `Today at ${formatTime("10:00")} · Daily`,
+  );
   lumen.online(false);
   await lumen.advanceTo("2026-12-23T10:00");
   const before = lumen.changes();
@@ -594,13 +607,13 @@ it("changes only the details it is given", async () => {
     });
   expect(await change({ time: "11:30" })).toMatchObject({
     success: true,
-    data: { ...flight, when: "Today at 11:30 AM · Daily" },
+    data: { ...flight, when: `Today at ${formatTime("11:30")} · Daily` },
   });
   lumen.online(false);
   await lumen.advanceTo("2026-12-23T11:30");
   // New instructions reach the run that is already due.
   expect(await change({ instructions: "Check the hotel too." })).toMatchObject({
-    data: { when: "Due today at 11:30 AM · Daily" },
+    data: { when: `Due today at ${formatTime("11:30")} · Daily` },
   });
   await settle();
   await lumen.online(true);

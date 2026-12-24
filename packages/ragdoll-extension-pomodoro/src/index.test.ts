@@ -1,15 +1,16 @@
 import { createHostContext } from "@vokality/ragdoll-extensions";
 import { afterEach, describe, expect, it, jest } from "bun:test";
-import type {
-  ConversationEventInput,
-  ExtensionHostEnvironment,
-} from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
   parseExtensionPackageJson,
 } from "@vokality/ragdoll-extensions/loader";
 import packageJson from "../package.json" with { type: "json" };
 import { createExtension } from "./index.js";
+import {
+  createTestHost,
+  systemTimers,
+} from "../../ragdoll-extensions/tests/test-host.js";
+import { toolContext } from "../../ragdoll-extensions/tests/tool-context.js";
 
 afterEach(() => {
   jest.useRealTimers();
@@ -45,31 +46,16 @@ describe("Pomodoro conversation events", () => {
 
   it("publishes focus and break completion as start-turn events", async () => {
     jest.useFakeTimers({ now: 1_000 });
-    const published: ConversationEventInput[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger", "timers"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: `event-${published.length}` };
-        },
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-      timers: {
-        setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
-        clearTimeout: (handle) =>
-          clearTimeout(handle as ReturnType<typeof setTimeout>),
-        setInterval: (callback, intervalMs) =>
-          setInterval(callback, intervalMs),
-        clearInterval: (handle) =>
-          clearInterval(handle as ReturnType<typeof setInterval>),
-      },
-    };
+    const { host, published, milestones, notifications } = createTestHost(
+      [
+        "conversationEvents",
+        "logger",
+        "timers",
+        "notifications",
+        "dailyActivity",
+      ],
+      { timers: systemTimers },
+    );
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "pomodoro-test",
@@ -88,7 +74,7 @@ describe("Pomodoro conversation events", () => {
     expect(start.validate?.({ sessionDuration: 25 })).toEqual({ valid: true });
     await start.handler(
       { sessionDuration: 25, breakDuration: 5 },
-      { extensionId: "pomodoro" },
+      toolContext("pomodoro"),
     );
     jest.advanceTimersByTime(25 * 60 * 1_000);
     await Promise.resolve();
@@ -109,6 +95,12 @@ describe("Pomodoro conversation events", () => {
     expect(published[0]?.deduplicationKey).not.toBe(
       published[1]?.deduplicationKey,
     );
+    // A break is announced but is no achievement.
+    expect(milestones).toEqual([{ kind: "focus", id: expect.any(String) }]);
+    expect(notifications.map(({ title }) => title)).toEqual([
+      "🍅 Focus session complete",
+      "🍅 Break over",
+    ]);
 
     await runtime.dispose?.();
   });
@@ -126,22 +118,9 @@ it("preserves pauses and reconciles delayed ticks and wake without duplicate eve
       },
     });
   let detached = false;
-  const events: ConversationEventInput[] = [];
-  const runtime = await createExtension().activate(
+  const { host, published: events } = createTestHost(
+    ["logger", "timers", "conversationEvents", "lifecycle"],
     {
-      capabilities: new Set([
-        "logger",
-        "timers",
-        "conversationEvents",
-        "lifecycle",
-      ]),
-      logger: console,
-      conversationEvents: {
-        publish: async (e) => {
-          events.push(e);
-          return { eventId: String(events.length) };
-        },
-      },
       timers: {
         setInterval: (cb) => {
           tick = cb;
@@ -167,14 +146,17 @@ it("preserves pauses and reconciles delayed ticks and wake without duplicate eve
         },
       },
     },
-    { instanceId: "timing", createdAt: Date.now() },
   );
+  const runtime = await createExtension().activate(host, {
+    instanceId: "timing",
+    createdAt: Date.now(),
+  });
   const run = async (name: string, args: { sessionDuration?: number } = {}) => {
     const tool = runtime.tools?.find(
       (t) => t.definition.function.name === name,
     );
     if (!tool) throw new Error(name);
-    return tool.handler(args, { extensionId: "pomodoro" });
+    return tool.handler(args, toolContext("pomodoro"));
   };
   try {
     await run("startPomodoro", { sessionDuration: 5 });

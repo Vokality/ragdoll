@@ -1,5 +1,6 @@
 import React, { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { ExtensionConfigModal } from "../src/components/extension-config-modal.tsx";
 import { useExtensionConfiguration } from "../src/hooks/use-extension-configuration.ts";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const configuration = (value) => ({
@@ -87,8 +88,47 @@ try {
     api.error === "OAuth refresh failed",
     "OAuth refresh failure escaped the hook",
   );
+
+  // Closing the browser tab leaves the sign-in waiting. It can be cancelled.
+  let oauth = { status: "disconnected", isAuthenticated: false };
+  let cancelled = 0;
+  await act(async () =>
+    root.render(
+      React.createElement(ExtensionConfigModal, {
+        isOpen: true,
+        onClose: () => {},
+        extensionId: "music",
+        extensionName: "Music",
+        hasConfig: false,
+        hasOAuth: true,
+        service: {
+          getOAuthState: async () => oauth,
+          startOAuth: async () => {
+            oauth = { status: "connecting", isAuthenticated: false };
+          },
+          disconnectOAuth: async () => {
+            cancelled++;
+            oauth = { status: "disconnected", isAuthenticated: false };
+          },
+          onOAuthConnected: () => () => {},
+          onOAuthFailed: () => () => {},
+        },
+      }),
+    ),
+  );
+  const button = (label) =>
+    [...document.querySelectorAll("button")].find(
+      (element) => element.textContent.trim() === label,
+    );
+  await act(async () => button("Connect account").click());
+  check(button("Cancel"), "A waiting sign-in could not be cancelled");
+  await act(async () => button("Cancel").click());
+  check(
+    cancelled === 1 && !button("Connect account").disabled && !button("Cancel"),
+    "Cancelling did not make it possible to sign in again",
+  );
   document.getElementById("result").textContent =
-    "PASS: duplicate save, edits during save, extension switch, and OAuth failure";
+    "PASS: duplicate save, edits during save, extension switch, OAuth failure and cancelled sign-in";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

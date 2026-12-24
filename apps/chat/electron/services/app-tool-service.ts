@@ -67,15 +67,6 @@ export class AppToolService implements AgentToolService {
 
   getTools(): readonly ToolDefinition[] {
     const extensionTools = this.extensions.getTools();
-    for (const tool of extensionTools) {
-      if (
-        CARD_TOOLS.some((host) => host.function.name === tool.function.name)
-      ) {
-        throw new Error(
-          `Extension tool '${tool.function.name}' conflicts with an app tool.`,
-        );
-      }
-    }
     const available = this.cards.list();
     const hostTools = CARD_TOOLS.map((tool): ToolDefinition => {
       if (tool.function.name === "lumen_close_card") {

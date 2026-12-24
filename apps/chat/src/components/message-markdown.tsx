@@ -70,3 +70,21 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     </div>
   );
 });
+
+/** The same text without links or scroll areas, which could take focus. */
+export const SpokenMarkdown = memo(function SpokenMarkdown({
+  content,
+}: {
+  content: string;
+}) {
+  return (
+    <Markdown
+      remarkPlugins={plugins}
+      disallowedElements={["a", "img"]}
+      unwrapDisallowed
+      skipHtml
+    >
+      {content}
+    </Markdown>
+  );
+});

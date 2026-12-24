@@ -215,10 +215,10 @@ try {
     }
     return total / count;
   };
-  scene.draw(gazeData);
+  scene.draw(structuredClone(gazeData));
   const rightward = center();
   gazeData.expression.rightEye.pupilOffset.x = 0;
-  scene.draw(gazeData);
+  scene.draw(structuredClone(gazeData));
   check(
     rightward < center() - 2,
     "Positive gaze must move toward the viewer's left",

@@ -12,18 +12,15 @@ export interface InMemoryStorageRepository extends StorageRepository {
 export function createInMemoryStorageRepository(
   initial: StorageInput = {},
 ): InMemoryStorageRepository {
-  let data = storageSchema.parse(initial);
+  let data: StorageData = storageSchema.parse(initial);
 
   return {
     filePath: "in-memory",
     read: async () => structuredClone(data),
-    write: async (next) => {
-      data = structuredClone(next);
-    },
     update: async (mutator) => {
       const draft = structuredClone(data);
       mutator(draft);
-      data = structuredClone(draft);
+      data = storageSchema.parse(draft);
       return structuredClone(data);
     },
     snapshot: () => structuredClone(data),

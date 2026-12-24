@@ -11,6 +11,7 @@ import {
   useRef,
   useEffect,
   type CSSProperties,
+  type MouseEvent,
 } from "react";
 import {
   RagdollCharacter,
@@ -102,13 +103,8 @@ export function SetupScreen({
     }
   };
 
-  const handleRemoveKey = async () => {
-    if (!provider) return;
-    if (!removeConfirm.isArmed) {
-      removeConfirm.arm();
-      return;
-    }
-    removeConfirm.disarm();
+  const handleRemoveKey = async (event: MouseEvent) => {
+    if (!provider || !removeConfirm.press(event)) return;
     setPending("remove");
     setError(null);
     try {

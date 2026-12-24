@@ -93,7 +93,7 @@ export function createExtension(): RagdollExtension {
 }
 ```
 
-The JSON schema tells the model what arguments to send, but the model can still send something else, so the handler checks `text` before using it. Return the real result, or `success: false` with an error. The example splits on whitespace, which is fine for a demo and wrong for languages that don't use spaces between words.
+The JSON schema tells the model what arguments to send, but the model can still send something else, so the handler checks `text` before using it. Return the real result under `data`, or `success: false` with an `error`. The model doesn’t see other fields you add next to them. The example splits on whitespace, which is fine for a demo and wrong for languages that don't use spaces between words.
 
 ## Test it
 

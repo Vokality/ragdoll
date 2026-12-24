@@ -59,6 +59,7 @@ const materials = new DraftMaterialService(
 );
 const sent = [];
 let accept = true;
+let saving = Promise.resolve();
 
 async function type(value) {
   const input = query("textarea");
@@ -106,6 +107,7 @@ try {
         materials,
         onSend: async (draft) => {
           sent.push(draft);
+          await saving;
           return accept;
         },
         onStop() {},
@@ -174,6 +176,30 @@ try {
       chips().length === 0,
     "Enter must send once the list is closed, with the items as targets",
   );
+
+  // Stopped before it was sent, after the user started the next one.
+  accept = false;
+  const stopped = Promise.withResolvers();
+  saving = stopped.promise;
+  await type("Read @gard");
+  await until(() => options().length === 1, "A mention must search");
+  await press("Enter");
+  await press("Enter");
+  check(input.value === "", "Sending must empty the message field");
+  await type("And @groc");
+  await until(() => options().length === 1, "The next message must search");
+  await press("Enter");
+  await act(async () => stopped.resolve());
+  await until(
+    () =>
+      input.value === "Read Garden plan \n\nAnd Groceries " &&
+      chips().length === 2,
+    "A message that was not sent must come back in front of the next one",
+  );
+  for (const chip of chips())
+    await act(async () => chip.querySelector("button").click());
+  accept = true;
+  saving = Promise.resolve();
 
   await type("@zzz");
   await until(
@@ -274,7 +300,9 @@ try {
             { id, name: details.name, mediaType: details.mediaType },
             { id: "gone", name: "lost.png", mediaType: "image/png" },
           ],
-          references: [{ title: "Groceries", label: "Notes", icon: "bookmark" }],
+          references: [
+            { title: "Groceries", label: "Notes", icon: "bookmark" },
+          ],
           loadPreview: (key) =>
             key === "gone" ? Promise.resolve(null) : materials.preview(key),
         }),

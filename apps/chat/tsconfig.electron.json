@@ -12,5 +12,9 @@
     "types": ["bun", "node", "electron"]
   },
   "include": ["electron/**/*.ts"],
-  "exclude": ["electron/preload.ts"]
+  "exclude": [
+    "electron/preload.ts",
+    "electron/extension-isolation/extension-preload.ts",
+    "electron/extension-isolation/extension-page.ts"
+  ]
 }

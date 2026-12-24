@@ -90,6 +90,8 @@ async function createRuntime(
     saved === undefined
       ? emptyWorkingListState(Date.now())
       : workingListStateSchema.parse(saved);
+  /** The list that was just cleared. It can be put back until the next change. */
+  let cleared: WorkingListState | undefined;
   const { enqueue, close } = createOperationQueue();
 
   const slotState = createSlotState(listPanel(state), (error) => {
@@ -148,16 +150,36 @@ async function createRuntime(
                 },
               ],
             }
-          : {}),
+          : cleared
+            ? {
+                status: { label: `Cleared “${cleared.title}”` },
+                actions: [
+                  {
+                    id: "restore",
+                    label: "Undo",
+                    onClick: async () => {
+                      await enqueue(async () => {
+                        if (cleared)
+                          await commit({ ...cleared, updatedAt: Date.now() });
+                      });
+                    },
+                  },
+                ],
+              }
+            : {}),
       },
     };
   }
 
-  async function commit(next: WorkingListState): Promise<ToolResult> {
+  async function commit(
+    next: WorkingListState,
+    replaced?: WorkingListState,
+  ): Promise<ToolResult> {
     const parsed = workingListStateSchema.parse(next);
     const snapshot = structuredClone(parsed);
     await storage.write(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY, snapshot);
     state = snapshot;
+    cleared = replaced;
     slotState.replaceState(listPanel(state));
     return { success: true, data: structuredClone(state) };
   }
@@ -186,7 +208,12 @@ async function createRuntime(
   }
 
   function clearList(): Promise<ToolResult> {
-    return enqueue(() => commit(emptyWorkingListState(Date.now())));
+    return enqueue(() =>
+      commit(
+        emptyWorkingListState(Date.now()),
+        state.items.length > 0 ? state : cleared,
+      ),
+    );
   }
 
   async function selectItem(itemId: string): Promise<void> {

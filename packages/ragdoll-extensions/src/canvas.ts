@@ -61,7 +61,8 @@ export const canvasElementSchema = storedElementSchema.superRefine(
   },
 );
 export type CanvasElement = z.infer<typeof canvasElementSchema>;
-const storedDocumentSchema = z
+/** The document's structure. Path syntax is checked by `canvasDocumentSchema`. */
+export const canvasDocumentShapeSchema = z
   .strictObject({
     title: z.string().trim().min(1).max(120),
     width: size,
@@ -75,12 +76,12 @@ const storedDocumentSchema = z
       document.elements.length,
     "Canvas element IDs must be unique",
   );
-export const canvasDocumentSchema = storedDocumentSchema.safeExtend({
+export const canvasDocumentSchema = canvasDocumentShapeSchema.safeExtend({
   elements: z.array(canvasElementSchema).max(500),
 });
 /** Only old path syntax is recoverable. Reject other invalid data unchanged. */
 export function recoverCanvasDocument(value: unknown) {
-  const document = storedDocumentSchema.parse(value);
+  const document = canvasDocumentShapeSchema.parse(value);
   const elements = document.elements.filter(
     (element) => element.type !== "path" || validPath(element.d),
   );

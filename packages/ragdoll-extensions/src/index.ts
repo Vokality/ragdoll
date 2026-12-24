@@ -216,6 +216,7 @@ export {
   createCardsSlotState,
   createDocumentSlotState,
   serializeSlotState,
+  serializedSlotStateSchema,
 } from "./slots.js";
 
 // =============================================================================
@@ -229,6 +230,8 @@ export { createExtension } from "./create-extension.js";
 // =============================================================================
 
 export { ExtensionRegistry, createRegistry } from "./registry.js";
+export { DeadlineError, withDeadline } from "./deadline.js";
+export { toolDefinitionSchema, toolResultSchema } from "./tool-schema.js";
 
 export {
   recoverCanvasDocument,

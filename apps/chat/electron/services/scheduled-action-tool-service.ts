@@ -104,13 +104,7 @@ export class ScheduledActionToolService implements AgentToolService {
   ) {}
 
   getTools(): readonly ToolDefinition[] {
-    const tools = this.delegate.getTools();
-    const conflict = tools.find((other) => OWN_TOOLS.has(other.function.name));
-    if (conflict)
-      throw new Error(
-        `Extension tool '${conflict.function.name}' conflicts with an app tool.`,
-      );
-    return [...tools, ...TOOLS];
+    return [...this.delegate.getTools(), ...TOOLS];
   }
 
   getToolsForExtension(extensionId: string): readonly ToolDefinition[] {

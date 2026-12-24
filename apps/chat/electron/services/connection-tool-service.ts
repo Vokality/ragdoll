@@ -76,9 +76,30 @@ function availability({ enabled, status }: ConnectionInfo): string {
   return status === "connected" ? "ready" : "connects again when you use it";
 }
 
+/** An app keeps its result in the conversation, so it has to stay small. */
+const APP_RESULT_LIMIT = 1_000_000;
+
+/** Encoded pictures and sound are only noise to the model as text. */
+function readableContent(content: CallToolResult["content"]) {
+  return content.map((part) =>
+    part.type === "image" || part.type === "audio"
+      ? { type: part.type, mimeType: part.mimeType, note: "Not readable here" }
+      : part.type === "resource" && "blob" in part.resource
+        ? {
+            type: part.type,
+            uri: part.resource.uri,
+            mimeType: part.resource.mimeType,
+            note: "Not readable here",
+          }
+        : part,
+  );
+}
+
 /** An app's own data is for its screen. The model reads the plain content. */
 function modelContent({ content, structuredContent }: CallToolResult) {
-  return content.length ? { content } : { structuredContent };
+  return content.length
+    ? { content: readableContent(content) }
+    : { structuredContent };
 }
 
 export class ConnectionToolService implements AgentToolService {
@@ -87,14 +108,7 @@ export class ConnectionToolService implements AgentToolService {
     private readonly connections: ConnectionService,
   ) {}
   getTools(): readonly ToolDefinition[] {
-    const existing = this.delegate.getTools();
-    if (
-      existing.some((tool) =>
-        tools.some((own) => own.function.name === tool.function.name),
-      )
-    )
-      throw new Error("Connection tool name conflict");
-    return [...existing, ...tools];
+    return [...this.delegate.getTools(), ...tools];
   }
   getToolActivity(
     name: string,
@@ -136,11 +150,11 @@ export class ConnectionToolService implements AgentToolService {
       }
       if (name === "lumen_list_connection_tools") {
         const { connectionId } = idSchema.parse(args);
-        await this.connections.restore(connectionId);
+        await this.connections.restore(connectionId, options.signal);
         return { success: true, data: this.connections.tools(connectionId) };
       }
       const input = callSchema.parse(args);
-      await this.connections.restore(input.connectionId);
+      await this.connections.restore(input.connectionId, options.signal);
       const review = this.connections.reviewCall(
         input.connectionId,
         input.toolName,
@@ -172,11 +186,24 @@ export class ConnectionToolService implements AgentToolService {
         return {
           success: false,
           error: "The provider reported a tool error",
-          data: result,
+          data: { ...result, content: readableContent(result.content) },
           retryable: false,
         };
       const resourceUri = getAppUri(review.tool);
-      if (!resourceUri) return { success: true, data: result };
+      if (!resourceUri)
+        return {
+          success: true,
+          data: { ...result, content: readableContent(result.content) },
+        };
+      const appResult = z.json().parse(result);
+      if (JSON.stringify(appResult).length > APP_RESULT_LIMIT)
+        return {
+          success: true,
+          data: {
+            ...modelContent(result),
+            note: "The result was too large to show in the app. Tell the user, and ask for less if they want to see it.",
+          },
+        };
       return {
         success: true,
         data: modelContent(result),
@@ -186,7 +213,7 @@ export class ConnectionToolService implements AgentToolService {
             type: "app",
             ...input,
             resourceUri,
-            result: z.json().parse(result),
+            result: appResult,
           },
         },
       };

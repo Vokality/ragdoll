@@ -23,7 +23,6 @@ import { CharacterView } from "../components/character-view";
 import { ChatInput, type DraftEditor } from "../components/chat-input";
 import { SettingsModal } from "../components/settings-modal";
 import { SuggestionChips } from "../components/suggestion-chips";
-import { useChatApplication } from "../hooks/use-chat-application";
 import { useExtensionSlots } from "../hooks/use-extension-slots";
 import type { ChatService } from "../application/chat-service";
 import type { CharacterCommandService } from "../application/character-command-service";
@@ -32,7 +31,7 @@ import type { ConversationPanelService } from "../application/conversation-panel
 import type { ConversationAppClient } from "../application/conversation-app-client";
 import type { DraftMaterialService } from "../application/draft-material-service";
 import type { ChatDraft } from "../../shared/conversation";
-import { getRecovery } from "../domain/chat";
+import { getRecovery, type SentMaterials } from "../domain/chat";
 import type { ExtensionManagementService } from "../application/extension-management-service";
 import { isApplePlatform } from "../platform";
 
@@ -84,26 +83,37 @@ export function ChatScreen({
       ),
     [experience, reportError],
   );
+  const [stoppedExtension, setStoppedExtension] = useState<string | null>(null);
+  useEffect(
+    () => experience.watchStoppedExtension(setStoppedExtension, reportError),
+    [experience, reportError],
+  );
   const portrait = useRef<CharacterController | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const openSettings = useCallback(() => {
+    // Settings is where a stopped extension is retried.
+    setStoppedExtension(null);
+    setIsSettingsOpen(true);
+  }, []);
 
   const {
     settings,
     visibleItems,
+    isReady,
     isStreaming,
     isLoading: isChatLoading,
     error,
-    actions: {
-      sendMessage: sendChatMessage,
-      answerQuestion,
-      stopStreaming,
-      changeTheme,
-      changeVariant,
-      clearConversation,
-      clearError,
-    },
-    subscribeToFunctionCalls,
-  } = useChatApplication(chatService);
+  } = useSyncExternalStore(chatService.subscribe, chatService.getSnapshot);
+  const {
+    sendMessage: sendChatMessage,
+    answerQuestion,
+    stopStreaming,
+    changeTheme,
+    changeVariant,
+    clearConversation,
+    clearError,
+    onFunctionCall,
+  } = chatService;
 
   const personal = useSyncExternalStore(
     experience.subscribe,
@@ -146,7 +156,7 @@ export function ChatScreen({
   }, [setActiveSlotId]);
 
   useEffect(() => {
-    return subscribeToFunctionCalls((name, args) => {
+    return onFunctionCall((name, args) => {
       const controller = portrait.current;
       if (!controller) return;
       try {
@@ -157,7 +167,7 @@ export function ChatScreen({
         reportError(error);
       }
     });
-  }, [characterCommands, reportError, subscribeToFunctionCalls]);
+  }, [characterCommands, reportError, onFunctionCall]);
 
   const handleControllerReady = useCallback((ctrl: CharacterController) => {
     portrait.current = ctrl;
@@ -165,10 +175,10 @@ export function ChatScreen({
   }, []);
 
   const handleSendMessage = useCallback(
-    async (message: ChatDraft): Promise<boolean> => {
+    async (message: ChatDraft, materials: SentMaterials): Promise<boolean> => {
       if (isLoading) return false;
 
-      const result = await sendChatMessage(message);
+      const result = await sendChatMessage(message, materials);
 
       return result.success || result.saved === true;
     },
@@ -184,12 +194,12 @@ export function ChatScreen({
         (event.key === "," || event.code === "Comma")
       ) {
         event.preventDefault();
-        setIsSettingsOpen(true);
+        openSettings();
       }
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, []);
+  }, [openSettings]);
 
   const handleClearConversation = useCallback(async () => {
     if (!(await clearConversation())) return false;
@@ -207,6 +217,24 @@ export function ChatScreen({
   const recovery = getRecovery(visibleItems);
   const visibleError =
     error && !(recovery && presentation.offline) ? error : null;
+  const banner = getBanner();
+
+  /** One banner at a time, the most urgent first. */
+  function getBanner(): { message: string; dismiss(): void } | null {
+    if (visibleError) return { message: visibleError, dismiss: clearError };
+    if (stoppedExtension)
+      return {
+        message: `${stoppedExtension} keeps stopping, so it is off for now. Retry it in Settings, under Extensions.`,
+        dismiss: () => setStoppedExtension(null),
+      };
+    if (notificationsBlocked)
+      return {
+        message:
+          "Your computer blocked a notification. Allow Lumen in notification settings.",
+        dismiss: () => setNotificationsBlocked(false),
+      };
+    return null;
+  }
 
   return (
     <div
@@ -219,7 +247,7 @@ export function ChatScreen({
       <header className="chat-header" style={styles.header}>
         <IconButton
           type="button"
-          onClick={() => setIsSettingsOpen(true)}
+          onClick={openSettings}
           className="spin-hover no-drag"
           aria-label="Open settings"
           title="Settings"
@@ -247,37 +275,18 @@ export function ChatScreen({
         )}
       </header>
 
-      {visibleError && (
+      {banner && (
         <Notice
           className="banner-error"
           tone="error"
-          message={visibleError}
+          message={banner.message}
           action={
             <IconButton
               variant="plain"
               type="button"
               className="dismiss"
-              onClick={clearError}
-              aria-label="Dismiss error"
-            >
-              <Icon name="close" size={14} />
-            </IconButton>
-          }
-        />
-      )}
-
-      {notificationsBlocked && !visibleError && (
-        <Notice
-          className="banner-error"
-          tone="error"
-          message="Your computer blocked a notification. Allow Lumen in notification settings."
-          action={
-            <IconButton
-              variant="plain"
-              type="button"
-              className="dismiss"
-              onClick={() => setNotificationsBlocked(false)}
-              aria-label="Dismiss notification warning"
+              onClick={banner.dismiss}
+              aria-label="Dismiss"
             >
               <Icon name="close" size={14} />
             </IconButton>
@@ -289,6 +298,7 @@ export function ChatScreen({
         motion={presentation.motion}
         conversation={{
           items: visibleItems,
+          isReady,
           isStreaming,
           panels: conversationPanels,
           apps: conversationApps,
@@ -368,7 +378,10 @@ export function ChatScreen({
         onThemeChange={changeTheme}
         onVariantChange={changeVariant}
         onClearConversation={handleClearConversation}
-        onConfigureProvider={onConfigureProvider}
+        onConfigureProvider={() => {
+          setIsSettingsOpen(false);
+          onConfigureProvider();
+        }}
       />
     </div>
   );

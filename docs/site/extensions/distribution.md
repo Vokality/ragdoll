@@ -30,7 +30,7 @@ package/
     index.d.ts
 ```
 
-The installer doesn't install dependencies, so the archive has to contain everything the extension needs at runtime. Workspace links from your checkout won't exist on another machine. Stage the package in an isolated directory, confirm its dependencies resolve there, and bundle dependencies where the host's runtime requires it.
+The installer doesn't install dependencies, so the archive has to contain everything the extension needs at runtime. Workspace links from your checkout won't exist on another machine. Lumen loads an extension the way a browser loads a module, so an import such as `from "zod"` can’t be found at runtime. Bundle dependencies into the entry for the browser, for example with `bun build src/index.ts --target=browser --outdir=dist`, and keep only relative imports. See [the limits for installed extensions](./cards-and-host.md#limits-for-installed-extensions).
 
 With the staged `package/` directory complete, create the archive from its parent directory:
 
@@ -46,7 +46,7 @@ Attach the archive to a public, stable GitHub release tagged `v1.0.0` for versio
 2. Enter your repository URL, a release tag URL or the full release asset URL. For example, use `https://github.com/your-account/word-count/releases/download/v1.0.0/ragdoll-word-count.tar.gz` to test an exact archive.
 3. Choose **Install directly**. Open **Installed** to finish configuration. Check that the tools work and any cards open. Test disabling and enabling, restarting Lumen and removing the extension. Use a separate profile for testing removal because it deletes extension storage.
 
-This only installs on the current device. Anyone with a public release URL can test it, and the release stays out of Discover until a listing is accepted. Direct packages execute inside Lumen and skip review. Only install packages you trust.
+This only installs on the current device. Anyone with a public release URL can test it, and the release stays out of Discover until a listing is accepted. Direct packages skip review. They can’t read files on the computer, but they can send what the user gives them to any public server. Only install packages you trust.
 
 ## Submit to the marketplace
 

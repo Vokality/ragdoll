@@ -362,12 +362,12 @@ function ConnectionActions({
         Edit
       </Button>
       <Button
-        variant="plain"
-        className="connection-remove"
+        variant={confirm.isArmed ? "danger" : "plain"}
+        className={confirm.isArmed ? undefined : "connection-remove"}
         disabled={pending || connecting}
-        onClick={() => {
-          if (confirm.isArmed) void run(() => service.remove(connection.id));
-          else confirm.arm();
+        onClick={(event) => {
+          if (confirm.press(event))
+            void run(() => service.remove(connection.id));
         }}
       >
         {confirm.isArmed ? "Confirm remove" : "Remove"}

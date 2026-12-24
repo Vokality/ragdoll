@@ -115,6 +115,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   disconnectOAuth: request(IPC_CHANNELS.disconnectOAuth),
   onOAuthConnected: subscribe(IPC_CHANNELS.onOAuthConnected),
   onOAuthFailed: subscribe(IPC_CHANNELS.onOAuthFailed),
+  getStoppedExtension: request(IPC_CHANNELS.getStoppedExtension),
+  onStoppedExtensionChanged: subscribe(IPC_CHANNELS.onStoppedExtensionChanged),
   getConfigStatus: request(IPC_CHANNELS.getConfigStatus),
   getConfigSchema: request(IPC_CHANNELS.getConfigSchema),
   setConfigValues: request(IPC_CHANNELS.setConfigValues),

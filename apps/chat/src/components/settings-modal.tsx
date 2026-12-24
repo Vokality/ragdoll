@@ -17,7 +17,13 @@ import {
 import { ScheduledSection } from "./scheduled-section";
 import type { ScheduledActionService } from "../application/scheduled-action-service";
 import type { ConnectionManagementService } from "../application/connection-management-service";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+} from "react";
 import { ExtensionConfigModal } from "./extension-config-modal";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import type { ExtensionManagementService } from "../application/extension-management-service";
@@ -443,14 +449,14 @@ function DataSection({
   const [clearing, setClearing] = useState(false);
   const [failed, setFailed] = useState(false);
   const confirming = confirm.isArmed || clearing;
-  const clear = async () => {
+  const clear = async (event: MouseEvent) => {
+    if (!confirm.press(event)) return;
     setClearing(true);
     setFailed(false);
     const cleared = await onClearConversation();
     if (!cleared) {
       setFailed(true);
       setClearing(false);
-      confirm.disarm();
     }
   };
 
@@ -469,7 +475,7 @@ function DataSection({
       <div style={styles.confirmActions}>
         <Button
           variant="danger"
-          onClick={confirming ? clear : confirm.arm}
+          onClick={clear}
           className={confirming ? "confirm" : undefined}
           loading={clearing}
           loadingLabel="Clearing…"

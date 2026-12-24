@@ -38,7 +38,7 @@ it("serializes watering and distinct rewards, ignores duplicate completions acro
 
 it("keeps chosen flower order and previous growth, and rejects delayed planting actions", async () => {
   const host = companionHost();
-  host.data.set("state", { growth: 2, recent: [] });
+  host.saved.set("state", { growth: 2, recent: [] });
   const first = await host.start(createExtension());
   const stale = first
     .scenePanel()
@@ -78,7 +78,7 @@ it("allows a new seedling at zero progress and carries flower totals into the ne
     ?.onClick();
   expect(first.scenePanel().scene.focusId).toBe("Cosmos");
   await first.stop?.();
-  host.data.set("state", { growth: 15, recent: [] });
+  host.saved.set("state", { growth: 15, recent: [] });
   const full = await host.start(createExtension());
   expect(
     full.scenePanel().scene.subjects.every((s) => s.art === "flower"),

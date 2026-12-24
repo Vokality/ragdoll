@@ -128,6 +128,35 @@ export const SRS_INTERVALS_MS = {
   easy: 86_400_000,
 } as const;
 
+const LONGEST_INTERVAL_MS = 365 * SRS_INTERVALS_MS.easy;
+
+/**
+ * Each easy answer waits longer than the last. The others start over. Only time
+ * the card has waited counts, so practising before it is due adds little.
+ */
+function schedule(
+  card: Pick<FlashCard, "dueAt" | "intervalMs" | "ease">,
+  rating: Rating,
+  now: number,
+) {
+  const early = Math.max(0, card.dueAt - now);
+  const change = rating === "easy" ? 0.15 : rating === "hard" ? -0.15 : -0.3;
+  const ease = Math.max(
+    1.3,
+    card.ease + (rating === "easy" && early > 0 ? 0 : change),
+  );
+  const first = SRS_INTERVALS_MS[rating];
+  const waited = Math.max(0, card.intervalMs - early);
+  const intervalMs =
+    rating === "easy"
+      ? Math.min(
+          Math.max(first, card.intervalMs, Math.round(waited * ease)),
+          LONGEST_INTERVAL_MS,
+        )
+      : first;
+  return { dueAt: now + intervalMs, intervalMs, ease };
+}
+
 export const EMPTY_DURABLE_STATE: DurableFlashCardState = {
   version: FLASH_CARDS_STORAGE_VERSION,
   decks: [],
@@ -231,6 +260,7 @@ export class FlashCardManager {
   private durable: DurableFlashCardState = EMPTY_DURABLE_STATE;
   private session: ReviewSession = createIdleSession();
   private pending = false;
+  private saved: DurableFlashCardState | null = null;
   private listeners = new Set<FlashCardEventCallback>();
 
   constructor(
@@ -238,6 +268,16 @@ export class FlashCardManager {
     private readonly dependencies: FlashCardManagerDependencies,
   ) {
     this.loadDurable(initialState);
+    this.markSaved();
+  }
+
+  /** Whether decks or cards changed. Every change replaces the durable state. */
+  get hasUnsavedChanges(): boolean {
+    return this.durable !== this.saved;
+  }
+
+  markSaved(): void {
+    this.saved = this.durable;
   }
 
   loadDurable(state: DurableFlashCardState): void {
@@ -642,25 +682,14 @@ export class FlashCardManager {
     const card = this.getCurrentCard();
     if (!entry || !card) throw new Error("No active card");
 
-    const now = this.dependencies.now();
-    const intervalMs = SRS_INTERVALS_MS[rating];
-    const easeDelta =
-      rating === "easy" ? 0.15 : rating === "hard" ? -0.15 : -0.3;
-    const nextEase = Math.max(1.3, card.ease + easeDelta);
+    const next = schedule(card, rating, this.dependencies.now());
 
     this.durable = {
       ...this.durable,
       decks: this.durable.decks.map((deck) => ({
         ...deck,
         cards: deck.cards.map((candidate) =>
-          candidate.id === card.id
-            ? {
-                ...candidate,
-                dueAt: now + intervalMs,
-                intervalMs,
-                ease: nextEase,
-              }
-            : candidate,
+          candidate.id === card.id ? { ...candidate, ...next } : candidate,
         ),
       })),
     };

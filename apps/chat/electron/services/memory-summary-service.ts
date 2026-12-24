@@ -26,13 +26,38 @@ const summarySchema = z.strictObject({
     }),
 });
 
+/**
+ * Keeps the memory index current without holding up a reply. A turn that
+ * starts before the index is ready sees that there are facts to search for.
+ */
+export class MemorySummaryService {
+  private refreshing: Promise<void> | undefined;
+
+  constructor(private readonly profile: UserProfileService) {}
+
+  refresh(
+    sessions: AgentResponseSessionFactory,
+    config: AgentModelConfig,
+    key: string,
+  ): Promise<void> {
+    this.refreshing ??= refreshMemorySummary(
+      this.profile,
+      sessions,
+      config,
+      key,
+    ).finally(() => {
+      this.refreshing = undefined;
+    });
+    return this.refreshing;
+  }
+}
+
 /** Rebuilds from current facts in bounded batches, so forgotten facts cannot linger. */
 export async function refreshMemorySummary(
   profile: UserProfileService,
   sessions: AgentResponseSessionFactory,
   config: AgentModelConfig,
   key: string,
-  signal?: AbortSignal,
 ): Promise<void> {
   const snapshot = await profile.get();
   const facts = snapshot.notes.filter((fact) => fact.tier === "long_term");
@@ -40,7 +65,6 @@ export async function refreshMemorySummary(
   try {
     let summary = "";
     for (let offset = 0; offset < facts.length; offset += 50) {
-      signal?.throwIfAborted();
       const response = await sessions
         .create(key, {
           ...config,
@@ -73,7 +97,6 @@ export async function refreshMemorySummary(
             },
           ],
           toolChoice: { type: "function", name: "save_memory_summary" },
-          signal,
         });
       const call = response.output.find(
         (item) =>
@@ -83,10 +106,8 @@ export async function refreshMemorySummary(
         throw new Error("Missing memory summary");
       summary = summarySchema.parse(JSON.parse(call.arguments)).summary;
     }
-    signal?.throwIfAborted();
     await profile.saveSummary(longTermSnapshot(snapshot), summary);
   } catch (error) {
-    signal?.throwIfAborted();
     // A saved fact must survive a model/network failure. Null stays pending for the next turn.
     console.warn(
       "Long-term memory summary is pending; it will retry next turn.",

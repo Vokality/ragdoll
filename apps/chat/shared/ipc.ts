@@ -176,6 +176,11 @@ export interface ElectronAPI {
   setDisabledExtensions(extensionIds: string[]): Promise<OperationResult>;
   onSlotStateChanged(callback: (event: SlotChangeEvent) => void): () => void;
   onExtensionSlotsChanged(callback: () => void): () => void;
+  /** The name of an extension that is off because it kept stopping. */
+  getStoppedExtension(): Promise<string | null>;
+  onStoppedExtensionChanged(
+    callback: (name: string | null) => void,
+  ): () => void;
   executeSlotAction(
     target: SlotTarget,
     request: SlotActionRequest,
@@ -271,6 +276,8 @@ export const IPC_CHANNELS = {
   setDisabledExtensions: "extensions:set-disabled",
   onSlotStateChanged: "extensions:slot-state-changed",
   onExtensionSlotsChanged: "extensions:slots-changed",
+  getStoppedExtension: "extensions:stopped",
+  onStoppedExtensionChanged: "extensions:stopped-changed",
   executeSlotAction: "extensions:execute-slot-action",
   getOAuthState: "extensions:oauth-get-state",
   startOAuthFlow: "extensions:oauth-start-flow",
@@ -288,6 +295,9 @@ export const IPC_CHANNELS = {
   checkExtensionUpdates: "extensions:check-updates",
   updateExtension: "extensions:update",
 } as const satisfies Record<keyof ElectronAPI, string>;
+
+/** Outside the window's API: gives an extension's page its connection to the app. */
+export const EXTENSION_CONNECT_CHANNEL = "extensions:connect";
 
 type Channels = typeof IPC_CHANNELS;
 type Requests = {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { GitHubReleaseService } from "./github-release-service.js";
 
 function fakeFetch(
@@ -33,6 +33,23 @@ describe("GitHubReleaseService", () => {
   ])("says what to enter instead of %s", async (address, explained) => {
     const service = new GitHubReleaseService(fakeFetch({}));
     await expect(service.resolve(address)).rejects.toThrow(explained);
+  });
+
+  it("gives GitHub a limited time to answer", async () => {
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(
+      AbortSignal.abort(new Error("Timed out")),
+    );
+    try {
+      const service = new GitHubReleaseService(async (_input, init) => {
+        init?.signal?.throwIfAborted();
+        return Response.json({});
+      });
+      await expect(
+        service.resolve("https://github.com/example/ext"),
+      ).rejects.toThrow("Timed out");
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("says when a release has nothing to install", async () => {

@@ -15,24 +15,35 @@ const example = {
   hasOAuth: false,
 };
 
+const updated = {
+  success: true as const,
+  extensionId: "example",
+  name: "Example",
+  version: "2.0.0",
+};
+
 function fixture(
   overrides: Partial<Installer>,
   managerOverrides: Partial<Manager> = {},
+  { isRunning = true } = {},
 ) {
   const calls: string[] = [];
   const saved: string[][] = [];
   const storage = createInMemoryStorageRepository();
   let disabled: string[] = [];
   const manager: Manager = {
-    getAvailableExtensions: () => [example],
-    getDiscoveredExtensions: () => [],
+    getAvailableExtensions: () => (isRunning ? [example] : []),
+    getDiscoveredExtensions: () => [example],
     discoverAndLoadPackages: async () => [],
     unloadPackage: async (name) => {
-      calls.push(`unload:${name}`);
-      return true;
+      const wasRunning = isRunning;
+      if (wasRunning) calls.push(`unload:${name}`);
+      isRunning = false;
+      return wasRunning;
     },
     loadPackage: async (name) => {
       calls.push(`load:${name}`);
+      isRunning = true;
       return { success: true, extensionId: "example", packageName: name };
     },
     forgetPackage: async (name) => {
@@ -57,6 +68,8 @@ function fixture(
   return {
     calls,
     saved,
+    /** What the user does in Settings while something else is going on. */
+    turn: (on: boolean) => void (isRunning = on),
     service: new ExtensionOperationsService(manager, installer, {
       update: async (recipe) => {
         const data = await storage.update(recipe);
@@ -80,33 +93,65 @@ test("failed uninstall restores the previously loaded extension", async () => {
   }
 });
 
-test("update preparation exception restores the previously loaded extension", async () => {
-  const { service, calls } = fixture({
-    prepareUpdate: async () => {
-      throw new Error("Cannot create backup");
-    },
-  });
-  expect(await service.update("example")).toEqual({
-    success: false,
-    error: "Cannot create backup",
-  });
-  expect(calls).toEqual(["unload:example", "load:example"]);
+test("an extension stops only once its update is ready, and starts again if that fails", async () => {
+  for (const [stops, expected] of [
+    [false, []],
+    [true, ["unload:example", "load:example"]],
+  ] as const) {
+    const { service, calls } = fixture({
+      prepareUpdate: async (_id, stopExtension) => {
+        if (stops) await stopExtension();
+        throw new Error("Cannot create backup");
+      },
+    });
+    expect(await service.update("example")).toEqual({
+      success: false,
+      error: "Cannot create backup",
+    });
+    expect(calls).toEqual([...expected]);
+  }
 });
 
-test("successful uninstall stays unloaded", async () => {
-  const { service, calls } = fixture({});
-  expect(await service.uninstall("example")).toEqual({ success: true });
-  expect(calls).toEqual(["unload:example"]);
+test("successful uninstall stays unloaded, even while the extension is still starting", async () => {
+  for (const isStarting of [false, true]) {
+    const { service, calls } = fixture(
+      {},
+      isStarting ? { getAvailableExtensions: () => [] } : {},
+    );
+    expect(await service.uninstall("example")).toEqual({ success: true });
+    expect(calls).toEqual(["unload:example", "forget:example"]);
+  }
+});
+
+test("removing an extension waits for its update to end", async () => {
+  const downloaded = Promise.withResolvers<void>();
+  const steps: string[] = [];
+  const { service } = fixture({
+    prepareUpdate: async () => {
+      await downloaded.promise;
+      return {
+        result: updated,
+        commit: async () => void steps.push("updated"),
+        rollback: async () => {},
+      };
+    },
+    uninstall: async () => {
+      steps.push("removed");
+      return { success: true };
+    },
+  });
+  const update = service.update("example");
+  const removal = service.uninstall("example");
+  await Bun.sleep(1);
+  expect(steps).toEqual([]);
+  downloaded.resolve();
+  expect(await update).toEqual(updated);
+  expect(await removal).toEqual({ success: true });
+  expect(steps).toEqual(["updated", "removed"]);
 });
 
 test("uninstalling a disabled extension removes it from the saved disabled list", async () => {
-  const { service, calls, saved } = fixture(
-    {},
-    {
-      getAvailableExtensions: () => [],
-      getDiscoveredExtensions: () => [example],
-    },
-  );
+  const { service, calls, saved } = fixture({}, {}, { isRunning: false });
   await service.setDisabled(["example", "other"]);
 
   expect(await service.uninstall("example")).toEqual({ success: true });
@@ -115,49 +160,66 @@ test("uninstalling a disabled extension removes it from the saved disabled list"
   expect(saved.at(-1)).toEqual(["other"]);
 });
 
-test("a disabled extension updates without being loaded", async () => {
-  const settled: string[] = [];
-  const { service, calls } = fixture(
-    {
-      prepareUpdate: async () => ({
-        result: {
-          success: true,
-          extensionId: "example",
-          name: "Example",
-          version: "2.0.0",
+test("an extension that is off, or switched off during the download, updates without starting", async () => {
+  for (const isRunning of [false, true]) {
+    const settled: string[] = [];
+    const { service, calls, turn } = fixture(
+      {
+        prepareUpdate: async (_id, stop) => {
+          turn(false);
+          await stop();
+          return {
+            result: updated,
+            commit: async () => void settled.push("commit"),
+            rollback: async () => void settled.push("rollback"),
+          };
         },
-        commit: async () => void settled.push("commit"),
-        rollback: async () => void settled.push("rollback"),
-      }),
+      },
+      {},
+      { isRunning },
+    );
+    expect(await service.update("example")).toEqual(updated);
+    expect(settled).toEqual(["commit"]);
+    expect(calls).toEqual(["forget:example"]);
+  }
+});
+
+test("an extension switched on during the download stops for its update", async () => {
+  const { service, calls, turn } = fixture(
+    {
+      prepareUpdate: async (_id, stop) => {
+        turn(true);
+        await stop();
+        return {
+          result: updated,
+          commit: async () => {},
+          rollback: async () => {},
+        };
+      },
     },
     {
-      getAvailableExtensions: () => [],
-      getDiscoveredExtensions: () => [example],
+      discoverAndLoadPackages: async () => [
+        { success: true, extensionId: "example", packageName: "example" },
+      ],
     },
+    { isRunning: false },
   );
-
-  expect(await service.update("example")).toMatchObject({
-    success: true,
-    version: "2.0.0",
-  });
-  expect(settled).toEqual(["commit"]);
-  expect(calls).toEqual(["forget:example"]);
+  expect(await service.update("example")).toEqual(updated);
+  expect(calls).toEqual(["unload:example", "forget:example"]);
 });
 
 test("a failed rollback is reported instead of rejecting the request", async () => {
   const { service } = fixture({
-    prepareUpdate: async () => ({
-      result: {
-        success: true,
-        extensionId: "example",
-        name: "Example",
-        version: "2.0.0",
-      },
-      commit: async () => {},
-      rollback: async () => {
-        throw new Error("disk full");
-      },
-    }),
+    prepareUpdate: async (_id, stop) => {
+      await stop();
+      return {
+        result: updated,
+        commit: async () => {},
+        rollback: async () => {
+          throw new Error("disk full");
+        },
+      };
+    },
   });
 
   const result = await service.update("example");

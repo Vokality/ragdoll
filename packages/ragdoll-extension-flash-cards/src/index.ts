@@ -681,9 +681,9 @@ function deriveReviewPanel(
           disabled: state.pending,
           onClick: async () => {
             const summary = await enqueue(() => manager.endReview());
-            if (summary) {
+            // Without an answer there is nothing to talk about.
+            if (summary?.total)
               await publishReviewCompleted(summary, "start-turn");
-            }
           },
         },
       ],
@@ -767,11 +767,15 @@ async function createRuntime(
       manager.setPending(true);
       try {
         const result = await operation();
-        await storage.write(
-          DEFAULT_EXTENSION_ID,
-          DEFAULT_STORAGE_KEY,
-          manager.getDurableState(),
-        );
+        // Starting, answering and ending a review change nothing on disk.
+        if (manager.hasUnsavedChanges) {
+          await storage.write(
+            DEFAULT_EXTENSION_ID,
+            DEFAULT_STORAGE_KEY,
+            manager.getDurableState(),
+          );
+          manager.markSaved();
+        }
         return result;
       } catch (error) {
         manager.restoreCheckpoint(

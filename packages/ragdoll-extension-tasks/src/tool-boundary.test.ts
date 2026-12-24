@@ -1,31 +1,16 @@
 import { expect, it } from "bun:test";
 import { createExtension } from "./index.js";
+import { createTestHost } from "../../ragdoll-extensions/tests/test-host.js";
+import { toolContext } from "../../ragdoll-extensions/tests/tool-context.js";
 
 it("rejects malformed arguments before invoking domain handlers", async () => {
-  const calls: unknown[] = [];
-  const runtime = await createExtension().activate(
-    {
-      capabilities: new Set(["storage", "logger", "timers"]),
-      timers: {
-        setTimeout: () => undefined,
-        clearTimeout: () => undefined,
-        setInterval: () => undefined,
-        clearInterval: () => undefined,
-      },
-      storage: {
-        read: async () => undefined,
-        write: async (_id, _key, value) => {
-          calls.push(value);
-        },
-        delete: async () => {},
-        list: async () => [],
-      },
-      logger: { debug() {}, info() {}, warn() {}, error() {} },
-    },
-    { instanceId: "boundary-test", createdAt: 0 },
-  );
+  const { host, writes } = createTestHost(["storage", "logger", "timers"]);
+  const runtime = await createExtension().activate(host, {
+    instanceId: "boundary-test",
+    createdAt: 0,
+  });
   const tools = runtime.tools ?? [];
-  calls.length = 0;
+  const before = writes();
   for (const { name, args } of [
     { name: "addTask", args: { text: 42 } },
     { name: "addTask", args: { text: "task", status: "invalid" } },
@@ -41,10 +26,12 @@ it("rejects malformed arguments before invoking domain handlers", async () => {
   ]) {
     const tool = tools.find((entry) => entry.definition.function.name === name);
     if (!tool) throw new Error(`Missing tool: ${name}`);
-    const validation = tool.validate?.(args);
+    const validation = await tool.validate?.(args);
     expect(validation?.valid).toBe(false);
-    expect(() => tool.handler(args, {})).toThrow(validation?.error);
+    expect(() => tool.handler(args, toolContext("tasks"))).toThrow(
+      validation?.error,
+    );
   }
-  expect(calls).toEqual([]);
+  expect(writes()).toBe(before);
   await runtime.dispose?.();
 });

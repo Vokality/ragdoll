@@ -283,3 +283,63 @@ describe("serializeSlotState", () => {
     ]);
   });
 });
+
+describe("panels that hold more than a window can show", () => {
+  const list = (items: { id: string; label: string }[]) => {
+    const { panel } = serializeSlotState({
+      badge: null,
+      visible: true,
+      panel: { type: "list", title: "Tasks", items },
+    });
+    if (panel.type !== "list") throw new Error("expected list");
+    return panel.items ?? [];
+  };
+
+  it("shortens one long entry and keeps the rest of the panel", () => {
+    const [long, short] = list([
+      { id: "long", label: "a".repeat(10_000) },
+      { id: "short", label: "Buy oats" },
+    ]);
+    expect(long?.label).toHaveLength(4_000);
+    expect(long?.label.endsWith("a…")).toBe(true);
+    expect(short?.label).toBe("Buy oats");
+  });
+
+  it("keeps long IDs and images whole, wide grids, and shortens a badge", () => {
+    const id = `https://example.com/?${"q".repeat(300)}`;
+    const mediaUrl = `data:image/png;base64,${"A".repeat(8_000)}`;
+    const { badge, panel } = serializeSlotState({
+      badge: "3 downloads are in progress",
+      visible: true,
+      panel: {
+        type: "list",
+        title: "Saved pages",
+        items: [{ id, label: "Page", mediaUrl }],
+      },
+    });
+    expect(badge).toBe("3 downloads are in prog…");
+    expect(panel).toMatchObject({ items: [{ id, mediaUrl }] });
+    const year = serializeSlotState({
+      badge: null,
+      visible: true,
+      panel: { type: "grid", title: "2026", columns: 53, cells: [] },
+    });
+    expect(year.panel).toMatchObject({ columns: 53 });
+  });
+
+  it("does not cut a character in half", () => {
+    const [entry] = list([{ id: "a", label: `${"a".repeat(3_998)}🌧️🌧️` }]);
+    expect(entry?.label).toBe(`${"a".repeat(3_998)}…`);
+  });
+
+  it("shows the first entries of a list that is too long", () => {
+    const items = list(
+      Array.from({ length: 2_500 }, (_, index) => ({
+        id: `task-${index}`,
+        label: `Task ${index}`,
+      })),
+    );
+    expect(items).toHaveLength(2_000);
+    expect(items.at(-1)?.id).toBe("task-1999");
+  });
+});

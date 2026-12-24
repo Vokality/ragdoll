@@ -1,8 +1,7 @@
-import {
-  createHostContext,
-  type ExtensionHostEnvironment,
-  type HostDailyActivity,
-  type RagdollExtension,
+import type {
+  HostDailyActivity,
+  HostTimersCapability,
+  RagdollExtension,
 } from "@vokality/ragdoll-extensions";
 import {
   dispatchSlotAction,
@@ -10,13 +9,14 @@ import {
   hydrateSlotState,
   slotActionRequestSchema,
 } from "@vokality/ragdoll-extensions/slots";
+import { createTestHost } from "./test-host.js";
+import { toolContext } from "./tool-context.js";
 
-export function companionHost(activity: HostDailyActivity = {}) {
-  const context = createHostContext((error) => {
-    throw error;
-  });
-  const data = new Map<string, unknown>();
-  const notifications: string[] = [];
+/** Without `timers`, alarms are recorded in `scheduled` but never run. */
+export function companionHost(
+  activity: HostDailyActivity = {},
+  timers?: HostTimersCapability,
+) {
   const scheduled = new Set<() => void>();
   const schedule = (callback: () => void) => {
     scheduled.add(callback);
@@ -26,8 +26,8 @@ export function companionHost(activity: HostDailyActivity = {}) {
     for (const callback of scheduled)
       if (handle === callback) scheduled.delete(callback);
   };
-  const host: ExtensionHostEnvironment = {
-    capabilities: new Set([
+  const { host, context, saved, notifications } = createTestHost(
+    [
       "storage",
       "logger",
       "notifications",
@@ -37,35 +37,25 @@ export function companionHost(activity: HostDailyActivity = {}) {
       "power",
       "appWindow",
       "connectivity",
-    ]),
-    ...context.signals,
-    dailyActivity: activity,
-    notifications: (notice) => notifications.push(notice.title),
-    storage: {
-      read: async (_, key) => data.get(key),
-      write: async (_, key, value) => {
-        data.set(key, structuredClone(value));
+    ],
+    {
+      dailyActivity: activity,
+      timers: timers ?? {
+        setTimeout: schedule,
+        setInterval: schedule,
+        clearInterval: remove,
+        clearTimeout: remove,
       },
-      delete: async (_, key) => {
-        data.delete(key);
-      },
-      list: async () => [...data.keys()],
-    },
-    timers: {
-      setTimeout: schedule,
-      setInterval: schedule,
-      clearInterval: remove,
-      clearTimeout: remove,
-    },
-    logger: {
-      info() {},
-      debug() {},
-      warn() {},
-      error(message) {
-        throw new Error(message);
+      logger: {
+        info() {},
+        debug() {},
+        warn() {},
+        error(message) {
+          throw new Error(message);
+        },
       },
     },
-  };
+  );
   async function start(extension: RagdollExtension) {
     const runtime = await extension.activate(host, {
       instanceId: "test",
@@ -98,11 +88,7 @@ export function companionHost(activity: HostDailyActivity = {}) {
         ({ definition }) => definition.function.name === name,
       );
       if (!tool) throw new Error(`Missing tool ${name}`);
-      return tool.handler(args, {
-        extensionId: extension.manifest.id,
-        signal: new AbortController().signal,
-        reportProgress() {},
-      });
+      return tool.handler(args, toolContext(extension.manifest.id));
     };
     return {
       panel,
@@ -112,5 +98,5 @@ export function companionHost(activity: HostDailyActivity = {}) {
       stop: runtime.dispose,
     };
   }
-  return { start, context, scheduled, data, notifications };
+  return { start, context, scheduled, saved, notifications };
 }

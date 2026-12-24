@@ -1,4 +1,8 @@
-import { noAttachments, noMaterials, textDraft } from "../test-support/messages.js";
+import {
+  noAttachments,
+  noMaterials,
+  textDraft,
+} from "../test-support/messages.js";
 import type { AgentResponse } from "../../shared/conversation.js";
 import { configuredAgent } from "../test-support/configured-agent.js";
 import type { AgentModelConfig } from "./agent-service.js";
@@ -405,6 +409,30 @@ describe("user-turn text recovery", () => {
     );
     expect(session.toolChoices).toEqual(["auto", "none"]);
   });
+});
+
+it("keeps a long chat and a large result within what a request may hold", async () => {
+  const { runner, session } = createRunner(
+    [
+      round(toolCall("read", "tic_tac_toe_place", {})),
+      responseRound("Here is what it says."),
+    ],
+    [{ success: true, data: "r".repeat(300_000) }],
+  );
+  await runner.runUserTurn(
+    "key",
+    Array.from({ length: 50 }, (_, index) => ({
+      id: `message-${index}`,
+      role: "user" as const,
+      content: `${index} ${"m".repeat(9_000)}`,
+    })),
+    observe(),
+  );
+  const [history, results] = session.messages.map(
+    (input) => JSON.stringify(input).length,
+  );
+  expect(history).toBeWithin(300_000, 410_000);
+  expect(results).toBeWithin(200_000, 260_000);
 });
 
 describe("user turn continuation", () => {

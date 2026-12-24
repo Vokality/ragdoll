@@ -83,7 +83,7 @@ The second script launches Electron with the cloud VM's keyring and software-ren
 
 The renderer owns presentation. Electron's main process owns credentials, storage, the Responses agent loop, MCP clients, and extension lifecycle. Typed IPC contracts live in [`shared/ipc.ts`](shared/ipc.ts). See [Chat architecture](../../ARCHITECTURE.md#chat) for process boundaries, ownership and message flow.
 
-Lumen implements `ExtensionHostEnvironment`, injecting storage, IPC, notifications, config, OAuth, conversation events, timers, and a cooperative scheduler. Shared extensions do not import Electron or app implementations. Connections have their own identity and lifecycle, independent of extensions and card visibility.
+Lumen implements `ExtensionHostEnvironment`, injecting storage, IPC, notifications, config, OAuth, conversation events, timers, and a cooperative scheduler. Shared extensions do not import Electron or app implementations. Each installed extension runs in its own sandboxed process; see [extension isolation](../../ARCHITECTURE.md#extension-isolation). Connections have their own identity and lifecycle, independent of extensions and card visibility.
 
 User and assistant messages render Markdown. Search citations remain separate pills. Tool calls and outcomes are saved alongside conversation history; the model can use multiple tool rounds and emit separate progress and final messages. Progress is model-authored and optional for longer work.
 

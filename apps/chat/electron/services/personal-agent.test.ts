@@ -4,6 +4,7 @@ import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import type { CharacterReaction } from "../../shared/profile.js";
 import type { AgentConversationEvent } from "../domain/conversation.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
+import { MemorySummaryService } from "./memory-summary-service.js";
 import { PersonalAgent } from "./personal-agent.js";
 import { ExperienceService } from "./experience-service.js";
 import { UserProfileService } from "./user-profile-service.js";
@@ -60,7 +61,7 @@ const expressionTool: ToolDefinition = {
   },
 };
 
-const nothingOnScreen = { describe: () => "" };
+const nothingOnScreen = { describe: async () => "" };
 
 describe("personal agent", () => {
   it("saves user-disclosed memory, injects it on the next turn, and records only successful useful actions", async () => {
@@ -96,6 +97,7 @@ describe("personal agent", () => {
     const agent = new PersonalAgent(
       storage,
       profile,
+      new MemorySummaryService(profile),
       experience,
       {
         getTools: () => [tool],
@@ -106,7 +108,7 @@ describe("personal agent", () => {
       sessions,
       new ToolHistoryService(storage),
       noAttachments,
-      { describe: () => `"Open card: Tasks": ${prompts.length}` },
+      { describe: async () => `"Open card: Tasks": ${prompts.length}` },
     );
     await agent.runUserTurn("test", [], {
       onText() {},
@@ -153,6 +155,7 @@ describe("personal agent", () => {
     const agent = new PersonalAgent(
       storage,
       profile,
+      new MemorySummaryService(profile),
       experience,
       {
         getTools: () => [tool, expressionTool],
@@ -202,6 +205,7 @@ describe("personal agent", () => {
     const agent = new PersonalAgent(
       storage,
       profile,
+      new MemorySummaryService(profile),
       experience,
       {
         getTools: () => [],
@@ -295,6 +299,7 @@ function waitingAgent() {
   const agent = new PersonalAgent(
     storage,
     profile,
+    new MemorySummaryService(profile),
     experience,
     {
       getTools: () => [],
@@ -404,9 +409,12 @@ it("routes memory retrieval, explicit use, and model summaries without injecting
       };
     },
   };
+  const memorySummary = new MemorySummaryService(profile);
+  await memorySummary.refresh(sessions, config, "test");
   const agent = new PersonalAgent(
     storage,
     profile,
+    memorySummary,
     new ExperienceService(
       storage,
       async () => {},
@@ -440,11 +448,15 @@ it("routes memory retrieval, explicit use, and model summaries without injecting
   expect(storage.snapshot().experience.firstSuccess).toBeNull();
 });
 
-it("saves multiple long-term facts before making one summary request after the reply", async () => {
+it("replies without waiting for the one summary request its new facts need", async () => {
   const storage = createInMemoryStorageRepository();
   const profile = new UserProfileService(storage, () => {});
   let replied = false;
   let summaries = 0;
+  let allowSummary = () => {};
+  const summaryAllowed = new Promise<void>((resolve) => {
+    allowSummary = resolve;
+  });
   const rounds = [
     call("lumen_update_profile", {
       action: "remember",
@@ -458,9 +470,31 @@ it("saves multiple long-term facts before making one summary request after the r
     }),
     final,
   ];
+  const memorySummary = new MemorySummaryService(profile);
+  const sessions: AgentResponseSessionFactory = {
+    create: (_key, settings) => ({
+      respond: async (request) => {
+        if (settings.systemPrompt.includes("at-a-glance index")) {
+          expect(replied).toBe(true);
+          expect((await profile.get()).notes).toHaveLength(2);
+          summaries++;
+          await summaryAllowed;
+          return call("save_memory_summary", {
+            summary: "Birthday and anniversary dates are saved.",
+          });
+        }
+        const round = rounds.shift();
+        if (!round) throw new Error("No round");
+        if (round === final)
+          await request.events?.onMessage({ content: "Done", sources: [] });
+        return round;
+      },
+    }),
+  };
   const agent = new PersonalAgent(
     storage,
     profile,
+    memorySummary,
     new ExperienceService(
       storage,
       async () => {},
@@ -473,25 +507,7 @@ it("saves multiple long-term facts before making one summary request after the r
       executeTool: async () => ({ success: false }),
     },
     config,
-    {
-      create: (_key, settings) => ({
-        respond: async (request) => {
-          if (settings.systemPrompt.includes("at-a-glance index")) {
-            expect(replied).toBe(true);
-            expect((await profile.get()).notes).toHaveLength(2);
-            summaries++;
-            return call("save_memory_summary", {
-              summary: "Birthday and anniversary dates are saved.",
-            });
-          }
-          const round = rounds.shift();
-          if (!round) throw new Error("No round");
-          if (round === final)
-            await request.events?.onMessage({ content: "Done", sources: [] });
-          return round;
-        },
-      }),
-    },
+    sessions,
     new ToolHistoryService(storage),
     noAttachments,
     nothingOnScreen,
@@ -502,6 +518,9 @@ it("saves multiple long-term facts before making one summary request after the r
       replied = true;
     },
   });
+  expect((await profile.get()).longTermSummary).toBeNull();
+  allowSummary();
+  await memorySummary.refresh(sessions, config, "test");
   expect(summaries).toBe(1);
   expect((await profile.get()).longTermSummary).toBe(
     "Birthday and anniversary dates are saved.",

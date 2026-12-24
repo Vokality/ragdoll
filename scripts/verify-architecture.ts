@@ -1,7 +1,8 @@
 import { isBuiltin } from "node:module";
 import { dirname, relative, resolve, sep } from "node:path";
 
-const workspaceRoot = resolve(import.meta.dir, "..");
+/** Checks this repository, or the workspace passed as an argument. */
+const workspaceRoot = resolve(Bun.argv[2] ?? resolve(import.meta.dir, ".."));
 const sourceGlob = new Bun.Glob("{apps,packages,examples}/**/*.{ts,tsx}");
 const importPattern =
   /(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)/g;
@@ -88,6 +89,16 @@ for (const directory of extensionPackageDirs) {
 }
 
 const ipcContract = "apps/chat/shared/ipc.ts";
+const extensionPageModules = new Set([
+  "apps/chat/electron/extension-isolation/describe-value.ts",
+  "apps/chat/electron/extension-isolation/extension-page.ts",
+  "apps/chat/electron/extension-isolation/extension-runtime.ts",
+  "apps/chat/electron/extension-isolation/page-features.ts",
+  "apps/chat/electron/extension-isolation/protocol.ts",
+  "apps/chat/electron/extension-isolation/rpc.ts",
+  "apps/chat/electron/extension-isolation/runtime-host.ts",
+  "apps/chat/electron/extension-isolation/update-publisher.ts",
+]);
 const ipcChannelLiteral =
   /["']((?:auth|cards|character|chat|connections|experience|extensions|settings|shell):[a-z0-9-]+)["']/g;
 
@@ -131,7 +142,8 @@ function checkChatImport(
     );
   }
   if (
-    source === "apps/chat/electron/preload.ts" &&
+    (source === "apps/chat/electron/preload.ts" ||
+      source === "apps/chat/electron/extension-isolation/extension-preload.ts") &&
     specifier !== "electron" &&
     target !== "apps/chat/shared/ipc.js"
   ) {
@@ -139,6 +151,22 @@ function checkChatImport(
       file,
       specifier,
       "preload imports only Electron and the IPC contract",
+    );
+  }
+  if (
+    extensionPageModules.has(source) &&
+    (isBuiltin(specifier) ||
+      specifier === "electron" ||
+      specifier.startsWith("@modelcontextprotocol/") ||
+      specifier === "openai" ||
+      specifier.startsWith("openai/") ||
+      target?.startsWith("apps/chat/electron/domain/") ||
+      target?.startsWith("apps/chat/electron/infrastructure/"))
+  ) {
+    report(
+      file,
+      specifier,
+      "sandboxed extension runtime cannot depend on Electron, Node built-ins, chat domain, or host infrastructure",
     );
   }
   if (

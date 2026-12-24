@@ -1,4 +1,8 @@
-import type { SlotInfo, SlotTarget } from "../../shared/extensions.js";
+import type {
+  SlotChangeEvent,
+  SlotInfo,
+  SlotTarget,
+} from "../../shared/extensions.js";
 import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
 
 export interface ExtensionCardSource {
@@ -18,7 +22,7 @@ export class ExtensionCardService {
   list(): Omit<SlotInfo, "instanceId">[] {
     return this.source
       .getAllSlots()
-      .filter((slot) => this.source.getSlotState(slot)?.visible === true)
+      .filter((slot) => this.isAvailable(slot))
       .map(({ instanceId: _instanceId, ...slot }) => slot);
   }
 
@@ -27,10 +31,7 @@ export class ExtensionCardService {
   }
 
   select(slotId: string | null): void {
-    if (
-      slotId !== null &&
-      !this.list().some((slot) => slot.slotId === slotId)
-    ) {
+    if (slotId !== null && !this.has(slotId)) {
       throw new Error(
         `Card '${slotId}' is unavailable. List available cards before opening one.`,
       );
@@ -40,12 +41,24 @@ export class ExtensionCardService {
     this.onChange(slotId);
   }
 
+  /** Cards were added or removed. */
   reconcile(): void {
-    if (
-      this.activeCard !== null &&
-      !this.list().some((slot) => slot.slotId === this.activeCard)
-    ) {
+    if (this.activeCard !== null && !this.has(this.activeCard))
       this.select(null);
-    }
+  }
+
+  /** One card's content changed. */
+  slotChanged({ slotId, state }: SlotChangeEvent): void {
+    if (slotId === this.activeCard && !state?.visible) this.select(null);
+  }
+
+  private has(slotId: string): boolean {
+    return this.source
+      .getAllSlots()
+      .some((slot) => slot.slotId === slotId && this.isAvailable(slot));
+  }
+
+  private isAvailable(slot: SlotInfo): boolean {
+    return this.source.getSlotState(slot)?.visible === true;
   }
 }

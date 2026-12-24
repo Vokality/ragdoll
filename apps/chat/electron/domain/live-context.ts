@@ -2,6 +2,7 @@ import type {
   SerializedListPanelItem,
   SerializedPanelConfig,
 } from "@vokality/ragdoll-extensions";
+import { startOfText } from "./start-of-text.js";
 
 const SOURCE_LIMIT = 2_000;
 const TOTAL_LIMIT = 8_000;
@@ -94,7 +95,7 @@ export function formatLiveContext(
   for (const [index, { label, json }] of sources.entries()) {
     const text =
       json.length > SOURCE_LIMIT
-        ? `${json.slice(0, SOURCE_LIMIT)}… (shortened)`
+        ? `${startOfText(json, SOURCE_LIMIT)}… (shortened)`
         : json;
     const line = `${JSON.stringify(label)}: ${text}`;
     if (line.length > remaining) {

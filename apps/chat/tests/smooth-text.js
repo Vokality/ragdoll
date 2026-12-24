@@ -18,11 +18,7 @@ window.requestAnimationFrame = (callback) => {
 window.cancelAnimationFrame = (id) => callbacks.delete(id);
 const root = createRoot(document.getElementById("root"));
 function Sample({ id }) {
-  const text = useSmoothText(
-    "A short streaming reply for comparison.",
-    "reply",
-    true,
-  );
+  const text = useSmoothText("A short streaming reply for comparison.", true);
   return React.createElement("output", { id }, text);
 }
 try {

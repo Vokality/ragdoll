@@ -30,14 +30,16 @@ export interface ScheduledWork {
   pendingAgentTurns: PendingAgentTurn[];
 }
 
+interface QueuedWork {
+  readonly conversation: readonly ConversationEntry[];
+  readonly pendingAgentTurns: readonly PendingAgentTurn[];
+}
+
 /** Runs waiting for their turn, by action. An action has at most one. */
 export function queuedRuns({
   conversation,
   pendingAgentTurns,
-}: Pick<ScheduledWork, "conversation" | "pendingAgentTurns">): Map<
-  string,
-  ScheduledRunEvent
-> {
+}: QueuedWork): Map<string, ScheduledRunEvent> {
   const pending = new Set(pendingAgentTurns.map((job) => job.triggerEventId));
   return new Map(
     conversation
@@ -48,7 +50,9 @@ export function queuedRuns({
 }
 
 /** When the next action that is not queued yet comes due. */
-export function nextRunAt(work: ScheduledWork): number | undefined {
+export function nextRunAt(
+  work: QueuedWork & { readonly scheduledActions: readonly ScheduledAction[] },
+): number | undefined {
   const queued = queuedRuns(work);
   const times = work.scheduledActions
     .filter(({ id }) => !queued.has(id))

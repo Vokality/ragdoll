@@ -1,6 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { HostStorageCapability } from "@vokality/ragdoll-extensions";
+import {
+  createOperationQueue,
+  type HostStorageCapability,
+} from "@vokality/ragdoll-extensions";
 import { writePrivateFile } from "./write-private-file.js";
 
 function isMissingFile(error: unknown): boolean {
@@ -11,11 +14,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const MISSING = "missing";
+const NO_ROOM =
+  "This extension has no room left for saved data. Remove something first.";
+
+function entrySize(key: string, json: string | undefined): number {
+  return json === undefined ? 0 : JSON.stringify(key).length + 1 + json.length;
+}
+
+function documentSize(entriesSize: number, count: number): number {
+  return 2 + entriesSize + Math.max(0, count - 1);
+}
+
 export class ExtensionStorage {
-  private readonly updates = new Map<string, Promise<void>>();
+  private readonly documents = new Map<string, StoredDocument>();
   constructor(private readonly rootPath: string) {}
 
-  forExtension(extensionId: string): HostStorageCapability {
+  forExtension(
+    extensionId: string,
+    maxCharacters = Number.POSITIVE_INFINITY,
+  ): HostStorageCapability {
     if (
       !extensionId ||
       extensionId === "." ||
@@ -24,6 +42,13 @@ export class ExtensionStorage {
     ) {
       throw new Error("Invalid extension storage owner");
     }
+    const document =
+      this.documents.get(extensionId) ??
+      new StoredDocument(
+        join(this.rootPath, extensionId, "storage.json"),
+        maxCharacters,
+      );
+    this.documents.set(extensionId, document);
     const assertOwner = (requestedExtensionId: string): void => {
       if (requestedExtensionId !== extensionId) {
         throw new Error(
@@ -35,9 +60,7 @@ export class ExtensionStorage {
     return {
       read: async (requestedExtensionId: string, key: string) => {
         assertOwner(requestedExtensionId);
-        await this.updates.get(extensionId);
-        const data = await this.readAll(extensionId);
-        return Object.hasOwn(data, key) ? data[key] : undefined;
+        return document.read(key);
       },
       write: async (
         requestedExtensionId: string,
@@ -45,74 +68,126 @@ export class ExtensionStorage {
         value: unknown,
       ) => {
         assertOwner(requestedExtensionId);
-        const encoded = JSON.stringify(value);
-        if (encoded === undefined)
+        const json = JSON.stringify(value);
+        if (json === undefined)
           throw new Error("Extension storage requires a JSON value");
-        const snapshot: unknown = JSON.parse(encoded);
-        await this.update(extensionId, (data) => {
-          Object.defineProperty(data, key, {
-            value: snapshot,
-            enumerable: true,
-            configurable: true,
-            writable: true,
-          });
-        });
+        await document.change(key, json);
       },
       delete: async (requestedExtensionId: string, key: string) => {
         assertOwner(requestedExtensionId);
-        await this.update(extensionId, (data) => {
-          delete data[key];
-        });
+        await document.change(key, undefined);
       },
       list: async (requestedExtensionId: string) => {
         assertOwner(requestedExtensionId);
-        await this.updates.get(extensionId);
-        return Object.keys(await this.readAll(extensionId));
+        return document.list();
       },
     };
   }
+}
 
-  private filePath(extensionId: string): string {
-    return join(this.rootPath, extensionId, "storage.json");
+interface Change {
+  key: string;
+  json: string | undefined;
+  resolve(): void;
+  reject(reason: unknown): void;
+}
+
+class StoredDocument {
+  private loaded:
+    | { version: string; values: ReadonlyMap<string, string>; entriesSize: number }
+    | undefined;
+  private waiting: Change[] = [];
+  private readonly enqueue = createOperationQueue().enqueue;
+
+  constructor(
+    private readonly path: string,
+    private readonly maxCharacters: number,
+  ) {}
+
+  read(key: string): Promise<unknown> {
+    return this.enqueue(async () => {
+      const json = (await this.load()).values.get(key);
+      return json === undefined ? undefined : JSON.parse(json);
+    });
   }
 
-  private async readAll(extensionId: string): Promise<Record<string, unknown>> {
+  list(): Promise<string[]> {
+    return this.enqueue(async () => [...(await this.load()).values.keys()]);
+  }
+
+  /** Changes queued together share one disk flush. */
+  change(key: string, json: string | undefined): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ key, json, resolve, reject });
+      if (this.waiting.length === 1) void this.enqueue(() => this.save());
+    });
+  }
+
+  private async save(): Promise<void> {
+    const changes = this.waiting.splice(0);
     try {
-      const parsed: unknown = JSON.parse(
-        await readFile(this.filePath(extensionId), "utf8"),
-      );
-      if (!isRecord(parsed)) {
-        throw new Error(`Invalid storage document for '${extensionId}'`);
+      const current = await this.load();
+      const values = new Map(current.values);
+      let entriesSize = current.entriesSize;
+      let changed = false;
+      for (const { key, json, reject } of changes) {
+        const previous = values.get(key);
+        if (json === previous) continue;
+        const nextCount =
+          values.size + (previous === undefined ? 1 : json === undefined ? -1 : 0);
+        const nextEntriesSize =
+          entriesSize - entrySize(key, previous) + entrySize(key, json);
+        const currentTotal = documentSize(entriesSize, values.size);
+        const nextTotal = documentSize(nextEntriesSize, nextCount);
+        if (nextTotal > this.maxCharacters && nextTotal > currentTotal) {
+          reject(new Error(NO_ROOM));
+          continue;
+        }
+        if (json === undefined) values.delete(key);
+        else values.set(key, json);
+        entriesSize = nextEntriesSize;
+        changed = true;
       }
-      return parsed;
+      if (changed) {
+        const object = Object.fromEntries(
+          [...values].map(([key, json]) => [key, JSON.parse(json)]),
+        );
+        await writePrivateFile(this.path, JSON.stringify(object));
+        this.loaded = { version: await this.readVersion(), values, entriesSize };
+      }
+      for (const { resolve } of changes) resolve();
     } catch (error) {
-      if (isMissingFile(error)) return {};
-      throw error;
+      for (const { reject } of changes) reject(error);
     }
   }
 
-  private update(
-    extensionId: string,
-    mutate: (data: Record<string, unknown>) => void,
-  ): Promise<void> {
-    const previous = this.updates.get(extensionId) ?? Promise.resolve();
-    const operation = previous.then(async () => {
-      const data = await this.readAll(extensionId);
-      mutate(data);
-      await writePrivateFile(
-        this.filePath(extensionId),
-        JSON.stringify(data, null, 2),
-      );
-    });
-    const settled = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.updates.set(extensionId, settled);
-    void settled.then(() => {
-      if (this.updates.get(extensionId) === settled)
-        this.updates.delete(extensionId);
-    });
-    return operation;
+  private async load() {
+    const version = await this.readVersion();
+    if (this.loaded?.version === version) return this.loaded;
+    this.loaded = undefined;
+    const values = new Map<string, string>();
+    let entriesSize = 0;
+    if (version !== MISSING) {
+      const parsed: unknown = JSON.parse(await readFile(this.path, "utf8"));
+      if (!isRecord(parsed))
+        throw new Error(`Invalid storage document at ${this.path}`);
+      for (const [key, value] of Object.entries(parsed)) {
+        const json = JSON.stringify(value);
+        values.set(key, json);
+        entriesSize += entrySize(key, json);
+      }
+    }
+    this.loaded = { version, values, entriesSize };
+    return this.loaded;
+  }
+
+  private async readVersion(): Promise<string> {
+    try {
+      const { ino, mtimeMs, size } = await stat(this.path);
+      return `${ino} ${mtimeMs} ${size}`;
+    } catch (error) {
+      if (isMissingFile(error)) return MISSING;
+      throw error;
+    }
   }
 }
