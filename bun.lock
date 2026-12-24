@@ -127,7 +127,7 @@
     },
     "packages/ragdoll-extension-habits": {
       "name": "@vokality/ragdoll-extension-habits",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -177,7 +177,7 @@
     },
     "packages/ragdoll-extension-weather-companion": {
       "name": "@vokality/ragdoll-extension-weather-companion",
-      "version": "0.1.1",
+      "version": "0.4.0",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
