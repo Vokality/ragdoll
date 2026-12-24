@@ -9,7 +9,7 @@ const ready = (controller) => controllers.push(controller);
 const reportError = (error) => {
   throw error;
 };
-const render = (variant, theme, still = false) =>
+const render = (variant, theme, still = false, idle = true) =>
   flushSync(() =>
     root.render(
       React.createElement(
@@ -18,6 +18,7 @@ const render = (variant, theme, still = false) =>
         React.createElement(RagdollCharacter, {
           variant,
           still,
+          idle,
           theme: getTheme(theme),
           onControllerReady: ready,
           onEventSubscriberError: reportError,
@@ -121,6 +122,41 @@ try {
       thumbnail.toDataURL() !== recolored,
     "Animation did not resume",
   );
+  // With idle motion off, a settled portrait has nothing new to paint.
+  render("robot", "alien", false, false);
+  const settled = document.querySelector("canvas").getContext("2d");
+  const clear = settled.clearRect;
+  let painted = 0;
+  settled.clearRect = (...args) => {
+    painted++;
+    clear.apply(settled, args);
+  };
+  const frames = async (ms) => {
+    const start = performance.now();
+    painted = 0;
+    while (performance.now() - start < ms)
+      await new Promise(requestAnimationFrame);
+  };
+  await frames(2500);
+  await frames(300);
+  check(painted === 0, `A settled portrait painted ${painted} equal frames`);
+  controllers.at(-1).triggerAction("wink", 0.3);
+  await frames(300);
+  check(painted > 0, "A settled portrait ignored a new gesture");
+  delete settled.clearRect;
+  const sharpness = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+  const crisp = document.querySelector("canvas");
+  Object.defineProperty(window, "devicePixelRatio", {
+    configurable: true,
+    value: ratio === 2 ? 1 : 2,
+  });
+  await frames(100);
+  check(
+    crisp.width === Math.ceil(crisp.clientWidth * (ratio === 2 ? 1 : 2)),
+    "Moving to another display kept the old resolution",
+  );
+  if (sharpness) Object.defineProperty(window, "devicePixelRatio", sharpness);
+  else delete window.devicePixelRatio;
   // The tail once kept its orange when a theme recoloured the rest of the fur.
   const orangeFur = (theme) => {
     render("red-panda", theme, true);
@@ -144,7 +180,7 @@ try {
     "Unmount leaked a canvas",
   );
   document.getElementById("result").textContent =
-    "PASS: StrictMode, theme update, variant replacement, transformed resizing, still preview, animation resume, themed fur and unmount";
+    "PASS: StrictMode, theme update, variant replacement, transformed resizing, still preview, animation resume, settled frames, display changes, themed fur and unmount";
 } catch (error) {
   document.getElementById("result").textContent = `FAIL: ${error.message}`;
   throw error;

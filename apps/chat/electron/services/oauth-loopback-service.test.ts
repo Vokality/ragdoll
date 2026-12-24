@@ -7,7 +7,7 @@ describe("OAuthLoopbackService", () => {
   it("rejects malformed request targets without crashing the callback listener", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await service.createSession("example");
     try {
@@ -36,7 +36,7 @@ describe("OAuthLoopbackService", () => {
   it("keeps waiting when a request carries neither a code nor an error", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await service.createSession("example");
     try {
@@ -54,7 +54,7 @@ describe("OAuthLoopbackService", () => {
   it("tells the user in the browser whether Lumen was given access", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const page = async (answer: string) => {
       const { redirectUri } = await service.createSession("example");
@@ -73,7 +73,7 @@ describe("OAuthLoopbackService", () => {
   it("rejects startup interrupted by shutdown and forbids new sessions", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const starting = service.createSession("example");
     service.destroy();
@@ -82,10 +82,13 @@ describe("OAuthLoopbackService", () => {
   });
 
   it("a port conflict rejects only the contender and preserves the existing session", async () => {
-    const owner = new OAuthLoopbackService(1_000, createHostTimersCapability());
+    const owner = new OAuthLoopbackService(
+      1_000,
+      createHostTimersCapability(console.error),
+    );
     const contender = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await owner.createSession("example");
     try {
@@ -113,7 +116,7 @@ describe("OAuthLoopbackService", () => {
   it("rejects invalid ports without retaining a session or unhandled rejection", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     await expect(service.createSession("example", -1)).rejects.toThrow();
     service.destroy();
@@ -123,7 +126,7 @@ describe("OAuthLoopbackService", () => {
   it("shutdown cancels a pending callback and releases its port", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await service.createSession("example");
     service.destroy();
@@ -132,7 +135,10 @@ describe("OAuthLoopbackService", () => {
   });
 
   it("timeout rejects the result and closes the listener", async () => {
-    const service = new OAuthLoopbackService(10, createHostTimersCapability());
+    const service = new OAuthLoopbackService(
+      10,
+      createHostTimersCapability(console.error),
+    );
     const session = await service.createSession("example");
     await expect(session.result).rejects.toThrow("timed out");
     await expect(fetch(session.redirectUri)).rejects.toThrow();
@@ -142,7 +148,7 @@ describe("OAuthLoopbackService", () => {
   it("honors a provider-declared fixed loopback port", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await service.createSession("example", 43821);
     const redirect = new URL(session.redirectUri);
@@ -160,7 +166,7 @@ describe("OAuthLoopbackService", () => {
   it("binds only to loopback and accepts one extension-specific callback", async () => {
     const service = new OAuthLoopbackService(
       1_000,
-      createHostTimersCapability(),
+      createHostTimersCapability(console.error),
     );
     const session = await service.createSession("example");
     const redirect = new URL(session.redirectUri);

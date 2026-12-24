@@ -1,15 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import {
-  createRegistry,
-  type ConversationEventInput,
-  type ExtensionHostEnvironment,
-} from "@vokality/ragdoll-extensions";
+import { createRegistry } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
   parseExtensionPackageJson,
 } from "@vokality/ragdoll-extensions/loader";
 import packageJson from "../package.json" with { type: "json" };
 import { createExtension } from "./index.js";
+import {
+  createTestHost,
+  failWrites,
+} from "../../ragdoll-extensions/tests/test-host.js";
 
 const REQUIRED_CAPABILITIES = [
   "storage",
@@ -18,33 +18,10 @@ const REQUIRED_CAPABILITIES = [
 ] as const;
 
 async function setup(initial?: unknown) {
-  let saved: unknown = initial;
-  let fail = false;
-  const published: ConversationEventInput[] = [];
-  const host: ExtensionHostEnvironment = {
-    capabilities: new Set(REQUIRED_CAPABILITIES),
-    storage: {
-      read: async () => structuredClone(saved),
-      write: async (_id, _key, value) => {
-        if (fail) throw new Error("storage unavailable");
-        saved = structuredClone(value);
-      },
-      delete: async () => {},
-      list: async () => [],
-    },
-    logger: {
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    },
-    conversationEvents: {
-      publish: async (event) => {
-        published.push(event);
-        return { eventId: `event-${published.length}` };
-      },
-    },
-  };
+  const { host, saved, published, onWrite } = createTestHost(
+    REQUIRED_CAPABILITIES,
+  );
+  saved.set("state", initial);
   const registry = createRegistry({
     now: Date.now,
     onListenerError: () => undefined,
@@ -52,12 +29,9 @@ async function setup(initial?: unknown) {
   await registry.register(createExtension(), { host });
   return {
     registry,
-    host,
     published,
-    saved: () => saved,
-    fail: (value: boolean) => {
-      fail = value;
-    },
+    saved: () => saved.get("state"),
+    onWrite,
   };
 }
 
@@ -79,63 +53,26 @@ describe("Working list", () => {
   });
 
   it("rejects corrupt stored state before exposing tools", async () => {
+    const { host, saved, writes } = createTestHost(REQUIRED_CAPABILITIES);
+    saved.set("state", {
+      title: "Reply next",
+      items: [
+        { id: "same", label: "One" },
+        { id: "same", label: "Two" },
+      ],
+      updatedAt: 1,
+    });
     await expect(
-      createExtension().activate(
-        {
-          capabilities: new Set(REQUIRED_CAPABILITIES),
-          storage: {
-            read: async () => ({
-              title: "Reply next",
-              items: [
-                { id: "same", label: "One" },
-                { id: "same", label: "Two" },
-              ],
-              updatedAt: 1,
-            }),
-            write: async () => {
-              throw new Error("Corrupt state must not be overwritten");
-            },
-            delete: async () => {},
-            list: async () => [],
-          },
-          logger: {
-            debug: () => undefined,
-            info: () => undefined,
-            warn: () => undefined,
-            error: () => undefined,
-          },
-          conversationEvents: {
-            publish: async () => ({ eventId: "event-1" }),
-          },
-        },
-        { instanceId: "working-list-test", createdAt: 0 },
-      ),
+      createExtension().activate(host, {
+        instanceId: "working-list-test",
+        createdAt: 0,
+      }),
     ).rejects.toThrow("Working list item IDs must be unique");
+    expect(writes()).toBe(0);
   });
 
   it("loads its initial state from required host storage", async () => {
-    const reads: Array<{ extensionId: string; key: string }> = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(REQUIRED_CAPABILITIES),
-      storage: {
-        read: async (extensionId, key) => {
-          reads.push({ extensionId, key });
-          return undefined;
-        },
-        write: async () => undefined,
-        delete: async () => undefined,
-        list: async () => [],
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-      conversationEvents: {
-        publish: async () => ({ eventId: "event-1" }),
-      },
-    };
+    const { host, reads } = createTestHost(REQUIRED_CAPABILITIES);
     const loading = createRegistry({
       now: Date.now,
       onListenerError: () => undefined,
@@ -146,9 +83,9 @@ describe("Working list", () => {
   });
 
   it("keeps in-memory state unchanged when storage rejects a write", async () => {
-    const { registry, fail } = await setup();
+    const { registry, onWrite } = await setup();
     try {
-      fail(true);
+      onWrite(failWrites());
       expect(
         (
           await registry.executeTool("working_list_set_items", {
@@ -160,6 +97,47 @@ describe("Working list", () => {
       expect(
         (await registry.executeTool("working_list_get", {})).data,
       ).toMatchObject({ title: "To handle", items: [] });
+    } finally {
+      await registry.destroy();
+    }
+  });
+
+  it("brings a cleared list back until the list changes", async () => {
+    const { registry, saved, onWrite } = await setup();
+    const card = () => {
+      const panel = registry.getSlots()[0]?.slot.state.getState().panel;
+      if (panel?.type !== "list") throw new Error("Expected the working list");
+      return panel;
+    };
+    const fill = (label: string) =>
+      registry.executeTool("working_list_set_items", {
+        title: "Reply next",
+        items: [{ id: "m1", label }],
+      });
+    try {
+      await fill("Q3 budget");
+      await card().actions?.[0]?.onClick();
+      expect(card()).toMatchObject({
+        items: [],
+        status: { label: "Cleared “Reply next”" },
+        actions: [{ label: "Undo" }],
+      });
+
+      // A failed save leaves the list cleared and Undo in place.
+      onWrite(failWrites());
+      await expect(
+        Promise.resolve(card().actions?.[0]?.onClick()),
+      ).rejects.toThrow("storage unavailable");
+      onWrite();
+      await card().actions?.[0]?.onClick();
+      expect(card().items).toMatchObject([{ label: "Q3 budget" }]);
+      expect(saved()).toMatchObject({ items: [{ label: "Q3 budget" }] });
+
+      await card().actions?.[0]?.onClick();
+      await fill("Travel plans");
+      expect(card().actions).toMatchObject([{ label: "Clear" }]);
+      await registry.executeTool("working_list_remove_item", { itemId: "m1" });
+      expect(card().actions).toBeUndefined();
     } finally {
       await registry.destroy();
     }
@@ -257,6 +235,16 @@ describe("Working list", () => {
       expect(cleared.title).toBe("To handle");
       expect(cleared.items).toEqual([]);
       expect(saved()).toMatchObject({ title: "To handle", items: [] });
+      expect(cleared.status?.label).toBe("Cleared “Reply next”");
+      await cleared.actions?.[0]?.onClick();
+      expect(saved()).toMatchObject({
+        title: "Reply next",
+        items: [{ id: "m1", label: "Q3 budget" }],
+      });
+      expect(slot.state.getState().panel).toMatchObject({
+        title: "Reply next",
+        actions: [{ id: "clear" }],
+      });
     } finally {
       await registry.destroy();
     }

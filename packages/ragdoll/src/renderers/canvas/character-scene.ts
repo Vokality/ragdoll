@@ -4,10 +4,26 @@ import { drawFace } from "./face";
 import { drawHuman, drawPanda, drawRobot } from "./heads";
 import { Paint } from "./paint";
 
+/** Frames are plain data, replaced rather than changed in place. */
+function isSameFrame(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  const before = Object.entries(a);
+  const after = new Map(Object.entries(b));
+  return (
+    before.length === after.size &&
+    before.every(([key, value]) => isSameFrame(value, after.get(key)))
+  );
+}
+
 const heads = { human: drawHuman, robot: drawRobot, "red-panda": drawPanda };
 
 export class CharacterScene {
   private readonly paint: Paint;
+  /** Layout size, once known. Until then the canvas keeps its own. */
+  private size: { width: number; height: number } | null = null;
+  /** What the canvas shows now. */
+  private drawn: RenderData | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -16,14 +32,26 @@ export class CharacterScene {
   }
 
   setSize(width: number, height: number) {
+    this.size = { width, height };
+    this.fitDisplay();
+  }
+
+  /** The pixel ratio changes when the window moves to another display. */
+  private fitDisplay() {
+    if (!this.size) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.ceil(width * ratio);
-    const h = Math.ceil(height * ratio);
-    if (this.canvas.width !== w) this.canvas.width = w;
-    if (this.canvas.height !== h) this.canvas.height = h;
+    const w = Math.ceil(this.size.width * ratio);
+    const h = Math.ceil(this.size.height * ratio);
+    if (this.canvas.width === w && this.canvas.height === h) return;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.drawn = null;
   }
 
   draw(data: RenderData) {
+    this.fitDisplay();
+    if (isSameFrame(this.drawn, data)) return;
+    this.drawn = data;
     const { paint, canvas } = this;
     const { width, height } = canvas;
     if (!width || !height) return;

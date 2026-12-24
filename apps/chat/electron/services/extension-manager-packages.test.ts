@@ -1,4 +1,3 @@
-import { createHostContext } from "@vokality/ragdoll-extensions";
 import { firstPartyIds } from "../../shared/first-party.js";
 import { InstalledExtensionRepository } from "../infrastructure/installed-extension-repository.js";
 import { ExtensionArchiveService } from "./extension-archive-service.js";
@@ -12,17 +11,11 @@ import { join } from "node:path";
 import { z } from "zod";
 import { createExtensionPackageFileSystem } from "../infrastructure/extension-package-file-system.js";
 import { ExtensionStorage } from "../infrastructure/extension-storage.js";
-import {
-  BUILT_IN_EXTENSIONS,
-  RETIRED_BUILT_IN_IDS,
-} from "../built-in-extensions.js";
-import { ExtensionManager } from "./extension-manager.js";
-import { ExtensionMessageBus } from "./extension-message-bus.js";
-import { createHostSchedulerCapability } from "./host-scheduler-capability.js";
-import { createHostTimersCapability } from "./host-timers-capability.js";
+import { BUILT_IN_EXTENSIONS } from "../built-in-extensions.js";
+import { createTestExtensionManager } from "../test-support/test-extension-manager.js";
+import type { ExtensionManager } from "./extension-manager.js";
 
 const roots: string[] = [];
-let imports = 0;
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
@@ -76,60 +69,23 @@ function createManager(
   repository?: InstalledExtensionRepository,
 ) {
   const errors: unknown[][] = [];
-  const timers = createHostTimersCapability();
   const notes = BUILT_IN_EXTENSIONS.filter(
     ({ descriptor }) => descriptor.extensionId === "notes",
   );
-  const manager = new ExtensionManager({
-    retiredExtensionIds: RETIRED_BUILT_IN_IDS,
+  const manager = createTestExtensionManager({
     packageRoots: [{ path: root, layout: "installed" }],
     builtInExtensions: repository ? BUILT_IN_EXTENSIONS : notes,
     verifyFirstParty: (id, version) =>
       repository?.isFirstParty(id, version) ?? Promise.resolve(false),
-    signals: createHostContext(console.error).signals,
     fileSystem: createExtensionPackageFileSystem(),
-    // Bun's module cache ignores the query string the host relies on under
-    // Node, so import a uniquely named copy to stand in for it here.
-    importModule: async (modulePath) => {
-      const copy = `${modulePath}.${(imports += 1)}.mjs`;
-      await writeFile(copy, await readFile(modulePath, "utf8"));
-      return import(copy);
-    },
     storage: new ExtensionStorage(root),
-    messageBus: new ExtensionMessageBus(() => undefined),
-    conversationEvents: { publish: async () => ({ eventId: "event-id" }) },
     logger: {
       debug: () => undefined,
       info: () => undefined,
       warn: () => undefined,
       error: (...args) => errors.push(args),
     },
-    timers,
-    scheduler: createHostSchedulerCapability(timers),
-    request: fetch,
-    now: Date.now,
-    hostData: {
-      loadConfig: async () => null,
-      saveConfig: async () => undefined,
-      loadOAuthTokens: async () => null,
-      saveOAuthTokens: async () => undefined,
-      clearOAuthTokens: async () => undefined,
-    },
-    oauthRedirects: {
-      createSession: async () => {
-        throw new Error("OAuth redirect was not expected");
-      },
-      destroy: () => undefined,
-    },
     disabledExtensions,
-    openExternal: async () => {},
-    events: {
-      slotStateChanged: () => undefined,
-      slotsChanged: () => undefined,
-      viewsChanged: () => undefined,
-      oauthConnected: () => undefined,
-      oauthFailed: () => undefined,
-    },
   });
   return { manager, errors };
 }

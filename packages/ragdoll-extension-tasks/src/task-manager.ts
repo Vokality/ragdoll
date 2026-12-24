@@ -336,27 +336,29 @@ export class TaskManager {
   }
 
   /**
-   * Clear all completed tasks.
+   * Clear all completed tasks and return them.
    */
-  clearCompletedTasks(): number {
-    const completedIds: string[] = [];
+  clearCompletedTasks(): Task[] {
+    const completed = this.getTasks().filter((task) => task.status === "done");
 
-    for (const [id, task] of this.tasks) {
-      if (task.status === "done") {
-        completedIds.push(id);
-      }
-    }
-
-    for (const id of completedIds) {
+    for (const { id } of completed) {
       this.tasks.delete(id);
       if (this.activeTaskId === id) this.activeTaskId = null;
     }
 
-    if (completedIds.length > 0) {
+    if (completed.length > 0) {
       this.emit("tasks:cleared");
     }
 
-    return completedIds.length;
+    return completed;
+  }
+
+  /**
+   * Put cleared tasks back.
+   */
+  restoreTasks(tasks: readonly Task[]): void {
+    for (const task of tasks) this.tasks.set(task.id, { ...task });
+    this.emit("state:changed");
   }
 
   /**

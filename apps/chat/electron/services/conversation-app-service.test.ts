@@ -1,5 +1,6 @@
+import { readableEncryption } from "../test-support/readable-encryption.js";
 import { expect, test } from "bun:test";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectionRecord } from "../../shared/connections.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
@@ -41,7 +42,7 @@ const serverTools: Tool[] = [
   },
 ];
 
-async function setup() {
+async function setup(answer?: CallToolResult) {
   const connection: ConnectionRecord = {
     id: crypto.randomUUID(),
     name: "Maps",
@@ -57,17 +58,14 @@ async function setup() {
   let reads = 0;
   const connections = new ConnectionService(
     storage,
-    new ConnectionCredentialRepository(storage, {
-      isEncryptionAvailable: () => true,
-      encryptString: (text) => Buffer.from(text),
-      decryptString: (buffer) => buffer.toString(),
-    }),
+    new ConnectionCredentialRepository(storage, readableEncryption),
     {
       connect: async () => ({
         tools: serverTools,
         check: (_name, args) => args,
         call: async (name) => {
           sent.push(name);
+          if (answer) return answer;
           return {
             content: [{ type: "text", text: `${name} done` }],
             structuredContent: { private: "for the app" },
@@ -165,6 +163,42 @@ test("a tool with an app opens it and keeps the app's data from the model", asyn
     "secret",
   ]);
   expect(connections.list()[0]?.toolCount).toBe(4);
+});
+
+test("leaves pictures and files out of what the model reads", async () => {
+  const { call } = await setup({
+    content: [
+      { type: "text", text: "Here is the map" },
+      { type: "image", mimeType: "image/png", data: "A".repeat(1_000) },
+      {
+        type: "resource",
+        resource: { uri: "file:///map.pdf", blob: "A".repeat(1_000) },
+      },
+    ],
+  });
+  expect(await call("show_map")).toHaveProperty("data", {
+    content: [
+      { type: "text", text: "Here is the map" },
+      { type: "image", mimeType: "image/png", note: "Not readable here" },
+      { type: "resource", uri: "file:///map.pdf", note: "Not readable here" },
+    ],
+  });
+});
+
+test("does not save an app result that is too large to keep", async () => {
+  const { call } = await setup({
+    content: [{ type: "text", text: "Every street" }],
+    structuredContent: { streets: "x".repeat(1_000_001) },
+  });
+  const result = await call("show_map");
+  expect(result).toMatchObject({
+    success: true,
+    data: {
+      content: [{ text: "Every street" }],
+      note: expect.stringContaining("too large"),
+    },
+  });
+  expect(JSON.stringify(result).length).toBeLessThan(1_000);
 });
 
 test("names an app after its tool when the server gives no title", async () => {

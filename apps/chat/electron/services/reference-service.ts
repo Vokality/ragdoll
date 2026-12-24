@@ -5,6 +5,7 @@ import type {
   ReferenceSuggestion,
   ReferenceTarget,
 } from "../../shared/message-materials.js";
+import { startOfText } from "../domain/start-of-text.js";
 import type { ServiceLogger } from "./service-logger.js";
 
 const SEARCH_TIMEOUT_MS = 2_000;
@@ -20,7 +21,7 @@ export interface ReferenceSource {
 }
 
 const itemSchema = z.object({
-  id: z.string().min(1).max(200),
+  id: z.string().min(1),
   title: z.string().trim().min(1),
   detail: z.string().optional(),
 });
@@ -153,7 +154,7 @@ export class ReferenceService {
       icon: provider.icon,
       text:
         text.length > TEXT_LIMIT
-          ? `${text.slice(0, TEXT_LIMIT)}\n(Shortened. Use the extension’s tools to read the rest.)`
+          ? `${startOfText(text, TEXT_LIMIT)}\n(Shortened. Use the extension’s tools to read the rest.)`
           : text,
     };
   }

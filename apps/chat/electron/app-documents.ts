@@ -2,14 +2,7 @@ import { protocol } from "electron";
 import type { AppDocument } from "./services/mcp-app.js";
 
 /** The page's Content-Security-Policy allows frames from this scheme only. */
-const APP_SCHEME = "lumen-app";
-
-/** Must run before Electron is ready. */
-export function registerAppScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    { scheme: APP_SCHEME, privileges: { standard: true, secure: true } },
-  ]);
-}
+export const APP_SCHEME = "lumen-app";
 
 /** Each view gets its own origin, so no two share storage or can reach another. */
 export function getAppOrigin(viewId: string): string {

@@ -2,8 +2,13 @@ import type {
   StorageData,
   StorageInput,
   StorageRepository,
+  StorageSnapshot,
 } from "../infrastructure/storage-repository.js";
-import { storageSchema } from "../infrastructure/storage-repository.js";
+import {
+  changeStorage,
+  freezeSnapshot,
+  storageSchema,
+} from "../infrastructure/storage-repository.js";
 
 export interface InMemoryStorageRepository extends StorageRepository {
   snapshot(): StorageData;
@@ -12,20 +17,12 @@ export interface InMemoryStorageRepository extends StorageRepository {
 export function createInMemoryStorageRepository(
   initial: StorageInput = {},
 ): InMemoryStorageRepository {
-  let data = storageSchema.parse(initial);
+  let data: StorageSnapshot = freezeSnapshot(storageSchema.parse(initial));
 
   return {
     filePath: "in-memory",
-    read: async () => structuredClone(data),
-    write: async (next) => {
-      data = structuredClone(next);
-    },
-    update: async (mutator) => {
-      const draft = structuredClone(data);
-      mutator(draft);
-      data = structuredClone(draft);
-      return structuredClone(data);
-    },
-    snapshot: () => structuredClone(data),
+    read: async () => data,
+    update: async (mutator) => (data = changeStorage(data, mutator)),
+    snapshot: () => storageSchema.parse(structuredClone(data)),
   };
 }

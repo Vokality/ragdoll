@@ -6,6 +6,7 @@ import type {
 } from "../../shared/tool-input.js";
 import {
   isToolExecution,
+  replaceEntry,
   type ConversationEntry,
   type ToolExecution,
 } from "./conversation.js";
@@ -52,24 +53,31 @@ export function answerQuestion(
     throw new Error("This question was already answered or is no longer open.");
   const { request, state } = execution.outcome;
   const answer = checkResponse(request, response);
-  execution.exchanges = [
+  const exchanges = [
     ...(execution.exchanges ?? []),
     { request, response: answer, ...(state === undefined ? {} : { state }) },
   ];
   if (answer.action === "decline") {
-    execution.outcome = {
-      status: "completed",
-      completedAt: now,
-      result: {
-        success: false,
-        error:
-          "The user declined, so nothing was done. Do not try again unless they ask.",
+    replaceEntry(entries, execution, {
+      ...execution,
+      exchanges,
+      outcome: {
+        status: "completed",
+        completedAt: now,
+        result: {
+          success: false,
+          error:
+            "The user declined, so nothing was done. Do not try again unless they ask.",
+        },
       },
-    };
+    });
     return undefined;
   }
-  execution.outcome = { status: "started" };
-  return execution;
+  return replaceEntry(entries, execution, {
+    ...execution,
+    exchanges,
+    outcome: { status: "started" },
+  });
 }
 
 /** A new message replaces any open question. The waiting calls never run. */
@@ -80,14 +88,17 @@ export function dismissQuestions(
   for (const entry of entries) {
     if (!isToolExecution(entry) || entry.outcome.status !== "input-required")
       continue;
-    entry.outcome = {
-      status: "completed",
-      completedAt: now,
-      result: {
-        success: false,
-        error:
-          "The user sent a message instead of answering, so nothing was done. Follow their message.",
+    replaceEntry(entries, entry, {
+      ...entry,
+      outcome: {
+        status: "completed",
+        completedAt: now,
+        result: {
+          success: false,
+          error:
+            "The user sent a message instead of answering, so nothing was done. Follow their message.",
+        },
       },
-    };
+    });
   }
 }

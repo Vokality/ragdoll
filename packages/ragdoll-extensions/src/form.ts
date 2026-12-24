@@ -45,12 +45,6 @@ export const formFieldsSchema = ConfigSchemaSchema.superRefine(
           path: [key, "maxLength"],
           message: `Form answers can have at most ${FORM_TEXT_MAX_LENGTH} characters`,
         });
-      if (field.pattern && !isPattern(field.pattern))
-        context.addIssue({
-          code: "custom",
-          path: [key, "pattern"],
-          message: "The pattern is not a valid regular expression",
-        });
     }
   },
 );
@@ -84,15 +78,6 @@ function answerSchema(field: ConfigField) {
       ? { ...field, maxLength: field.maxLength ?? FORM_TEXT_MAX_LENGTH }
       : field,
   );
-}
-
-function isPattern(pattern: string): boolean {
-  try {
-    new RegExp(pattern);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export type FormSubmission =

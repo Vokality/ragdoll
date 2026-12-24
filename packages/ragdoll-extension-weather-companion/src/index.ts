@@ -70,6 +70,7 @@ function isExplained(error: unknown): error is Error {
     error instanceof Error &&
     !(error instanceof z.ZodError) &&
     !(error instanceof TypeError) &&
+    !(error instanceof SyntaxError) &&
     error.name !== "TimeoutError"
   );
 }
@@ -487,7 +488,7 @@ async function createRuntime(
       return;
     void select(current.place, true).catch((error) => {
       if (!lifetime.signal.aborted) {
-        problem = String(error);
+        problem = error instanceof Error ? error.message : String(error);
         render();
       }
     });

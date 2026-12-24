@@ -28,19 +28,31 @@ export const conversationMessageSchema = chatMessageSchema.extend({
     .optional(),
 });
 
-export const conversationEventInputSchema = z.strictObject({
-  type: z.string().min(1).max(100).regex(CONVERSATION_EVENT_TYPE_PATTERN),
-  payload: z.record(z.string(), z.json()),
-  turnPolicy: z.enum(["record-only", "start-turn"]),
-  requiredToolName: z
-    .string()
-    .min(1)
-    .max(100)
-    .regex(REQUIRED_TOOL_NAME_PATTERN)
-    .optional(),
-  deduplicationKey: z.string().min(1).max(200).optional(),
-  replacesPending: z.boolean().optional(),
-});
+/** An event stays in the chat and goes to the model with every later message. */
+const EVENT_PAYLOAD_LIMIT = 64_000;
+
+export const conversationEventInputSchema = z
+  .strictObject({
+    type: z.string().min(1).max(100).regex(CONVERSATION_EVENT_TYPE_PATTERN),
+    payload: z.record(z.string(), z.json()),
+    turnPolicy: z.enum(["record-only", "start-turn"]),
+    requiredToolName: z
+      .string()
+      .min(1)
+      .max(100)
+      .regex(REQUIRED_TOOL_NAME_PATTERN)
+      .optional(),
+    deduplicationKey: z.string().min(1).max(200).optional(),
+    replacesPending: z.boolean().optional(),
+  })
+  // Checked when an event is published. One that is already saved stays readable.
+  .refine(
+    ({ payload }) => JSON.stringify(payload).length <= EVENT_PAYLOAD_LIMIT,
+    {
+      path: ["payload"],
+      message: `An event's payload can hold ${EVENT_PAYLOAD_LIMIT.toLocaleString("en-US")} characters of JSON.`,
+    },
+  );
 
 export const extensionConversationEventSchema = z.strictObject({
   kind: z.literal("extension-event"),
@@ -71,8 +83,12 @@ export const appConversationEventSchema = z.discriminatedUnion("type", [
   appEventSchema.extend({ type: z.enum(["app.onboarding", "app.focused"]) }),
   scheduledRunEventSchema,
 ]);
-export type AppConversationEvent = z.infer<typeof appConversationEventSchema>;
-export type ScheduledRunEvent = z.infer<typeof scheduledRunEventSchema>;
+export type AppConversationEvent = Readonly<
+  z.infer<typeof appConversationEventSchema>
+>;
+export type ScheduledRunEvent = Readonly<
+  z.infer<typeof scheduledRunEventSchema>
+>;
 export type AgentConversationEvent =
   ExtensionConversationEvent | AppConversationEvent;
 export function isAgentConversationEvent(
@@ -135,7 +151,7 @@ export const toolExecutionSchema = z.strictObject({
 });
 
 export type ToolCall = z.infer<typeof toolCallSchema>;
-export type ToolExecution = z.infer<typeof toolExecutionSchema>;
+export type ToolExecution = Readonly<z.infer<typeof toolExecutionSchema>>;
 export type ToolExecutionOrigin = z.infer<typeof toolExecutionOriginSchema>;
 
 const VIEW_PARAMS_MAX_LENGTH = 20_000;
@@ -179,25 +195,30 @@ export const conversationViewSchema = z.strictObject({
   label: z.string().min(1),
   source: conversationViewSourceSchema,
 });
-export type ConversationView = z.infer<typeof conversationViewSchema>;
+export type ConversationView = Readonly<z.infer<typeof conversationViewSchema>>;
 
-export const conversationEntrySchema = z.union([
-  conversationViewSchema,
-  conversationMessageSchema,
-  extensionConversationEventSchema,
-  appConversationEventSchema,
-  toolExecutionSchema,
-]);
+/** Saved entries never change in place. `replaceEntry` swaps in a new one. */
+export const conversationEntrySchema = z
+  .union([
+    conversationViewSchema,
+    conversationMessageSchema,
+    extensionConversationEventSchema,
+    appConversationEventSchema,
+    toolExecutionSchema,
+  ])
+  .readonly();
 
 export const pendingAgentTurnSchema = z.strictObject({
   triggerEventId: z.string().min(1),
   createdAt: z.number().int().nonnegative(),
 });
 
-export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
+export type ConversationMessage = Readonly<
+  z.infer<typeof conversationMessageSchema>
+>;
 export type ConversationEntry = z.infer<typeof conversationEntrySchema>;
-export type ExtensionConversationEvent = z.infer<
-  typeof extensionConversationEventSchema
+export type ExtensionConversationEvent = Readonly<
+  z.infer<typeof extensionConversationEventSchema>
 >;
 export type PendingAgentTurn = z.infer<typeof pendingAgentTurnSchema>;
 
@@ -208,6 +229,18 @@ export type EventTurnOutcome =
       content: string;
       sources?: z.infer<typeof sourceCitationSchema>[];
     };
+
+/** Puts a changed entry in the place of a saved one. */
+export function replaceEntry<Entry extends ConversationEntry>(
+  entries: ConversationEntry[],
+  saved: Entry,
+  changed: Entry,
+): Entry {
+  const index = entries.indexOf(saved);
+  if (index === -1) throw new Error("This part of the chat no longer exists.");
+  entries[index] = changed;
+  return changed;
+}
 
 export function isConversationMessage(
   entry: ConversationEntry,
@@ -282,7 +315,9 @@ function visibleMessage({
     ...message,
     ...(references
       ? {
-          references: references.map(({ text: _text, ...reference }) => reference),
+          references: references.map(
+            ({ text: _text, ...reference }) => reference,
+          ),
         }
       : {}),
   };

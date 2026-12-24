@@ -5,6 +5,7 @@ export type ProviderFailureReason =
   | "billing"
   | "blocked"
   | "connection"
+  | "history"
   | "interrupted"
   | "key"
   | "model"
@@ -24,6 +25,7 @@ const reasonsByCode = new Map<string, ProviderFailureReason>([
   ["organization_usage_limit_exceeded", "billing"],
   ["rate_limit_exceeded", "rate-limit"],
   ["slow_down", "rate-limit"],
+  ["context_length_exceeded", "history"],
   ["server_error", "outage"],
   ["server_is_overloaded", "outage"],
 ]);
@@ -38,6 +40,8 @@ const messages: Record<
     `${provider} stopped this reply because of its content rules. Try asking another way.`,
   connection: (provider) =>
     `Lumen couldn’t reach ${provider}. Check your internet connection, then try again.`,
+  history: (provider) =>
+    `This conversation is too long for ${provider} to read. Send a shorter message or a smaller file, or clear the conversation in Settings.`,
   interrupted: (provider) =>
     `The connection to ${provider} dropped before the reply finished. Try again.`,
   key: (provider) =>

@@ -243,7 +243,12 @@ describe("a message with files and items", () => {
     const file = await attachments.add(textFile("plan.md", "Ship Friday"));
     expect(
       await chat.sendMessage(
-        { content: "", attachmentIds: [file.id], references: [groceries] },
+        {
+          id: crypto.randomUUID(),
+          content: "",
+          attachmentIds: [file.id],
+          references: [groceries],
+        },
         events,
       ),
     ).toEqual({ success: true });
@@ -273,6 +278,7 @@ describe("a message with files and items", () => {
     );
     const file = await attachments.add(textFile("plan.md", "Ship Friday"));
     const message = {
+      id: crypto.randomUUID(),
       content: "Compare",
       attachmentIds: [file.id],
       references: [groceries],
@@ -296,7 +302,12 @@ describe("a message with files and items", () => {
       }),
     );
     const sending = chat.sendMessage(
-      { content: "Compare", attachmentIds: [], references: [groceries] },
+      {
+        id: crypto.randomUUID(),
+        content: "Compare",
+        attachmentIds: [],
+        references: [groceries],
+      },
       events,
     );
     await reading.promise;
@@ -331,7 +342,12 @@ describe("a message with files and items", () => {
     const { attachments, directory, chat } = await createChat();
     const sent = await attachments.add(textFile("a.txt", "A"));
     await chat.sendMessage(
-      { content: "Read", attachmentIds: [sent.id], references: [] },
+      {
+        id: crypto.randomUUID(),
+        content: "Read",
+        attachmentIds: [sent.id],
+        references: [],
+      },
       events,
     );
     const unsent = await attachments.add(textFile("b.txt", "B"));

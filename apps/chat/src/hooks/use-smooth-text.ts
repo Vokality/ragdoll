@@ -9,9 +9,10 @@ import {
 const MIN_CHARS_PER_SECOND = 40;
 /** How quickly the reveal closes the gap to the live buffer. */
 const CATCH_UP_SECONDS = 0.6;
+/** Each step lays out the whole reply again, so take about 30 a second. */
+const STEP_MS = 32;
 
 interface RevealState {
-  key: string | number;
   count: number;
   fraction: number;
 }
@@ -39,44 +40,25 @@ function usePrefersReducedMotion(): boolean {
  * typewriter instead of network-paced bursts, and keeps draining after the
  * stream closes so short replies don't pop in abruptly.
  *
- * `resetKey` identifies the message being revealed: when it changes, the
- * reveal restarts from zero if `live`, or snaps to the full text if not
- * (e.g. restored history).
+ * The reveal starts from nothing if the text is `live` when it first appears.
+ * Restored history shows in full. Give each message its own component.
  */
-export function useSmoothText(
-  target: string,
-  resetKey: string | number,
-  live: boolean,
-): string {
+export function useSmoothText(target: string, live: boolean): string {
   const reducedMotion = usePrefersReducedMotion();
-  const shouldAnimate = live && !reducedMotion;
   const [state, setState] = useState<RevealState>(() => ({
-    key: resetKey,
-    count: shouldAnimate ? 0 : target.length,
+    count: live && !reducedMotion ? 0 : target.length,
     fraction: 0,
   }));
 
-  // Adjust state when the tracked message or motion preference changes
+  // Adjust state when the text or motion preference changes
   // (React's documented "adjust state during render" pattern).
-  if (state.key !== resetKey) {
-    setState({
-      key: resetKey,
-      count: shouldAnimate ? 0 : target.length,
-      fraction: 0,
-    });
-  } else if (state.count > target.length) {
-    setState({ key: resetKey, count: target.length, fraction: 0 });
-  } else if (reducedMotion && state.count < target.length) {
-    setState({ key: resetKey, count: target.length, fraction: 0 });
-  }
+  if (
+    state.count > target.length ||
+    (reducedMotion && state.count < target.length)
+  )
+    setState({ count: target.length, fraction: 0 });
 
-  const revealCount =
-    state.key === resetKey
-      ? Math.min(state.count, target.length)
-      : shouldAnimate
-        ? 0
-        : target.length;
-  const isCaughtUp = revealCount >= target.length;
+  const isCaughtUp = state.count >= target.length;
 
   // A token can arrive more often than the display refreshes. Read the
   // latest length without restarting the clock on each incoming chunk.
@@ -88,13 +70,13 @@ export function useSmoothText(
     let lastTime = performance.now();
 
     const tick = (now: number) => {
-      // The frame timestamp can precede performance.now() at effect setup.
-      const dt = Math.min(Math.max(0, now - lastTime) / 1000, 0.1);
-      lastTime = Math.max(lastTime, now);
+      frame = requestAnimationFrame(tick);
+      if (now - lastTime < STEP_MS) return;
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
       const length = readLength();
 
       setState((current) => {
-        if (current.key !== resetKey) return current;
         const backlog = length - current.count;
         if (backlog <= 0) return current;
 
@@ -105,18 +87,15 @@ export function useSmoothText(
         const fraction = current.fraction + speed * dt;
         const advance = Math.floor(fraction);
         return {
-          key: current.key,
           count: Math.min(length, current.count + advance),
           fraction: fraction - advance,
         };
       });
-
-      frame = requestAnimationFrame(tick);
     };
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [resetKey, isCaughtUp, reducedMotion]);
+  }, [isCaughtUp, reducedMotion]);
 
-  return target.slice(0, revealCount);
+  return target.slice(0, state.count);
 }

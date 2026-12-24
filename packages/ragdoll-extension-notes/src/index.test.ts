@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  createRegistry,
-  type ExtensionHostEnvironment,
-} from "@vokality/ragdoll-extensions";
+import { createRegistry } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
   parseExtensionPackageJson,
@@ -10,30 +7,16 @@ import {
 import packageJson from "../package.json" with { type: "json" };
 import { createExtension } from "./index.js";
 import { MAX_NOTES } from "./notes-state.js";
+import {
+  createTestHost,
+  failWrites,
+} from "../../ragdoll-extensions/tests/test-host.js";
 
 const REQUIRED_CAPABILITIES = ["storage", "logger"] as const;
 
 async function setup(initial?: unknown) {
-  let saved: unknown = initial;
-  let fail = false;
-  const host: ExtensionHostEnvironment = {
-    capabilities: new Set(REQUIRED_CAPABILITIES),
-    storage: {
-      read: async () => structuredClone(saved),
-      write: async (_id, _key, value) => {
-        if (fail) throw new Error("storage unavailable");
-        saved = structuredClone(value);
-      },
-      delete: async () => {},
-      list: async () => [],
-    },
-    logger: {
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    },
-  };
+  const { host, saved, onWrite } = createTestHost(REQUIRED_CAPABILITIES);
+  saved.set("state", initial);
   const registry = createRegistry({
     now: Date.now,
     onListenerError: () => undefined,
@@ -41,10 +24,8 @@ async function setup(initial?: unknown) {
   await registry.register(createExtension(), { host });
   return {
     registry,
-    saved: () => saved,
-    fail: (value: boolean) => {
-      fail = value;
-    },
+    saved: () => saved.get("state"),
+    onWrite,
   };
 }
 
@@ -71,67 +52,25 @@ describe("Notes", () => {
   });
 
   it("rejects corrupt stored state before exposing tools", async () => {
+    const { host, saved, writes } = createTestHost(REQUIRED_CAPABILITIES);
+    const note = { id: "same", createdAt: 1, updatedAt: 1 };
+    saved.set("state", {
+      notes: [
+        { ...note, title: "One", body: "First" },
+        { ...note, title: "Two", body: "Second" },
+      ],
+    });
     await expect(
-      createExtension().activate(
-        {
-          capabilities: new Set(REQUIRED_CAPABILITIES),
-          storage: {
-            read: async () => ({
-              notes: [
-                {
-                  id: "same",
-                  title: "One",
-                  body: "First",
-                  createdAt: 1,
-                  updatedAt: 1,
-                },
-                {
-                  id: "same",
-                  title: "Two",
-                  body: "Second",
-                  createdAt: 1,
-                  updatedAt: 1,
-                },
-              ],
-            }),
-            write: async () => {
-              throw new Error("Corrupt state must not be overwritten");
-            },
-            delete: async () => {},
-            list: async () => [],
-          },
-          logger: {
-            debug: () => undefined,
-            info: () => undefined,
-            warn: () => undefined,
-            error: () => undefined,
-          },
-        },
-        { instanceId: "notes-test", createdAt: 0 },
-      ),
+      createExtension().activate(host, {
+        instanceId: "notes-test",
+        createdAt: 0,
+      }),
     ).rejects.toThrow("Note IDs must be unique");
+    expect(writes()).toBe(0);
   });
 
   it("loads its initial state from required host storage", async () => {
-    const reads: Array<{ extensionId: string; key: string }> = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(REQUIRED_CAPABILITIES),
-      storage: {
-        read: async (extensionId, key) => {
-          reads.push({ extensionId, key });
-          return undefined;
-        },
-        write: async () => undefined,
-        delete: async () => undefined,
-        list: async () => [],
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host, reads } = createTestHost(REQUIRED_CAPABILITIES);
     const loading = createRegistry({
       now: Date.now,
       onListenerError: () => undefined,
@@ -142,9 +81,9 @@ describe("Notes", () => {
   });
 
   it("keeps in-memory state unchanged when storage rejects a write", async () => {
-    const { registry, fail } = await setup();
+    const { registry, onWrite } = await setup();
     try {
-      fail(true);
+      onWrite(failWrites());
       expect(
         (
           await registry.executeTool("notes_write", {
@@ -350,7 +289,7 @@ it("shows a live note in the conversation and offers notes as references", async
   const { view } = await registry.executeTool("notes_open", { noteId: "trip" });
   expect(view).toEqual({ id: "note", params: { noteId: "trip" } });
   const definition = registry.getView("notes", "note")?.view;
-  const store = definition?.open(view?.params ?? null);
+  const store = await definition?.open(view?.params ?? null);
   let changes = 0;
   store?.subscribe(() => changes++);
   expect(store?.getState().panel).toMatchObject({
@@ -375,15 +314,15 @@ it("shows a live note in the conversation and offers notes as references", async
   });
 
   expect(registry.getToolOwner("notes_delete")?.effect).toBe("destructive");
-  expect(registry.getToolConfirmation("notes_delete", { noteId: "trip" })).toBe(
-    "Delete the note “Trip plan”?",
-  );
+  expect(
+    await registry.getToolConfirmation("notes_delete", { noteId: "trip" }),
+  ).toBe("Delete the note “Trip plan”?");
   await registry.executeTool("notes_delete", { noteId: "trip" });
   expect(store?.getState().panel).toMatchObject({
     title: "Trip plan",
     body: "This note was deleted.",
   });
-  expect(definition?.open({ noteId: "trip" })).toBeNull();
+  expect(await definition?.open({ noteId: "trip" })).toBeNull();
   expect(await provider?.read("trip", signal)).toBeNull();
   await registry.destroy();
 });

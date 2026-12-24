@@ -16,7 +16,9 @@ Opening the renderer URL in a browser won't work as a substitute. Use the Electr
 
 ## Secure credential storage is unavailable
 
-Lumen needs a working OS credential store. In Cursor Cloud, launch with the [headless launcher](./getting-started.md#cursor-cloud), which sets up a keyring and graphics for the VM.
+Lumen encrypts API keys and sign-ins with your computer’s own credential store, such as Keychain on a Mac. If your computer asked whether Lumen may use it and you refused, quit Lumen, open it again and allow access. Keys you saved before still work then.
+
+On Linux, Lumen needs a running keyring, such as GNOME Keyring. In Cursor Cloud, launch with the [headless launcher](./getting-started.md#cursor-cloud), which sets up a keyring and graphics for the VM.
 
 ## The key was accepted but chat fails
 
@@ -63,6 +65,14 @@ Open Settings → Connections and check that agent access is on for that connect
 If Discover cannot verify the marketplace, try again when online. Installed packages keep working. If the listing changed during installation, refresh the catalog and review the new release. If verification still fails, contact the publisher. Avoid bypassing a failed review by installing the same archive directly.
 
 **Install from GitHub** needs a public release with a Ragdoll archive attached. Check the [distribution requirements](./extensions/distribution.md), the package manifest and any missing configuration Lumen reports. A direct install is visible on your device. Public discovery requires a merged listing in the [marketplace repository](https://github.com/Vokality/lumen-market-place).
+
+## An extension keeps stopping
+
+When an extension crashes or stops responding, Lumen starts it again and the rest of the app keeps working. After three restarts in five minutes Lumen leaves it off and shows a message. Its saved data is kept. Go to **Settings → Extensions → Features** and select **Retry**, or look for a newer version under **Extension library → Updates**.
+
+## Lumen can’t read its saved data
+
+If the saved file is damaged, Lumen asks at startup whether to quit or start with nothing saved. Nothing is deleted. If you start fresh, the damaged file and your attachments stay in Lumen’s data folder, with `unreadable` and a number in their names. If you have a backup, quit and restore `chat-storage.json` first.
 
 ## An extension is missing
 

@@ -32,16 +32,22 @@ const retryReplySchema = z.strictObject({
   messageId: z.uuid(),
   attemptId: z.uuid(),
 });
-/** A new message. Files are added first and named here by ID. */
-const chatDraftSchema = z
+export type RetryReply = z.infer<typeof retryReplySchema>;
+/**
+ * A new message. The window picks its ID, so it can show the message before it
+ * is saved. Files are added first and named here by ID.
+ */
+const newMessageSchema = z
   .strictObject({
+    id: z.uuid(),
     content: z.string().trim().max(10_000),
     attachmentIds: z.array(z.uuid()).max(MAX_ATTACHMENTS),
     references: z.array(referenceTargetSchema).max(MAX_REFERENCES),
   })
   .refine((draft) => !isEmptyDraft(draft), "Message is empty");
-export type ChatDraft = z.infer<typeof chatDraftSchema>;
-export const chatRequestSchema = z.union([chatDraftSchema, retryReplySchema]);
+export type NewMessage = z.infer<typeof newMessageSchema>;
+export type ChatDraft = Omit<NewMessage, "id">;
+export const chatRequestSchema = z.union([newMessageSchema, retryReplySchema]);
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
 export function isEmptyDraft(draft: {
@@ -81,10 +87,7 @@ export type ConversationViewItem = {
   kind: "view";
   id: string;
   label: string;
-} & (
-  | { type: "extension"; icon: PresetIconName }
-  | { type: "app" }
-);
+} & ({ type: "extension"; icon: PresetIconName } | { type: "app" });
 
 /** Everything the conversation shows, in order. */
 export type ConversationItem =

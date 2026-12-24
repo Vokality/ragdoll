@@ -61,7 +61,7 @@ const noOpLogger: OAuthManagerConfig["logger"] = {
 };
 
 const timing = {
-  timers: createHostTimersCapability(),
+  timers: createHostTimersCapability(console.error),
   now: Date.now,
 };
 

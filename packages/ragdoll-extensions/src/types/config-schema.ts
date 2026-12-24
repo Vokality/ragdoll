@@ -28,7 +28,6 @@ export const ConfigFieldSchema = z.discriminatedUnion("type", [
     placeholder: z.string().optional(),
     minLength: z.number().optional(),
     maxLength: z.number().optional(),
-    pattern: z.string().optional(),
   }),
   z.object({
     type: z.literal("number"),
@@ -239,8 +238,6 @@ export function configFieldToZod(
           field.maxLength,
           `Use at most ${field.maxLength} characters`,
         );
-      if (field.pattern)
-        text = text.regex(new RegExp(field.pattern), "Check the format");
       return text;
     }
     case "number": {

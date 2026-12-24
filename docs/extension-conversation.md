@@ -31,6 +31,8 @@ Skipping a question or choosing **Don’t allow** completes the call as failed, 
 
 `LiveContextService` adds what is on screen to each turn’s instructions as data: the open card, then the state reported by [apps](./connections.md#apps), then the state channels of enabled extensions. Each source is limited to 2,000 characters and the whole to 8,000. A flash card’s answer stays out until the user reveals it. Nothing here is saved in the conversation.
 
+An extension that doesn’t answer within 1 second is left out of that turn.
+
 This content is sent to the model provider with every turn, so extensions must keep secrets out of panels and state channels.
 
 ## References and attachments

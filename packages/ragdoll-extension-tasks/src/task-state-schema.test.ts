@@ -5,7 +5,7 @@ const task = { id: "one", text: "Task", status: "todo", createdAt: 1 };
 
 it("validates stored task state before it reaches the manager", () => {
   const valid = { tasks: [task], activeTaskId: "one", isExpanded: true };
-  expect(taskStateSchema.parse(valid)).toEqual(valid);
+  expect<unknown>(taskStateSchema.parse(valid)).toEqual(valid);
   for (const invalid of [
     null,
     { tasks: "invalid", activeTaskId: null, isExpanded: false },

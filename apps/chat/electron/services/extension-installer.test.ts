@@ -2,6 +2,7 @@ import type {
   InstalledExtension,
   MarketplaceExtension,
 } from "../../shared/extensions.js";
+import { $ } from "bun";
 import { expect, test } from "bun:test";
 import {
   mkdtemp,
@@ -17,6 +18,10 @@ import {
   ExtensionInstaller,
   type ExtensionInstallerConfig,
 } from "./extension-installer.js";
+import {
+  listDirectory,
+  removeDirectory,
+} from "../test-support/temporary-directory.js";
 
 async function fixture(
   releaseId = "example",
@@ -109,7 +114,7 @@ async function fixture(
 test("an update cannot install a release with another extension id", async () => {
   const f = await fixture("different");
   try {
-    const result = await f.installer.prepareUpdate("example");
+    const result = await f.installer.prepareUpdate("example", async () => {});
     if (!("success" in result)) throw new Error("Expected an invalid update");
     expect(result.error).toContain("different extension");
     expect(await readFile(join(f.path, "version.txt"), "utf8")).toBe("old");
@@ -123,7 +128,7 @@ test("an update cannot install a release with another extension id", async () =>
 test("rollback retains its recovery copy when restoring the registry fails", async () => {
   const f = await fixture();
   try {
-    const update = await f.installer.prepareUpdate("example");
+    const update = await f.installer.prepareUpdate("example", async () => {});
     if ("success" in update) throw new Error(update.error);
     expect(await readFile(join(f.path, "version.txt"), "utf8")).toBe("new");
     f.failRestore();
@@ -158,7 +163,7 @@ test("install does not silently overwrite an existing extension", async () => {
 test("committing an update keeps the new package and removes its recovery copy", async () => {
   const f = await fixture();
   try {
-    const update = await f.installer.prepareUpdate("example");
+    const update = await f.installer.prepareUpdate("example", async () => {});
     if ("success" in update) throw new Error(update.error);
     await update.commit();
     expect(f.entries.get("example")?.version).toBe("2.0.0");
@@ -222,7 +227,7 @@ test("an update keeps the extension's stored data", async () => {
   const f = await fixture();
   try {
     await writeFile(join(f.path, "storage.json"), '{"notes":["keep"]}');
-    const update = await f.installer.prepareUpdate("example");
+    const update = await f.installer.prepareUpdate("example", async () => {});
     if ("success" in update) throw new Error(update.error);
     await update.commit();
     expect(await readFile(join(f.path, "version.txt"), "utf8")).toBe("new");
@@ -319,10 +324,18 @@ test("marketplace updates stay pinned and never fall back to an unreviewed GitHu
       { hasUpdate: true, latestVersion: "2.0.0" },
       { hasUpdate: false, error: expect.any(String) },
     ]);
-    const stale = await f.installer.prepareUpdate(original.id, "b".repeat(64));
+    const stale = await f.installer.prepareUpdate(
+      original.id,
+      async () => {},
+      "b".repeat(64),
+    );
     expect(stale).toMatchObject({ success: false });
     expect(f.entries.get(original.id)).toEqual(original);
-    const update = await f.installer.prepareUpdate(original.id, listing.sha256);
+    const update = await f.installer.prepareUpdate(
+      original.id,
+      async () => {},
+      listing.sha256,
+    );
     if ("success" in update) throw new Error(update.error);
     await update.commit();
     expect(f.entries.get(original.id)?.marketplaceDigest).toBe(listing.sha256);
@@ -344,5 +357,125 @@ test("a direct install cannot inherit a former built-in's data or permissions", 
     expect(f.entries.has("garden")).toBe(false);
   } finally {
     await f.dispose();
+  }
+});
+
+test("a start after an interrupted update keeps one working copy of each extension", async () => {
+  const f = await fixture();
+  try {
+    const leave = (name: string) =>
+      Bun.write(`${f.root}/${name}/version.txt`, name);
+    // Stopped after the swap: the old copy is no longer needed.
+    await leave("example.backup-1");
+    // Stopped halfway through the swap: the old copy is the only one.
+    await leave("garden.backup-2");
+    // Stopped before the removal was recorded, and after.
+    f.entries.set("habits", { ...f.original, id: "habits" });
+    await leave("habits.uninstall-3");
+    await leave("canvas.uninstall-4");
+    await leave(".install-5");
+    await leave(".update-6");
+    await f.installer.recoverInterrupted();
+    expect(await listDirectory(f.root)).toEqual([
+      "example",
+      "garden",
+      "habits",
+    ]);
+    expect(await Bun.file(`${f.path}/version.txt`).text()).toBe("old");
+  } finally {
+    await f.dispose();
+  }
+});
+
+const keptPackage = (version: string) =>
+  JSON.stringify({
+    name: "example",
+    version,
+    ragdollExtension: {
+      id: "example",
+      canDisable: true,
+      name: "Example",
+      entry: "./dist/index.js",
+      capabilities: ["tools"],
+      requiredCapabilities: [],
+      optionalCapabilities: [],
+    },
+  });
+
+/** Example 1.0.0 with saved data, and an update to 2.0.0 that is not settled. */
+async function updating() {
+  const f = await fixture();
+  await Bun.write(`${f.path}/package.json`, keptPackage("1.0.0"));
+  await Bun.write(`${f.path}/storage.json`, '{"notes":["keep"]}');
+  const update = await f.installer.prepareUpdate("example", async () => {});
+  if ("success" in update) throw new Error(update.error);
+  return { ...f, update };
+}
+
+async function expectPreviousVersion(f: Awaited<ReturnType<typeof updating>>) {
+  expect(await listDirectory(f.root)).toEqual(["example"]);
+  expect(await Bun.file(`${f.path}/version.txt`).text()).toBe("old");
+  expect(await Bun.file(`${f.path}/storage.json`).text()).toBe(
+    '{"notes":["keep"]}',
+  );
+  expect(f.entries.get("example")).toEqual(f.original);
+}
+
+test("the next start finishes a rollback that could not move files", async () => {
+  const f = await updating();
+  try {
+    await $`chmod 500 ${f.root}`;
+    await expect(f.update.rollback()).rejects.toThrow();
+    await $`chmod 700 ${f.root}`;
+    await f.installer.recoverInterrupted();
+    await expectPreviousVersion(f);
+  } finally {
+    await $`chmod 700 ${f.root}`;
+    await f.dispose();
+  }
+});
+
+test("the next start restores a version that is left only in the update's copy", async () => {
+  const f = await updating();
+  try {
+    f.entries.set("example", f.original);
+    await removeDirectory(f.path);
+    await f.installer.recoverInterrupted();
+    await expectPreviousVersion(f);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("the next start keeps an update that was installed but not settled", async () => {
+  const f = await updating();
+  try {
+    await f.installer.recoverInterrupted();
+    expect(await listDirectory(f.root)).toEqual(["example"]);
+    expect(await Bun.file(`${f.path}/version.txt`).text()).toBe("new");
+    expect(f.entries.get("example")?.version).toBe("2.0.0");
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("a lost connection is explained without the raw error", async () => {
+  for (const failure of [
+    new DOMException("The operation timed out.", "TimeoutError"),
+    new TypeError("fetch failed", { cause: new Error("ENOTFOUND") }),
+  ]) {
+    const f = await fixture("example", async () => {
+      throw failure;
+    });
+    try {
+      expect(
+        await f.installer.installFromGitHub("https://github.com/a/b"),
+      ).toMatchObject({
+        success: false,
+        error: expect.stringContaining("Check your internet connection"),
+      });
+    } finally {
+      await f.dispose();
+    }
   }
 });

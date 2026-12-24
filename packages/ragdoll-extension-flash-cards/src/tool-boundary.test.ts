@@ -1,7 +1,8 @@
 import { expect, it } from "bun:test";
 import { createFlashCardTools } from "./index.js";
+import { toolContext } from "../../ragdoll-extensions/tests/tool-context.js";
 
-it("rejects malformed arguments before invoking domain handlers", () => {
+it("rejects malformed arguments before invoking domain handlers", async () => {
   const calls: unknown[] = [];
   const record = (args: unknown) => {
     calls.push(args);
@@ -44,9 +45,11 @@ it("rejects malformed arguments before invoking domain handlers", () => {
   ]) {
     const tool = tools.find((entry) => entry.definition.function.name === name);
     if (!tool) throw new Error(`Missing tool: ${name}`);
-    const validation = tool.validate?.(args);
+    const validation = await tool.validate?.(args);
     expect(validation?.valid).toBe(false);
-    expect(() => tool.handler(args, {})).toThrow(validation?.error);
+    expect(() => tool.handler(args, toolContext("flash-cards"))).toThrow(
+      validation?.error,
+    );
   }
   expect(calls).toEqual([]);
 });

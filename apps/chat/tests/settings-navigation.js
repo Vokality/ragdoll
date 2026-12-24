@@ -488,6 +488,15 @@ try {
       clearButton.textContent === "Confirm clear",
     "Confirming moved keyboard focus",
   );
+  await act(async () =>
+    clearButton.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 2 }),
+    ),
+  );
+  check(
+    !clearButton.disabled && clearButton.textContent === "Confirm clear",
+    "A double-click cleared the conversation",
+  );
   await click(".confirm");
   check(visible(".confirm")[0].disabled, "Clear could be triggered twice");
   await act(async () => clear.resolve(false));

@@ -37,7 +37,7 @@ export type AttachmentUpload = z.infer<typeof attachmentUploadSchema>;
 export const referenceTargetSchema = z.strictObject({
   extensionId: z.string().min(1),
   providerId: z.string().min(1),
-  itemId: z.string().min(1).max(200),
+  itemId: z.string().min(1),
 });
 export type ReferenceTarget = z.infer<typeof referenceTargetSchema>;
 

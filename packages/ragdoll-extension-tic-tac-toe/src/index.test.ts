@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   z,
-  type ConversationEventInput,
   type ExtensionRuntimeContribution,
-  type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
@@ -12,6 +10,10 @@ import {
 import packageJson from "../package.json" with { type: "json" };
 import { GameManager } from "./game-manager.js";
 import { createExtension } from "./index.js";
+import { createTestHost } from "../../ragdoll-extensions/tests/test-host.js";
+import { toolContext } from "../../ragdoll-extensions/tests/tool-context.js";
+
+const CAPABILITIES = ["conversationEvents", "logger"] as const;
 
 const createGameManager = () =>
   new GameManager({
@@ -80,18 +82,7 @@ describe("GameManager", () => {
 
 describe("Tic-tac-toe slot board reset", () => {
   it("clears marks and remounts cell ids after New game", async () => {
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async () => ({ eventId: "event-1" }),
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host } = createTestHost(CAPABILITIES);
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "tic-tac-toe-reset",
@@ -101,7 +92,7 @@ describe("Tic-tac-toe slot board reset", () => {
       (tool) => tool.definition.function.name === "tic_tac_toe_start",
     );
     if (!start) throw new Error("tic_tac_toe_start was not registered");
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
 
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("board slot was not registered");
@@ -140,18 +131,7 @@ describe("Tic-tac-toe slot board reset", () => {
   });
 
   it("always exposes New game and Clear at the bottom action boundary", async () => {
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async () => ({ eventId: "event-1" }),
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host } = createTestHost(CAPABILITIES);
     const runtime = await createExtension().activate(host, {
       instanceId: "tic-tac-toe-actions",
       createdAt: Date.now(),
@@ -182,18 +162,7 @@ describe("Tic-tac-toe slot board reset", () => {
   });
 
   it("replaces a completed board with win, loss, and draw results", async () => {
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async () => ({ eventId: "event-1" }),
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host } = createTestHost(CAPABILITIES);
     const runtime = await createExtension().activate(host, {
       instanceId: "tic-tac-toe-results",
       createdAt: Date.now(),
@@ -217,12 +186,12 @@ describe("Tic-tac-toe slot board reset", () => {
     const placeAgentMark = async (row: number, col: number): Promise<void> => {
       const result = await place.handler(
         { ...(await turn(runtime)), row, col },
-        { extensionId: "tic-tac-toe" },
+        toolContext("tic-tac-toe"),
       );
       if (!result.success) throw new Error(result.error ?? "agent move failed");
     };
 
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
     await clickUserCell(0, 0);
     await placeAgentMark(1, 0);
     await clickUserCell(0, 1);
@@ -306,22 +275,7 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("publishes game.move start-turn after a user cell click", async () => {
-    const published: ConversationEventInput[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: `event-${published.length}` };
-        },
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host, published } = createTestHost(CAPABILITIES);
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "tic-tac-toe-test",
@@ -332,7 +286,7 @@ describe("Tic-tac-toe conversation events", () => {
       (tool) => tool.definition.function.name === "tic_tac_toe_start",
     );
     if (!start) throw new Error("tic_tac_toe_start was not registered");
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
 
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("board slot was not registered");
@@ -341,8 +295,8 @@ describe("Tic-tac-toe conversation events", () => {
     if (panel.type !== "grid") throw new Error("expected grid");
     const emptyCell = panel.cells.find((cell) => cell.onClick);
     const staleSecondClick = panel.cells[1]?.onClick;
-    expect(emptyCell).toBeDefined();
-    await emptyCell?.onClick?.();
+    if (!emptyCell) throw new Error("Expected an empty cell");
+    await emptyCell.onClick?.();
 
     expect(published).toHaveLength(1);
     expect(published[0]).toMatchObject({
@@ -361,7 +315,7 @@ describe("Tic-tac-toe conversation events", () => {
     if (agentTurnPanel.type !== "grid") throw new Error("expected grid");
     expect(agentTurnPanel.change).toEqual({
       revision: 1,
-      ids: [emptyCell?.id],
+      ids: [emptyCell.id],
     });
     expect(agentTurnPanel.cells.every((cell) => cell.disabled)).toBe(true);
     expect(
@@ -379,7 +333,7 @@ describe("Tic-tac-toe conversation events", () => {
     if (!place) throw new Error("tic_tac_toe_place was not registered");
     const afterAgent = await place.handler(
       { ...(await turn(runtime)), row: 1, col: 1 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     expect(afterAgent.success).toBe(true);
     expect(published).toHaveLength(1);
@@ -388,18 +342,7 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("returns the current board and requests a retry for an illegal agent move", async () => {
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async () => ({ eventId: "event-1" }),
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host } = createTestHost(CAPABILITIES);
     const runtime = await createExtension().activate(host, {
       instanceId: "tic-tac-toe-illegal-agent-move",
       createdAt: Date.now(),
@@ -411,7 +354,7 @@ describe("Tic-tac-toe conversation events", () => {
       (tool) => tool.definition.function.name === "tic_tac_toe_place",
     );
     if (!start || !place) throw new Error("tools missing");
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
 
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("board slot was not registered");
@@ -421,7 +364,7 @@ describe("Tic-tac-toe conversation events", () => {
 
     const failure = await place.handler(
       { ...(await turn(runtime)), row: 0, col: 0 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
 
     expect(failure).toMatchObject({
@@ -444,21 +387,13 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("rolls back a user move when its start-turn event cannot be persisted", async () => {
-    const errors: string[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
+    const { host, errors } = createTestHost(CAPABILITIES, {
       conversationEvents: {
         publish: async () => {
           throw new Error("storage unavailable");
         },
       },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: (message) => errors.push(message),
-      },
-    };
+    });
     const runtime = await createExtension().activate(host, {
       instanceId: "tic-tac-toe-publish-failure",
       createdAt: Date.now(),
@@ -467,7 +402,7 @@ describe("Tic-tac-toe conversation events", () => {
       (tool) => tool.definition.function.name === "tic_tac_toe_start",
     );
     if (!start) throw new Error("tic_tac_toe_start was not registered");
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
 
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("board slot was not registered");
@@ -493,22 +428,7 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("publishes game.ended start-turn when the user finishes the game", async () => {
-    const published: ConversationEventInput[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: `event-${published.length}` };
-        },
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host, published } = createTestHost(CAPABILITIES);
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "tic-tac-toe-end",
@@ -522,7 +442,7 @@ describe("Tic-tac-toe conversation events", () => {
     );
     if (!start || !place) throw new Error("tools missing");
 
-    await start.handler({}, { extensionId: "tic-tac-toe" });
+    await start.handler({}, toolContext("tic-tac-toe"));
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("board slot was not registered");
 
@@ -532,14 +452,14 @@ describe("Tic-tac-toe conversation events", () => {
     await panel0.cells.find((cell) => cell.id.endsWith(":0-0"))?.onClick?.();
     await place.handler(
       { ...(await turn(runtime)), row: 1, col: 0 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     const panel1 = slot.state.getState().panel;
     if (panel1.type !== "grid") throw new Error("expected grid");
     await panel1.cells.find((cell) => cell.id.endsWith(":0-1"))?.onClick?.();
     await place.handler(
       { ...(await turn(runtime)), row: 1, col: 1 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     const panel2 = slot.state.getState().panel;
     if (panel2.type !== "grid") throw new Error("expected grid");
@@ -565,22 +485,7 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("records game.ended without start-turn when the agent finishes", async () => {
-    const published: ConversationEventInput[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: `event-${published.length}` };
-        },
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host, published } = createTestHost(CAPABILITIES);
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "tic-tac-toe-agent-end",
@@ -594,15 +499,12 @@ describe("Tic-tac-toe conversation events", () => {
     );
     if (!start || !place) throw new Error("tools missing");
 
-    await start.handler(
-      { firstPlayer: "agent" },
-      { extensionId: "tic-tac-toe" },
-    );
+    await start.handler({ firstPlayer: "agent" }, toolContext("tic-tac-toe"));
     // Agent O wins on diagonal after user fills poorly — drive to agent win:
     // Agent O at 0,0; user X at 0,1; agent O at 1,1; user X at 0,2; agent O at 2,2 wins
     await place.handler(
       { ...(await turn(runtime)), row: 0, col: 0 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     const slot = runtime.slots?.[0];
     if (!slot) throw new Error("missing slot");
@@ -611,14 +513,14 @@ describe("Tic-tac-toe conversation events", () => {
     await panel.cells.find((cell) => cell.id.endsWith(":0-1"))?.onClick?.();
     await place.handler(
       { ...(await turn(runtime)), row: 1, col: 1 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     panel = slot.state.getState().panel;
     if (panel.type !== "grid") throw new Error("expected grid");
     await panel.cells.find((cell) => cell.id.endsWith(":0-2"))?.onClick?.();
     const win = await place.handler(
       { ...(await turn(runtime)), row: 2, col: 2 },
-      { extensionId: "tic-tac-toe" },
+      toolContext("tic-tac-toe"),
     );
     expect(win.success).toBe(true);
     expect((win.data as { status: string }).status).toBe("won");
@@ -636,22 +538,7 @@ describe("Tic-tac-toe conversation events", () => {
   });
 
   it("publishes game.started and game.reset from panel actions", async () => {
-    const published: ConversationEventInput[] = [];
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: `event-${published.length}` };
-        },
-      },
-      logger: {
-        debug: () => undefined,
-        info: () => undefined,
-        warn: () => undefined,
-        error: () => undefined,
-      },
-    };
+    const { host, published } = createTestHost(CAPABILITIES);
     const extension = createExtension();
     const runtime = await extension.activate(host, {
       instanceId: "tic-tac-toe-lifecycle",
@@ -698,7 +585,7 @@ async function turn(runtime: ExtensionRuntimeContribution) {
   const read = runtime.tools?.find(
     (t) => t.definition.function.name === "tic_tac_toe_get_board",
   );
-  const board = (await read?.handler({}, { extensionId: "tic-tac-toe" }))?.data;
+  const board = (await read?.handler({}, toolContext("tic-tac-toe")))?.data;
   if (
     !board ||
     typeof board !== "object" ||
@@ -710,14 +597,11 @@ async function turn(runtime: ExtensionRuntimeContribution) {
 }
 
 it("rejects replies for a replaced game and an earlier move on the same board", async () => {
-  const runtime = await createExtension().activate(
-    {
-      capabilities: new Set(["logger", "conversationEvents"]),
-      logger: console,
-      conversationEvents: { publish: async () => ({ eventId: "a" }) },
-    },
-    { instanceId: "late", createdAt: 1 },
-  );
+  const { host } = createTestHost(CAPABILITIES);
+  const runtime = await createExtension().activate(host, {
+    instanceId: "late",
+    createdAt: 1,
+  });
   const start = runtime.tools?.find(
     (t) => t.definition.function.name === "tic_tac_toe_start",
   );
@@ -725,7 +609,7 @@ it("rejects replies for a replaced game and an earlier move on the same board", 
     (t) => t.definition.function.name === "tic_tac_toe_place",
   );
   if (!place || !start) throw new Error("Missing tools");
-  const ctx = { extensionId: "tic-tac-toe" };
+  const ctx = toolContext("tic-tac-toe");
   await start.handler({ firstPlayer: "agent" }, ctx);
   const old = await turn(runtime);
   await start.handler({ firstPlayer: "agent" }, ctx);
@@ -743,26 +627,17 @@ it("rejects replies for a replaced game and an earlier move on the same board", 
 });
 
 it("plays squares the user names in chat and records their win once", async () => {
-  const published: ConversationEventInput[] = [];
-  const runtime = await createExtension().activate(
-    {
-      capabilities: new Set(["conversationEvents", "logger"]),
-      conversationEvents: {
-        publish: async (event) => {
-          published.push(event);
-          return { eventId: String(published.length) };
-        },
-      },
-      logger: console,
-    },
-    { instanceId: "chat", createdAt: 0 },
-  );
+  const { host, published } = createTestHost(CAPABILITIES);
+  const runtime = await createExtension().activate(host, {
+    instanceId: "chat",
+    createdAt: 0,
+  });
   const run = async (name: string, args: Record<string, unknown>) => {
     const tool = runtime.tools?.find(
       ({ definition }) => definition.function.name === name,
     );
     if (!tool) throw new Error(`Missing tool ${name}`);
-    return tool.handler(args, {});
+    return tool.handler(args, toolContext("tic-tac-toe"));
   };
   const { gameId } = z
     .object({ gameId: z.string() })

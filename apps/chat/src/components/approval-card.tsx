@@ -28,7 +28,11 @@ export function ApprovalCard({
     }
   };
   return (
-    <section className="approval-card" aria-labelledby={titleId}>
+    <section
+      className="approval-card"
+      aria-labelledby={titleId}
+      data-open-question
+    >
       <h3 id={titleId}>{request.message}</h3>
       {request.details.length > 0 && (
         <dl tabIndex={0} aria-label="What will be sent">

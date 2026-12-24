@@ -424,7 +424,6 @@ textarea,
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   transition: scrollbar-color 180ms ease;
-  overflow-anchor: none;
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -432,6 +431,12 @@ textarea,
     black calc(100% - 16px),
     transparent
   );
+}
+
+/* The chat keeps its own place while it follows the end. Otherwise the browser
+   holds what the reader sees still when a card above it changes its height. */
+.conversation-scroller.is-following {
+  overflow-anchor: none;
 }
 
 .conversation-scroller.is-scrolling {

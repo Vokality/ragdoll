@@ -6,6 +6,9 @@ function isMissing(error: unknown): boolean {
   return error instanceof Error && Reflect.get(error, "code") === "ENOENT";
 }
 
+/** Beside the saved chat, which lists the attachments it uses. */
+export const ATTACHMENTS_FOLDER = "attachments";
+
 /** Private files for attachments, each named by its attachment ID. */
 export class AttachmentRepository {
   constructor(private readonly directory: string) {}

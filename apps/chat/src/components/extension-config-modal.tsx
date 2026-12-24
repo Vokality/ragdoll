@@ -331,6 +331,16 @@ function OAuthStatusCard({
             Connect account
           </Button>
         )}
+        {isConnecting && (
+          // The browser tab may have been closed without signing in.
+          <Button
+            variant="secondary"
+            onClick={onDisconnect}
+            style={styles.oauthButton}
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     </div>
   );

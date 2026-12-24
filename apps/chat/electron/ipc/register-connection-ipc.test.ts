@@ -1,3 +1,4 @@
+import { readableEncryption } from "../test-support/readable-encryption.js";
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { expect, it } from "bun:test";
 import type { IpcMain } from "electron";
@@ -22,11 +23,10 @@ it("connection IPC rejects unknown payloads and unauthorized renderer requests",
     () => authorized,
   );
   const storage = createInMemoryStorageRepository();
-  const credentials = new ConnectionCredentialRepository(storage, {
-    isEncryptionAvailable: () => true,
-    encryptString: (value) => Buffer.from(value),
-    decryptString: (value) => value.toString(),
-  });
+  const credentials = new ConnectionCredentialRepository(
+    storage,
+    readableEncryption,
+  );
   const service = new ConnectionService(
     storage,
     credentials,

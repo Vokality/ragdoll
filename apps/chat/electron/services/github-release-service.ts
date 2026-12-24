@@ -57,6 +57,7 @@ export class GitHubReleaseService {
         Accept: "application/vnd.github+json",
         "User-Agent": "Lumen-Extension-Installer",
       },
+      signal: AbortSignal.timeout(15_000),
     });
     if (response.status === 404)
       throw new Error(

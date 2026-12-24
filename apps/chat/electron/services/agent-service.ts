@@ -38,6 +38,7 @@ import {
   type AttachmentReader,
   type ModelContentPart,
 } from "./message-content.js";
+import { fitHistory, TurnResultBudget } from "./replay-budget.js";
 import type { AgentToolHistory } from "./tool-history-service.js";
 
 export interface AgentModelConfig {
@@ -321,7 +322,7 @@ async function toModelInput(
       .filter(isConversationView)
       .map(({ executionId, label }) => [executionId, label]),
   );
-  return conversation.flatMap((entry): ModelInput[] => {
+  const input = conversation.flatMap((entry): ModelInput[] => {
     if (isConversationMessage(entry)) {
       if (entry.incomplete) return [];
       const parts = contents.get(entry.id);
@@ -362,6 +363,7 @@ async function toModelInput(
       },
     ];
   });
+  return fitHistory(input);
 }
 
 function replayedOutcome(
@@ -480,8 +482,9 @@ export class ToolCallingAgentRunner implements AgentRunner {
     signal?: AbortSignal,
     answered?: ToolExecution,
   ): Promise<void> {
+    const results = new TurnResultBudget();
     const conversation = answered
-      ? await this.finishAnsweredCall(saved, answered, events, signal)
+      ? await this.finishAnsweredCall(saved, answered, results, events, signal)
       : saved;
     // The call asked something else, so the user has the next move again.
     if (!conversation) return;
@@ -520,6 +523,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         const { executed, waiting } = await this.appendToolResults(
           input,
           calls,
+          results,
           { type: "user" },
           signal,
           events.onShown,
@@ -566,6 +570,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
   ): Promise<EventTurnOutcome> {
     signal?.throwIfAborted();
     const responseSession = this.responseSessions.create(apiKey, this.config);
+    const results = new TurnResultBudget();
     const sources: SourceCitation[] = [];
     const requiredToolName =
       trigger.kind === "extension-event"
@@ -717,6 +722,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         const { executed } = await this.appendToolResults(
           input,
           extensionCalls,
+          results,
           {
             type: "event",
             eventId: trigger.id,
@@ -752,6 +758,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
   private async finishAnsweredCall(
     conversation: readonly ConversationEntry[],
     answered: ToolExecution,
+    results: TurnResultBudget,
     events: AgentTurnEvents,
     signal?: AbortSignal,
   ): Promise<readonly ConversationEntry[] | null> {
@@ -768,7 +775,10 @@ export class ToolCallingAgentRunner implements AgentRunner {
       );
       return null;
     }
-    const recorded = await this.toolHistory.complete(answered.id, outcome);
+    const recorded = await this.toolHistory.complete(
+      answered.id,
+      results.fit(outcome),
+    );
     if (outcome.view) events.onShown?.(recorded);
     const before = new Set(conversation.map(({ id }) => id));
     return recorded.filter(
@@ -797,6 +807,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
   private async appendToolResults(
     input: ModelInput[],
     calls: PendingToolCall[],
+    results: TurnResultBudget,
     origin: ToolExecutionOrigin,
     signal?: AbortSignal,
     onShown?: AgentTurnEvents["onShown"],
@@ -822,10 +833,11 @@ export class ToolCallingAgentRunner implements AgentRunner {
         onShown?.(await this.toolHistory.requestInput(executionId, outcome));
         return { executed, waiting: true };
       }
-      const result =
+      const result = results.fit(
         outcome.status === "input-required"
           ? unansweredInBackground(outcome)
-          : outcome;
+          : outcome,
+      );
       const recorded = await this.toolHistory.complete(executionId, result);
       if (result.view) onShown?.(recorded);
       executed.push({ call, content: toolOutput(call, result), result });

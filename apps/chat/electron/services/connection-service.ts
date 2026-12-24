@@ -120,11 +120,21 @@ export class ConnectionService {
    * Connect again before a connection is used, so one outage doesn't take its
    * tools away. A sign-in is left to the user.
    */
-  async restore(id: string): Promise<void> {
+  async restore(id: string, signal?: AbortSignal): Promise<void> {
     const entry = this.entries.get(id);
     if (!entry?.info.enabled || entry.client || entry.signingIn) return;
     if (entry.info.status === "needs_auth") return;
-    await this.connect(id, false);
+    signal?.throwIfAborted();
+    const connected = this.connect(id, false);
+    // Others may need the connection, so stopping ends only this wait.
+    const stop = Promise.withResolvers<never>();
+    const onStop = () => stop.reject(signal?.reason);
+    signal?.addEventListener("abort", onStop, { once: true });
+    try {
+      await Promise.race([connected, stop.promise]);
+    } finally {
+      signal?.removeEventListener("abort", onStop);
+    }
   }
   list(): ConnectionInfo[] {
     return [...this.entries.values()].map(connectionInfo);
@@ -153,7 +163,7 @@ export class ConnectionService {
           JSON.stringify(existing.info.authentication) !==
             JSON.stringify(config.authentication));
       const encrypted = bearerToken
-        ? this.credentials.seal({ bearerToken })
+        ? await this.credentials.seal({ bearerToken })
         : undefined;
       if (existing) {
         await this.stop(existing);
@@ -445,7 +455,7 @@ export class ConnectionService {
         !options.signal?.aborted &&
         !(error instanceof McpError && error.code === ErrorCode.RequestTimeout)
       ) {
-        await this.restore(id);
+        await this.restore(id, options.signal);
         if (isReadOnly(this.getTool(id, name)))
           return this.run(id, name, args, options, false);
       }

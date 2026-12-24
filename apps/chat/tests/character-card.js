@@ -181,7 +181,7 @@ try {
     card = document.querySelector(".inline-slot-panel");
     check(!!card, "Card did not reopen after Escape");
     bounds = card.getBoundingClientRect();
-    const conversation = document.querySelector('[aria-live="polite"]');
+    const conversation = document.querySelector('[role="log"]');
     check(
       conversation.clientHeight > 60 &&
         conversation.getBoundingClientRect().bottom <=

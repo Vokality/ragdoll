@@ -1,32 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import type { ConfigSchema } from "@vokality/ragdoll-extensions";
-import type { EncryptionService } from "./encryption-service.js";
+import {
+  readableEncryption,
+  unavailableEncryption,
+} from "../test-support/readable-encryption.js";
 import { ExtensionHostDataRepository } from "./extension-host-data-repository.js";
-import type { StorageRepository } from "./storage-repository.js";
-import { storageSchema } from "./storage-repository.js";
-
-function createStorage(): StorageRepository {
-  let data = storageSchema.parse({});
-  return {
-    filePath: "/virtual/chat-storage.json",
-    read: async () => structuredClone(data),
-    write: async (next) => {
-      data = structuredClone(next);
-    },
-    update: async (mutator) => {
-      const draft = structuredClone(data);
-      mutator(draft);
-      data = draft;
-      return structuredClone(data);
-    },
-  };
-}
-
-const encryption: EncryptionService = {
-  isEncryptionAvailable: () => true,
-  encryptString: (value) => Buffer.from(`encrypted:${value}`),
-  decryptString: (value) => value.toString().replace(/^encrypted:/, ""),
-};
+import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 
 const schema: ConfigSchema = {
   clientId: { type: "string", label: "Client ID", required: true },
@@ -40,8 +19,11 @@ const schema: ConfigSchema = {
 
 describe("ExtensionHostDataRepository", () => {
   it("keeps tokens and secret configuration out of plaintext storage", async () => {
-    const storage = createStorage();
-    const repository = new ExtensionHostDataRepository(storage, encryption);
+    const storage = createInMemoryStorageRepository();
+    const repository = new ExtensionHostDataRepository(
+      storage,
+      readableEncryption,
+    );
 
     await repository.saveConfig("example", schema, {
       clientId: "public-client",
@@ -68,10 +50,10 @@ describe("ExtensionHostDataRepository", () => {
   });
 
   it("fails closed when secure storage is unavailable", async () => {
-    const repository = new ExtensionHostDataRepository(createStorage(), {
-      ...encryption,
-      isEncryptionAvailable: () => false,
-    });
+    const repository = new ExtensionHostDataRepository(
+      createInMemoryStorageRepository(),
+      unavailableEncryption,
+    );
 
     await expect(
       repository.saveOAuthTokens("example", { accessToken: "token" }),

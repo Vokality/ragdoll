@@ -19,7 +19,7 @@ it("delivers a validated character state reply to the character extension only",
     },
     () => true,
   );
-  const bus = new ExtensionMessageBus(() => undefined);
+  const bus = new ExtensionMessageBus(() => undefined, console.error);
   const received: unknown[] = [];
   bus
     .forExtension("character")

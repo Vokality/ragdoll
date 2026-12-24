@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { installMarketplaceDefaults } from "./services/marketplace-defaults.js";
 import { ExtensionCatalog } from "./services/extension-catalog.js";
 import { HostContextService } from "./services/host-context-service.js";
@@ -11,6 +12,7 @@ import { ProviderAgentFactory } from "./services/provider-agent-factory.js";
 import { UserProfileService } from "./services/user-profile-service.js";
 import { ExperienceService } from "./services/experience-service.js";
 import { PersonalAgent } from "./services/personal-agent.js";
+import { MemorySummaryService } from "./services/memory-summary-service.js";
 import { ConnectionService } from "./services/connection-service.js";
 import { ToolActivityService } from "./services/tool-activity-service.js";
 import { ConnectionToolService } from "./services/connection-tool-service.js";
@@ -21,8 +23,13 @@ import { WebToolService } from "./services/web-tool-service.js";
 import { ToolHistoryService } from "./services/tool-history-service.js";
 import { ExtensionCardService } from "./services/extension-card-service.js";
 import { getAppOrigin, serveAppDocuments } from "./app-documents.js";
+import { serveWindowPage } from "./window-page.js";
+import { createEncryptionService } from "./infrastructure/encryption-service.js";
 import { ConversationAppService } from "./services/conversation-app-service.js";
-import { AttachmentRepository } from "./infrastructure/attachment-repository.js";
+import {
+  ATTACHMENTS_FOLDER,
+  AttachmentRepository,
+} from "./infrastructure/attachment-repository.js";
 import { AttachmentService } from "./services/attachment-service.js";
 import { MessageMaterialService } from "./services/message-material-service.js";
 import { ReferenceService } from "./services/reference-service.js";
@@ -51,17 +58,22 @@ import { ConversationEventService } from "./services/conversation-event-service.
 import { ExtensionInstaller } from "./services/extension-installer.js";
 import { ExtensionArchiveService } from "./services/extension-archive-service.js";
 import { ExtensionManager } from "./services/extension-manager.js";
+import { ExtensionSandbox } from "./extension-isolation/extension-sandbox.js";
 import { ExtensionMessageBus } from "./services/extension-message-bus.js";
 import { ExtensionOperationsService } from "./services/extension-operations-service.js";
 import { ExternalNavigationService } from "./services/external-navigation-service.js";
 import { GitHubReleaseService } from "./services/github-release-service.js";
-import { createHostSchedulerCapability } from "./services/host-scheduler-capability.js";
 import { createHostTimersCapability } from "./services/host-timers-capability.js";
 import { OAuthLoopbackService } from "./services/oauth-loopback-service.js";
 import { RendererEventService } from "./services/renderer-event-service.js";
 import { WindowService } from "./services/window-service.js";
 import { ConversationViewService } from "./services/conversation-view-service.js";
 import { NotificationService } from "./services/notification-service.js";
+import { prepareStorage } from "./services/storage-recovery.js";
+import { askAboutUnreadableStorage, askAboutWindow } from "./system-dialogs.js";
+
+/** How long the first window waits, so that its cards are usually in place. */
+const EXTENSION_START_MS = 1_000;
 
 export class LumenApplication {
   private readonly rendererEvents = new RendererEventService();
@@ -73,6 +85,7 @@ export class LumenApplication {
   );
   private readonly storage: StorageRepository;
   private readonly installed: InstalledExtensionRepository;
+  private readonly sandbox;
   private readonly extensions;
   private readonly profile;
   private readonly experience;
@@ -80,6 +93,7 @@ export class LumenApplication {
   private readonly views;
   private readonly apps;
   private stopServingApps: () => void = () => {};
+  private stopServingWindow: () => void = () => {};
   private readonly liveContext;
   private readonly attachments;
   private readonly references;
@@ -132,19 +146,21 @@ export class LumenApplication {
         void this.chat.schedulePendingEventTurns();
       },
     );
-    const timers = createHostTimersCapability((listener) =>
-      this.hostContext.signals.lifecycle.subscribe((current, previous) => {
-        if (current.wakeSequence !== previous.wakeSequence) listener();
-      }),
+    const timers = createHostTimersCapability(
+      (error) => console.error("A timer failed", error),
+      (listener) =>
+        this.hostContext.signals.lifecycle.subscribe((current, previous) => {
+          if (current.wakeSequence !== previous.wakeSequence) listener();
+        }),
     );
-    const scheduler = createHostSchedulerCapability(timers);
     this.oauthRedirects = new OAuthLoopbackService(
       config.oauth.callbackTimeoutMs,
       timers,
     );
+    const encryption = createEncryptionService(safeStorage);
     const connectionCredentials = new ConnectionCredentialRepository(
       storage,
-      safeStorage,
+      encryption,
     );
     this.connections = new ConnectionService(
       storage,
@@ -162,8 +178,9 @@ export class LumenApplication {
       () => this.rendererEvents.connectionsChanged(),
       this.hostContext.backgroundReady,
     );
-    this.messageBus = new ExtensionMessageBus((name, args) =>
-      this.rendererEvents.functionCall(name, args),
+    this.messageBus = new ExtensionMessageBus(
+      (name, args) => this.rendererEvents.functionCall(name, args),
+      (error) => console.error("An extension message listener failed", error),
     );
     const messageBus = this.messageBus;
     this.notifications = new NotificationService(
@@ -192,6 +209,11 @@ export class LumenApplication {
       config.extensionsRegistryPath,
       config.userExtensionsPath,
     );
+    this.sandbox = new ExtensionSandbox({
+      pagePath: config.extensionPagePath,
+      preloadPath: config.extensionPreloadPath,
+      reportError: (message) => console.warn("[extension]", message),
+    });
     this.extensions = new ExtensionManager({
       verifyFirstParty: (id, version) =>
         this.installed.isFirstParty(id, version),
@@ -199,16 +221,16 @@ export class LumenApplication {
       packageRoots: [{ path: config.userExtensionsPath, layout: "installed" }],
       builtInExtensions: BUILT_IN_EXTENSIONS,
       fileSystem: createExtensionPackageFileSystem(),
+      startProcess: this.sandbox.start,
       storage: new ExtensionStorage(config.userExtensionsPath),
       messageBus,
       conversationEvents: this.conversationEvents,
       logger: console,
       signals: this.hostContext.signals,
       timers,
-      scheduler,
       request: fetch,
       now: Date.now,
-      hostData: new ExtensionHostDataRepository(storage, safeStorage),
+      hostData: new ExtensionHostDataRepository(storage, encryption),
       oauthRedirects: this.oauthRedirects,
       disabledExtensions,
       openExternal: async (url) => {
@@ -218,13 +240,15 @@ export class LumenApplication {
       events: {
         slotStateChanged: (event) => {
           this.rendererEvents.slotStateChanged(event);
-          this.cards.reconcile();
+          this.cards.slotChanged(event);
         },
         slotsChanged: () => {
           this.rendererEvents.slotsChanged();
           this.cards.reconcile();
         },
         viewsChanged: (extensionId) => this.views.extensionChanged(extensionId),
+        stoppedExtensionChanged: (name) =>
+          this.rendererEvents.stoppedExtensionChanged(name),
         oauthConnected: (extensionId) => {
           this.rendererEvents.oauthConnected({ extensionId });
           this.windows.focus();
@@ -262,20 +286,22 @@ export class LumenApplication {
       this.navigation,
       this.rendererEvents,
       (value) => this.hostContext.windowChanged(value),
+      askAboutWindow,
     );
     this.apiKeys = new ApiKeyService(
       this.storage,
-      safeStorage,
+      encryption,
       createModelProviders(),
     );
     this.attachments = new AttachmentService(
-      new AttachmentRepository(join(config.userDataPath, "attachments")),
+      new AttachmentRepository(join(config.userDataPath, ATTACHMENTS_FOLDER)),
     );
     this.references = new ReferenceService(this.extensions, console);
     this.materials = new MessageMaterialService(
       this.attachments,
       this.references,
     );
+    const memorySummary = new MemorySummaryService(this.profile);
     this.chat = new ChatApplicationService(
       this.storage,
       this.materials,
@@ -286,6 +312,7 @@ export class LumenApplication {
           new PersonalAgent(
             storage,
             this.profile,
+            memorySummary,
             this.experience,
             new ConnectionToolService(
               new WebToolService(
@@ -328,8 +355,13 @@ export class LumenApplication {
     );
   }
 
-  static async create(config: MainProcessConfig): Promise<LumenApplication> {
+  /** Resolves to null when the user quits instead of starting without data. */
+  static async create(
+    config: MainProcessConfig,
+  ): Promise<LumenApplication | null> {
     const storage = createStorageRepository(config.userDataPath);
+    if (!(await prepareStorage(storage, askAboutUnreadableStorage)))
+      return null;
     const disabledExtensions = (await storage.read()).settings
       .disabledExtensions;
     const application = new LumenApplication(
@@ -386,8 +418,10 @@ export class LumenApplication {
       pendingIpc,
     ]);
     this.stopServingApps();
+    this.stopServingWindow();
     this.views.destroy();
     await this.extensions.destroy();
+    this.sandbox.destroy();
   }
 
   private async initialize(): Promise<void> {
@@ -408,6 +442,7 @@ export class LumenApplication {
     };
     const installer = new ExtensionInstaller(installerConfig);
     try {
+      await installer.recoverInterrupted();
       await installMarketplaceDefaults(
         installerConfig,
         join(app.getAppPath(), "assets", "marketplace"),
@@ -425,7 +460,16 @@ export class LumenApplication {
       console.error("Could not remove unused attachments", error);
     }
     this.stopServingApps = serveAppDocuments((id) => this.apps.getDocument(id));
-    await this.extensions.initialize();
+    this.stopServingWindow = serveWindowPage(this.config.rendererPath);
+    // The chat works without extensions, and one that is slow to start must not
+    // keep the window closed. Its card appears when it is ready.
+    const extensionsReady = this.extensions
+      .initialize()
+      .catch((error: unknown) =>
+        console.error("Could not load extensions", error),
+      );
+    this.chat.holdUntil(extensionsReady);
+    await Promise.race([extensionsReady, wait(EXTENSION_START_MS)]);
     await this.connections.initialize();
     await this.scheduledActions.start();
     void this.chat.schedulePendingEventTurns();

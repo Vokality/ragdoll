@@ -41,11 +41,8 @@ export class ConnectionCredentialRepository {
   async load(id: string): Promise<ConnectionCredentials> {
     const encrypted = (await this.storage.read()).connectionCredentials[id];
     if (!encrypted) return {};
-    this.requireEncryption();
     return connectionCredentialsSchema.parse(
-      JSON.parse(
-        this.encryption.decryptString(Buffer.from(encrypted, "base64")),
-      ),
+      JSON.parse(await this.encryption.decrypt(encrypted)),
     );
   }
   async save(
@@ -53,7 +50,7 @@ export class ConnectionCredentialRepository {
     credentials: ConnectionCredentials,
     signal?: AbortSignal,
   ): Promise<void> {
-    const encrypted = this.seal(credentials);
+    const encrypted = await this.seal(credentials);
     await this.storage.update((draft) => {
       signal?.throwIfAborted();
       if (!draft.connections.some((connection) => connection.id === id))
@@ -62,21 +59,14 @@ export class ConnectionCredentialRepository {
     });
   }
   /** Prepare encryption before an atomic configuration-and-credential transaction. */
-  seal(credentials: ConnectionCredentials): string {
-    this.requireEncryption();
-    return this.encryption
-      .encryptString(
-        JSON.stringify(connectionCredentialsSchema.parse(credentials)),
-      )
-      .toString("base64");
+  seal(credentials: ConnectionCredentials): Promise<string> {
+    return this.encryption.encrypt(
+      JSON.stringify(connectionCredentialsSchema.parse(credentials)),
+    );
   }
   async clear(id: string): Promise<void> {
     await this.storage.update((draft) => {
       delete draft.connectionCredentials[id];
     });
-  }
-  private requireEncryption(): void {
-    if (!this.encryption.isEncryptionAvailable())
-      throw new Error("Secure credential storage is unavailable");
   }
 }

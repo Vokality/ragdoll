@@ -8,9 +8,10 @@ import type { OperationResult } from "../../shared/operation.js";
 import type { ModelProvider } from "./model-provider.js";
 import { ProviderFailure } from "./provider-failure.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
-import type { EncryptionService } from "../infrastructure/encryption-service.js";
-
-export type { EncryptionService } from "../infrastructure/encryption-service.js";
+import {
+  SecureStorageUnavailableError,
+  type EncryptionService,
+} from "../infrastructure/encryption-service.js";
 
 export class ApiKeyService {
   constructor(
@@ -31,14 +32,14 @@ export class ApiKeyService {
         error: "That key is too short. Check that you copied all of it.",
       };
     }
-    if (!this.encryption.isEncryptionAvailable()) {
-      return {
-        success: false,
-        error: "Secure credential storage is unavailable on this system",
-      };
+    let encrypted: string;
+    try {
+      encrypted = await this.encryption.encrypt(key);
+    } catch (error) {
+      if (error instanceof SecureStorageUnavailableError)
+        return { success: false, error: error.message };
+      throw error;
     }
-
-    const encrypted = this.encryption.encryptString(key).toString("base64");
     await this.storage.update((draft) => {
       draft.providerKeysEncrypted[provider] = encrypted;
       draft.modelProvider = provider;
@@ -47,25 +48,28 @@ export class ApiKeyService {
   }
 
   async getCredentials(): Promise<ProviderKey> {
-    if (!this.encryption.isEncryptionAvailable()) {
-      throw new Error("Secure credential storage is unavailable");
-    }
     const data = await this.storage.read();
     const encrypted = data.providerKeysEncrypted[data.modelProvider];
     if (!encrypted) throw new Error("No API key configured");
     return {
       provider: data.modelProvider,
-      key: this.decrypt(encrypted, data.modelProvider),
+      key: await this.decrypt(encrypted, data.modelProvider),
     };
   }
 
-  /** A key saved on another Mac, or by another copy of Lumen, can't be read. */
-  private decrypt(encrypted: string, provider: ModelProviderId): string {
+  /**
+   * A key saved on another Mac, or by another copy of Lumen, can't be read.
+   * Neither can any key while the computer refuses access to its key store.
+   */
+  private async decrypt(
+    encrypted: string,
+    provider: ModelProviderId,
+  ): Promise<string> {
     try {
-      return this.encryption.decryptString(Buffer.from(encrypted, "base64"));
+      return await this.encryption.decrypt(encrypted);
     } catch (cause) {
       throw new Error(
-        `Lumen can’t read your saved ${this.provider(provider).info.name} key. Enter it again in Settings, under AI provider.`,
+        `Lumen can’t read your saved ${this.provider(provider).info.name} key. Quit Lumen and open it again, and allow access if your computer asks. If that doesn’t help, enter the key again in Settings, under AI provider.`,
         { cause },
       );
     }

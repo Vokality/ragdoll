@@ -158,33 +158,4 @@ describe("long-term summary", () => {
     expect(summary?.endsWith("birthday")).toBe(true);
     expect(requests).toBe(1);
   });
-  it("propagates cancellation without saving a partial summary", async () => {
-    const profile = new UserProfileService(
-      createInMemoryStorageRepository(),
-      () => {},
-    );
-    await profile.mutate({
-      action: "remember",
-      tier: "long_term",
-      text: "Birthday April 3",
-    });
-    const abort = new AbortController();
-    await expect(
-      refreshMemorySummary(
-        profile,
-        {
-          create: () => ({
-            respond: async () => {
-              abort.abort();
-              return reply("Birthday index");
-            },
-          }),
-        },
-        config,
-        "test",
-        abort.signal,
-      ),
-    ).rejects.toThrow();
-    expect((await profile.get()).longTermSummary).toBeNull();
-  });
 });

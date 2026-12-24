@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** Replace a private file atomically; establish permissions before committing. */
@@ -11,11 +11,14 @@ export async function writePrivateFile(
   const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
   let committed = false;
   try {
-    await writeFile(temporaryPath, contents, {
-      encoding: "utf8",
-      mode: 0o600,
-      flag: "wx",
-    });
+    const file = await open(temporaryPath, "wx", 0o600);
+    try {
+      await file.writeFile(contents, "utf8");
+      // Without this a power cut can leave the new name on an empty file.
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(temporaryPath, filePath);
     committed = true;
   } finally {

@@ -94,7 +94,7 @@ export async function verifyChatIpc(preload: string): Promise<void> {
   );
   const views = new ConversationViewService(
     storage,
-    { openView: () => state },
+    { openView: async () => state },
     (change) => events.conversationViewChanged(change),
     console,
   );
@@ -224,7 +224,7 @@ export async function verifyChatIpc(preload: string): Promise<void> {
       const histories = [];
       const offText = api.onStreamingText((text, id) => chunks.push({ text, id }));
       const offHistory = api.onConversationChanged((history) => histories.push(history));
-      const sent = await api.sendMessage({ content: "Check", attachmentIds: [], references: [] });
+      const sent = await api.sendMessage({ id: "${crypto.randomUUID()}", content: "Check", attachmentIds: [], references: [] });
       const history = await api.getConversation();
       offText();
       offHistory();
@@ -258,6 +258,7 @@ export async function verifyChatIpc(preload: string): Promise<void> {
       const [found] = await api.searchReferences("milk");
       const { extensionId, providerId, itemId } = found;
       const sent = await api.sendMessage({
+        id: "${crypto.randomUUID()}",
         content: "Compare",
         attachmentIds: [file.id],
         references: [{ extensionId, providerId, itemId }],

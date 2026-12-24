@@ -1,13 +1,10 @@
-import { isFirstPartyId } from "../../shared/first-party.js";
-import { DailyActivityService } from "./daily-activity-service.js";
-import type { HostSignals } from "@vokality/ragdoll-extensions";
 /**
  * Extension Manager - Orchestrates the extension system in the Electron main process.
  *
  * Responsibilities:
  * - Manages the ExtensionRegistry lifecycle
  * - Provides ExtensionHostEnvironment to extensions (including OAuth/Config)
- * - Discovers and loads extension packages dynamically
+ * - Discovers installed packages and runs each in a process of its own
  * - Coordinates extension configuration and OAuth services
  * - Syncs state changes to the renderer via IPC
  */
@@ -30,25 +27,30 @@ import type {
   SlotInfo,
   ExtensionInfo,
 } from "../../shared/extensions.js";
+import { isFirstPartyId } from "../../shared/first-party.js";
 import type { OperationResult } from "../../shared/operation.js";
+import type { StartExtensionProcess } from "../extension-isolation/extension-process.js";
+import {
+  createIsolatedExtension,
+  type IsolationTiming,
+} from "../extension-isolation/isolated-extension.js";
+import { createRateLimit } from "../rate-limit.js";
 import {
   dispatchSlotAction,
   type SlotActionRequest,
   type SlotStateStore,
 } from "@vokality/ragdoll-extensions/slots";
-import { pathToFileURL } from "node:url";
 import {
   createRegistry,
   type ExtensionRegistry,
   type ToolDefinition,
   type JsonValue,
   type NotificationRequest,
-  toolInputRequestSchema,
   type ExtensionHostEnvironment,
   type ExtensionHostCapability,
   type ExtensionManifest,
+  type HostSignals,
   type HostTimersCapability,
-  type HostSchedulerCapability,
   type ConfigSchema,
   type ConfigValues,
   type ConversationEventInput,
@@ -69,6 +71,8 @@ import {
 } from "@vokality/ragdoll-extensions/loader";
 import { OAuthManager } from "./oauth-manager.js";
 import { ConfigManager } from "./config-manager.js";
+import { DailyActivityService } from "./daily-activity-service.js";
+import { createHostSchedulerCapability } from "./host-scheduler-capability.js";
 import type { ExtensionStorage } from "../infrastructure/extension-storage.js";
 import type { ExtensionMessageBus } from "./extension-message-bus.js";
 import type { ExtensionConversationEventPublisher } from "./conversation-event-service.js";
@@ -89,8 +93,9 @@ export interface ExtensionManagerConfig {
   ) => void;
   packageRoots: ExtensionLoaderConfig["packageRoots"];
   disabledExtensions: readonly string[];
-  /** Imports a package entry. Defaults to a fresh import on every load. */
-  importModule?: (modulePath: string) => Promise<unknown>;
+  /** Runs the code of one installed package, apart from the app. */
+  startProcess: StartExtensionProcess;
+  isolationTiming?: Partial<IsolationTiming>;
   /** Function to open URLs in system browser (for OAuth) */
   openExternal: (url: string) => Promise<void>;
   oauthRedirects: OAuthRedirectService;
@@ -105,7 +110,6 @@ export interface ExtensionManagerConfig {
   logger: ServiceLogger;
   signals?: HostSignals;
   timers: HostTimersCapability;
-  scheduler: HostSchedulerCapability;
   request: typeof fetch;
   now(): number;
 }
@@ -115,6 +119,8 @@ export interface ExtensionManagerEventSink {
   slotsChanged(): void;
   /** An extension's views became available or went away. */
   viewsChanged(extensionId: string): void;
+  /** An extension could not be kept running and waits for a retry. */
+  stoppedExtensionChanged(name: string | null): void;
   oauthConnected(extensionId: string): void;
   oauthFailed(extensionId: string, error: string): void;
 }
@@ -128,16 +134,10 @@ export interface BuiltInExtensionDefinition {
 // Extension Manager
 // =============================================================================
 
-let moduleLoads = 0;
-
-// Node caches modules by URL. Without a fresh URL an updated package keeps
-// running the code that was imported before the update.
-function importFreshModule(modulePath: string): Promise<unknown> {
-  const url = pathToFileURL(modulePath);
-  url.searchParams.set("load", String((moduleLoads += 1)));
-  // eslint-disable-next-line react-doctor/no-dynamic-import-path -- Host-discovered extension entries are runtime modules, not application bundle chunks.
-  return import(url.href);
-}
+/** Lumen's own tools. An extension cannot use one of these names. */
+const RESERVED_TOOL_PREFIX = "lumen_";
+/** Characters of JSON: room for years of records, but not for a runaway loop. */
+const INSTALLED_STORAGE_LIMIT = 10_000_000;
 
 export class ExtensionManager {
   private registry: ExtensionRegistry;
@@ -146,6 +146,7 @@ export class ExtensionManager {
   private initialized = false;
   private lifecycleQueue = Promise.resolve();
   private destruction: Promise<void> | null = null;
+  private readonly quitting = new AbortController();
   private slotStateUnsubscribers = new Map<string, () => void>();
   private registryUnsubscribers: Array<() => void> = [];
 
@@ -155,7 +156,16 @@ export class ExtensionManager {
   private packageInfoCache = new Map<string, ExtensionPackageDescriptor>();
   private loadedExtensions: ExtensionInfo[] = [];
   private readonly daily = new DailyActivityService();
-  private readonly failedActivations = new Set<string>();
+  /** Why an extension that is turned on does not run. It waits for a retry. */
+  private readonly failedActivations = new Map<
+    string,
+    "never-started" | "keeps-stopping"
+  >();
+  private reportedStopped: string | null = null;
+  /** Lifecycle work runs one at a time, so one flag covers every restart. */
+  private recovering = false;
+  /** How often each extension may still be started again after it stopped. */
+  private readonly restarts = new Map<string, () => boolean>();
 
   retryExtension(id: string): Promise<void> {
     return this.enqueueLifecycle(async () => {
@@ -170,9 +180,7 @@ export class ExtensionManager {
       const result = await this.loadPackageRuntime(info.packageName);
       if (!result.success) {
         this.reportPackageFailure(info.packageName, result.error);
-        throw new Error(
-          "Still unavailable. Your saved data has been kept. Try again after checking storage.",
-        );
+        throw new Error("Still unavailable. Your saved data has been kept.");
       }
     });
   }
@@ -243,6 +251,7 @@ export class ExtensionManager {
   destroy(): Promise<void> {
     if (!this.destruction) {
       this.destruction = this.enqueueLifecycle(() => this.destroyRuntime());
+      this.quitting.abort();
     }
     return this.destruction;
   }
@@ -251,11 +260,30 @@ export class ExtensionManager {
     if (this.destruction)
       return Promise.reject(new Error("Extension manager is shutting down"));
     const result = this.lifecycleQueue.then(operation);
-    this.lifecycleQueue = result.then(
-      () => undefined,
-      () => undefined,
-    );
+    const report = () => this.reportStoppedExtension();
+    this.lifecycleQueue = result.then(report, report);
     return result;
+  }
+
+  /** The name of an extension that is off because it kept stopping, if any. */
+  getStoppedExtension(): string | null {
+    for (const [extensionId, failure] of this.failedActivations) {
+      const info = this.packageInfoCache.get(extensionId);
+      if (
+        info &&
+        failure === "keeps-stopping" &&
+        !this.isExtensionDisabled(extensionId)
+      )
+        return info.name;
+    }
+    return null;
+  }
+
+  private reportStoppedExtension(): void {
+    const name = this.getStoppedExtension();
+    if (name === this.reportedStopped || this.destruction) return;
+    this.reportedStopped = name;
+    this.config.events.stoppedExtensionChanged(name);
   }
 
   constructor(config: ExtensionManagerConfig) {
@@ -271,6 +299,7 @@ export class ExtensionManager {
         config.logger.error("Extension registry listener failed", {
           error: error instanceof Error ? error.message : String(error),
         }),
+      isReservedToolName: (name) => name.startsWith(RESERVED_TOOL_PREFIX),
     });
 
     // Use getHostEnvironment to provide extension-specific capabilities
@@ -278,7 +307,20 @@ export class ExtensionManager {
       packageRoots: config.packageRoots,
       continueOnError: true,
       fileSystem: config.fileSystem,
-      importModule: config.importModule ?? importFreshModule,
+      importModule: async (modulePath, manifest, packagePath) => ({
+        createExtension: (values?: Record<string, unknown>) =>
+          createIsolatedExtension({
+            startProcess: config.startProcess,
+            code: { packagePath, modulePath },
+            manifest,
+            config: values,
+            logger: config.logger,
+            timing: config.isolationTiming,
+            stopped: (reason) => this.recoverPackage(manifest.id, reason),
+            quitting: this.quitting.signal,
+          }),
+      }),
+      onInvalidPackage: (path, error) => this.reportPackageFailure(path, error),
       getHostEnvironment: (manifest) => this.createHostEnvironment(manifest),
     });
 
@@ -343,7 +385,10 @@ export class ExtensionManager {
       : undefined;
 
     const storage = requestedCapabilities.has("storage")
-      ? this.createStorageCapability(extensionId)
+      ? this.config.storage.forExtension(
+          extensionId,
+          builtIn ? undefined : INSTALLED_STORAGE_LIMIT,
+        )
       : undefined;
     const { onNotification } = this.config;
     const notifications =
@@ -361,7 +406,7 @@ export class ExtensionManager {
       ? this.config.timers
       : undefined;
     const scheduler = requestedCapabilities.has("scheduler")
-      ? this.config.scheduler
+      ? createHostSchedulerCapability(this.config.timers)
       : undefined;
     const grant = <K extends keyof HostSignals>(
       key: K,
@@ -432,10 +477,6 @@ export class ExtensionManager {
     if (requested !== undefined)
       return slots.includes(requested) ? requested : null;
     return slots.length === 1 ? (slots[0] ?? null) : null;
-  }
-
-  private createStorageCapability(extensionId: string) {
-    return this.config.storage.forExtension(extensionId);
   }
 
   private createIpcCapability(extensionId: string) {
@@ -630,7 +671,7 @@ export class ExtensionManager {
         await this.initializePackageInfo(descriptor);
       } catch (error) {
         if (this.isBuiltIn(descriptor.packageName))
-          this.failedActivations.add(descriptor.extensionId);
+          this.failedActivations.set(descriptor.extensionId, "never-started");
         else this.evictPackage(descriptor.extensionId);
         this.reportPackageFailure(descriptor.packageName, error);
       }
@@ -648,7 +689,7 @@ export class ExtensionManager {
       // eslint-disable-next-line react-doctor/async-await-in-loop -- Registration order determines slot order.
       const result = await this.loadBuiltInExtension(definition);
       if (!result.success) {
-        this.failedActivations.add(descriptor.extensionId);
+        this.failedActivations.set(descriptor.extensionId, "never-started");
         this.reportPackageFailure(descriptor.packageName, result.error);
       }
     }
@@ -731,13 +772,14 @@ export class ExtensionManager {
   private async discoverAndLoadPackagesRuntime(): Promise<LoadResult[]> {
     const packages = await this.loader.discoverPackages();
     const results: LoadResult[] = [];
+    const ready: string[] = [];
 
     for (const packageName of packages) {
       let info: ExtensionPackageDescriptor | undefined;
       try {
         info =
           this.getCachedPackageInfo(packageName) ??
-          // eslint-disable-next-line react-doctor/async-await-in-loop -- Metadata initialization and registration are one ordered package lifecycle.
+          // eslint-disable-next-line react-doctor/async-await-in-loop -- Initialization can refresh and persist OAuth tokens; finish each package before the next.
           (await this.loader.getPackageInfo(packageName)) ??
           undefined;
         if (!info) {
@@ -772,11 +814,17 @@ export class ExtensionManager {
         continue;
       }
 
-      const result = await this.loadPackageRuntime(packageName);
-      results.push(result);
+      ready.push(packageName);
     }
 
-    return results;
+    if (this.quitting.signal.aborted) return results;
+    // Together, so that a slow one does not hold up the others.
+    const loaded = await Promise.all(
+      ready.map((packageName) => this.loadPackageRuntime(packageName)),
+    );
+    for (const { packageName, success, error } of loaded)
+      if (!success) this.reportPackageFailure(packageName, error);
+    return [...results, ...loaded];
   }
 
   private isExtensionDisabled(extensionId: string): boolean {
@@ -803,7 +851,7 @@ export class ExtensionManager {
         });
       });
       this.slotStateUnsubscribers.set(event.capabilityId, unsubscribe);
-      this.config.events.slotsChanged();
+      this.slotsChanged();
     }
     if (event.capabilityType === "view")
       this.config.events.viewsChanged(event.extensionId);
@@ -815,9 +863,13 @@ export class ExtensionManager {
     const unsubscribe = subscriptions?.get(event.capabilityId);
     unsubscribe?.();
     subscriptions?.delete(event.capabilityId);
-    if (event.capabilityType === "slot") this.config.events.slotsChanged();
+    if (event.capabilityType === "slot") this.slotsChanged();
     if (event.capabilityType === "view")
       this.config.events.viewsChanged(event.extensionId);
+  }
+
+  private slotsChanged(): void {
+    if (!this.recovering) this.config.events.slotsChanged();
   }
 
   // ===========================================================================
@@ -825,7 +877,9 @@ export class ExtensionManager {
   // ===========================================================================
 
   getTools(): ToolDefinition[] {
-    return this.registry.getAllTools();
+    return [...this.packageInfoCache.keys()].flatMap((extensionId) =>
+      this.registry.getToolsByExtension(extensionId),
+    );
   }
 
   getToolActivity(name: string) {
@@ -859,9 +913,12 @@ export class ExtensionManager {
       !isApproved(exchanges) &&
       (background || !this.isAlwaysAllowed(owner.extensionId)) &&
       // Let invalid calls fail below instead of asking about them.
-      this.registry.validateTool(toolName, args).valid
+      (await this.registry.validateTool(toolName, args)).valid
     ) {
-      const confirmation = this.registry.getToolConfirmation(toolName, args);
+      const confirmation = await this.registry.getToolConfirmation(
+        toolName,
+        args,
+      );
       return {
         status: "input-required",
         success: false,
@@ -887,14 +944,7 @@ export class ExtensionManager {
       },
     );
     if (inputRequired) {
-      const parsed = toolInputRequestSchema.safeParse(inputRequired);
-      if (!parsed.success)
-        return {
-          success: false,
-          error: `The tool asked a question Lumen cannot show: ${parsed.error.message}`,
-          retryable: false,
-        };
-      const { state, ...form } = parsed.data;
+      const { state, ...form } = inputRequired;
       return {
         status: "input-required",
         success: false,
@@ -940,15 +990,14 @@ export class ExtensionManager {
   }
 
   /** Rebuild a conversation view, or null when nothing can provide it now. */
-  openView(
+  async openView(
     extensionId: string,
     viewId: string,
     params: JsonValue,
-  ): SlotStateStore | null {
+  ): Promise<SlotStateStore | null> {
     try {
-      return (
-        this.registry.getView(extensionId, viewId)?.view.open(params) ?? null
-      );
+      const view = this.registry.getView(extensionId, viewId)?.view;
+      return (await view?.open(params)) ?? null;
     } catch (error) {
       this.config.logger.error(
         `[${extensionId}]`,
@@ -1171,11 +1220,50 @@ export class ExtensionManager {
     if (result.success && result.packageInfo) {
       this.recordLoadedExtension(result.packageName, result.packageInfo);
     } else if (!result.success) {
-      this.failedActivations.add(info.extensionId);
+      this.failedActivations.set(info.extensionId, "never-started");
       this.daily.release(info.extensionId);
     }
 
     return result;
+  }
+
+  /**
+   * An installed extension crashed, ran out of memory or stopped answering.
+   * Start it again from its saved data, unless it keeps happening. Its open
+   * card stays in place meanwhile instead of closing and opening again.
+   */
+  private recoverPackage(extensionId: string, reason: Error): void {
+    if (this.destruction) return;
+    const name = this.packageInfoCache.get(extensionId)?.name ?? extensionId;
+    this.config.logger.error(`[${extensionId}]`, reason.message);
+    const mayRestart =
+      this.restarts.get(extensionId) ?? createRateLimit(3, 5 * 60_000);
+    this.restarts.set(extensionId, mayRestart);
+    this.enqueueLifecycle(async () => {
+      const info = this.packageInfoCache.get(extensionId);
+      // It may have been turned off or removed in the meantime.
+      if (!info) return;
+      this.recovering = true;
+      let running = false;
+      try {
+        if (!(await this.unloadPackageRuntime(info.packageName))) return;
+        if (mayRestart()) {
+          const result = await this.loadPackageRuntime(info.packageName);
+          running = result.success;
+          if (!result.success)
+            this.reportPackageFailure(info.packageName, result.error);
+        } else {
+          this.config.logger.error(
+            `[${extensionId}]`,
+            `${name} keeps stopping, so it stays off until someone retries it.`,
+          );
+        }
+      } finally {
+        this.recovering = false;
+        this.config.events.slotsChanged();
+      }
+      if (!running) this.failedActivations.set(extensionId, "keeps-stopping");
+    }).catch((error: unknown) => this.reportPackageFailure(extensionId, error));
   }
 
   private async unloadPackageRuntime(packageName: string): Promise<boolean> {
@@ -1215,17 +1303,29 @@ export class ExtensionManager {
   // ===========================================================================
 
   getAllSlots(): SlotInfo[] {
-    return this.registry
-      .getSlots()
-      .map(({ extensionId, instanceId, slot }) => ({
-        instanceId,
-        extensionId,
-        slotId: slot.id,
-        label: slot.label,
-        icon: slot.icon,
-        priority: slot.priority,
-        ...(slot.suggestion ? { suggestion: slot.suggestion } : {}),
-      }));
+    return this.inOrder(
+      this.registry.getSlots(),
+      (slot) => slot.extensionId,
+    ).map(({ extensionId, instanceId, slot }) => ({
+      instanceId,
+      extensionId,
+      slotId: slot.id,
+      label: slot.label,
+      icon: slot.icon,
+      priority: slot.priority,
+      ...(slot.suggestion ? { suggestion: slot.suggestion } : {}),
+    }));
+  }
+
+  /** Extensions keep their place, whichever starts first or starts again. */
+  private inOrder<T>(
+    entries: readonly T[],
+    extensionIdOf: (entry: T) => string,
+  ): T[] {
+    const ids = [...this.packageInfoCache.keys()];
+    return [...entries].sort(
+      (a, b) => ids.indexOf(extensionIdOf(a)) - ids.indexOf(extensionIdOf(b)),
+    );
   }
 
   getSlotState({ slotId, instanceId }: SlotTarget): SerializedSlotState | null {
@@ -1315,6 +1415,7 @@ export class ExtensionManager {
 
   private evictPackage(extensionId: string): void {
     this.failedActivations.delete(extensionId);
+    this.restarts.delete(extensionId);
     this.packageInfoCache.delete(extensionId);
     this.configManagers.get(extensionId)?.destroy();
     this.configManagers.delete(extensionId);
@@ -1357,7 +1458,10 @@ export class ExtensionManager {
       (loaded) => loaded.packageName === packageName,
     );
     if (existingIndex === -1) {
-      this.loadedExtensions.push(extension);
+      this.loadedExtensions = this.inOrder(
+        [...this.loadedExtensions, extension],
+        ({ id }) => id,
+      );
     } else {
       this.loadedExtensions[existingIndex] = extension;
     }

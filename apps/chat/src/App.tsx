@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
-import { Button } from "./components/ui/button";
-import { Icon } from "./components/ui/icons";
-import { Sky, Wordmark } from "./components/sky";
+import { Activity, useEffect, useState } from "react";
+import { ErrorScreen } from "./components/error-screen";
 import { LoadingScreen } from "./components/loading-screen";
 import type { AppState } from "./application/app-service";
 import type { RendererServices } from "./application/renderer-services";
@@ -16,6 +14,7 @@ export function App({ services }: AppProps) {
   const [appState, setAppState] = useState<AppState>("loading");
   const [attempt, setAttempt] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [choosingProvider, setChoosingProvider] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,56 +39,58 @@ export function App({ services }: AppProps) {
 
   if (startupError) {
     return (
-      <main className="welcome application-error" role="alert">
-        <Sky />
-        <Wordmark />
-        <h1>Couldn’t start Lumen</h1>
-        <p>{startupError}</p>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setStartupError(null);
-            setAttempt((n) => n + 1);
-          }}
-        >
-          <Icon name="retry" />
-          Try again
-        </Button>
-      </main>
+      <ErrorScreen
+        title="Couldn’t start Lumen"
+        message={startupError}
+        actionLabel="Try again"
+        onAction={() => {
+          setStartupError(null);
+          setAttempt((n) => n + 1);
+        }}
+      />
     );
   }
 
   if (appState === "loading") return <LoadingScreen />;
 
-  if (appState === "setup-api-key") {
-    return (
-      <SetupScreen
-        service={services.setup}
-        reportError={services.reportError}
-        onComplete={() => {
-          // Whatever stopped the last reply was with the previous key.
-          services.chat.clearError();
-          setAppState("ready");
-        }}
-        onBack={() => setAppState("ready")}
-      />
-    );
-  }
+  const closeSetup = () => {
+    setAppState("ready");
+    setChoosingProvider(false);
+  };
 
   return (
-    <ChatScreen
-      experience={services.experience}
-      chatService={services.chat}
-      characterCommands={services.characterCommands}
-      extensionSlots={services.extensionSlots}
-      conversationPanels={services.conversationPanels}
-      conversationApps={services.conversationApps}
-      draftMaterials={services.draftMaterials}
-      connections={services.connections}
-      scheduled={services.scheduled}
-      extensions={services.extensions}
-      reportError={services.reportError}
-      onConfigureProvider={() => setAppState("setup-api-key")}
-    />
+    <>
+      {appState === "ready" && (
+        // Hidden rather than removed, so a half-written message survives.
+        <Activity mode={choosingProvider ? "hidden" : "visible"}>
+          <ChatScreen
+            experience={services.experience}
+            chatService={services.chat}
+            characterCommands={services.characterCommands}
+            extensionSlots={services.extensionSlots}
+            conversationPanels={services.conversationPanels}
+            conversationApps={services.conversationApps}
+            draftMaterials={services.draftMaterials}
+            connections={services.connections}
+            scheduled={services.scheduled}
+            extensions={services.extensions}
+            reportError={services.reportError}
+            onConfigureProvider={() => setChoosingProvider(true)}
+          />
+        </Activity>
+      )}
+      {(appState === "setup-api-key" || choosingProvider) && (
+        <SetupScreen
+          service={services.setup}
+          reportError={services.reportError}
+          onComplete={() => {
+            // Whatever stopped the last reply was with the previous key.
+            services.chat.clearError();
+            closeSetup();
+          }}
+          onBack={closeSetup}
+        />
+      )}
+    </>
   );
 }

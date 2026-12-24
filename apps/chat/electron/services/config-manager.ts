@@ -253,12 +253,6 @@ export class ConfigManager implements HostConfigCapability {
       if (field.maxLength !== undefined && value.length > field.maxLength) {
         return `${key} must be at most ${field.maxLength} characters`;
       }
-      if (field.pattern) {
-        const regex = new RegExp(field.pattern);
-        if (!regex.test(value)) {
-          return `${key} does not match required pattern`;
-        }
-      }
     }
 
     // Number-specific validation

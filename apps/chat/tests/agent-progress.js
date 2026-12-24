@@ -11,9 +11,11 @@ const gateway = {
   fetchConversation: async () => [],
   subscribeToStreaming: (value) => {
     handlers = value;
-    return () => {};
   },
-  sendMessage: () => done.promise,
+  sendMessage: ({ id }) => {
+    user.id = id;
+    return done.promise;
+  },
 };
 const service = new ChatService(gateway, {
   theme: "default",
@@ -66,11 +68,17 @@ try {
       references: [],
     });
   });
+  const outgoing = document.querySelector(".bubble-user");
   check(
-    !document.querySelector(".typing-dots"),
-    "Typing appeared before the outgoing message",
+    outgoing?.nextElementSibling?.querySelector(".typing-dots"),
+    "The message and the typing indicator did not appear at once",
   );
-  await act(async () => handlers.onConversationChanged([user]));
+  await act(async () => handlers.onConversationChanged([{ ...user }]));
+  check(
+    document.querySelector(".bubble-user") === outgoing &&
+      document.querySelectorAll(".bubble-user").length === 1,
+    "Saving the message drew it again",
+  );
   const waiting = document.querySelector(".bubble-assistant");
   check(waiting?.querySelector(".typing-dots"), "Missing typing indicator");
   const lineHeight = waiting.offsetHeight;
@@ -132,7 +140,6 @@ try {
     "Sources attached to wrong message",
   );
   await act(async () => root.unmount());
-  service.stop();
   document.getElementById("result").textContent =
     "PASS: separate progress and final messages, busy lifecycle, and source ownership";
 } catch (error) {

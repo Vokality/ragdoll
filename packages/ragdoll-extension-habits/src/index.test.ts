@@ -1,6 +1,32 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it, setSystemTime } from "bun:test";
 import { companionHost } from "../../ragdoll-extensions/tests/companion-host.js";
+import { virtualTimers } from "../../ragdoll-extensions/tests/virtual-timers.js";
 import { createExtension, progress } from "./index.js";
+
+afterEach(() => setSystemTime());
+
+it("starts a new day at midnight and reminds at 9 only while a habit is left", async () => {
+  setSystemTime(new Date("2026-12-03T10:00"));
+  const clock = virtualTimers();
+  const host = companionHost({}, clock.timers);
+  const { panel, stop } = await host.start(createExtension());
+  await panel().onSubmit?.("Read");
+  await panel()
+    .actions?.find((a) => a.id === "reminder")
+    ?.onClick();
+  await panel().items?.[0]?.onToggle?.();
+  expect(panel().status?.label).toBe("1 of 1 today");
+  await clock.advanceTo("2026-12-04T00:01");
+  expect(panel().status?.label).toBe("0 of 1 today");
+  await clock.advanceTo("2026-12-04T09:01");
+  expect(host.notifications).toMatchObject([{ title: "Habit companion" }]);
+  await clock.advanceTo("2026-12-05T08:00");
+  await panel().items?.[0]?.onToggle?.();
+  await clock.advanceTo("2026-12-05T09:01");
+  expect(host.notifications).toHaveLength(1);
+  await stop?.();
+  expect(clock.pending.size).toBe(0);
+});
 
 it("skips unscheduled weekends, preserves the streak until the day ends and counts the last seven days", () => {
   const habit = {
@@ -48,6 +74,26 @@ it("keeps the schedule when removal is cancelled and rejects a stale delete", as
   expect(panel().items?.find((i) => i.label === "Weekdays")?.actionLabel).toBe(
     "Selected",
   );
+  await stop?.();
+});
+
+it("opens another habit normally after the one being removed is deleted from chat", async () => {
+  const host = companionHost();
+  const { panel, runTool, stop } = await host.start(createExtension());
+  await panel().onSubmit?.("Stretch");
+  await panel().onSubmit?.("Read");
+  const stretch = panel().items?.[0];
+  await stretch?.onClick?.();
+  await panel()
+    .actions?.find((a) => a.label === "Remove")
+    ?.onClick();
+  expect(panel().title).toBe("Remove habit?");
+  await runTool("remove_habit", { id: stretch?.id });
+  await panel().items?.[0]?.onClick?.();
+  expect(panel()).toMatchObject({
+    title: "Habit schedule",
+    status: { label: "Read" },
+  });
   await stop?.();
 });
 

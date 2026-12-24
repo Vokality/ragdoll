@@ -1,10 +1,11 @@
 import { app } from "electron";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { registerAppScheme } from "./app-documents.js";
+import { configureBeforeReady } from "./before-ready.js";
 import { LumenApplication } from "./lumen-application.js";
 import { createMainProcessConfig } from "./main-process-config.js";
 import { QuitCoordinator } from "./services/quit-coordinator.js";
+import { reportFailedStart } from "./system-dialogs.js";
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 let application: LumenApplication | null = null;
@@ -25,7 +26,7 @@ function reportFailure(context: string, error: unknown): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  registerAppScheme();
+  configureBeforeReady();
   app.on("before-quit", shutdown.beforeQuit);
   app.on("second-instance", () => {
     if (!shutdown.isQuitting) application?.focusWindow();
@@ -38,6 +39,10 @@ if (!app.requestSingleInstanceLock()) {
       app.dock?.setIcon(config.appIconPath);
       application = await LumenApplication.create(config);
       if (shutdown.isQuitting) return;
+      if (!application) {
+        app.quit();
+        return;
+      }
       await application.createWindow();
 
       app.on("activate", () => {
@@ -52,6 +57,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch((error: unknown) => {
       reportFailure("Lumen startup failed", error);
+      reportFailedStart(error);
       app.quit();
     });
 }

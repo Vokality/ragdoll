@@ -36,6 +36,7 @@ describe("provider failures", () => {
     [429, null, "too many requests"],
     [401, null, "didn’t accept your API key"],
     [403, null, "won’t let this API key answer"],
+    [400, "context_length_exceeded", "conversation is too long"],
     [404, "model_not_found", "can’t use the model"],
     [503, "server_is_overloaded", "having trouble right now"],
   ])("explains HTTP %d with code %p", async (status, code, explained) => {

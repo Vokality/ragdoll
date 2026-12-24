@@ -1,7 +1,8 @@
 import { isBuiltin } from "node:module";
 import { dirname, relative, resolve, sep } from "node:path";
 
-const workspaceRoot = resolve(import.meta.dir, "..");
+/** Checks this repository, or the workspace passed as an argument. */
+const workspaceRoot = resolve(Bun.argv[2] ?? resolve(import.meta.dir, ".."));
 const sourceGlob = new Bun.Glob("{apps,packages,examples}/**/*.{ts,tsx}");
 const importPattern =
   /(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)/g;

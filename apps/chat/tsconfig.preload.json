@@ -9,5 +9,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["electron/preload.ts"]
+  "include": [
+    "electron/preload.ts",
+    "electron/extension-isolation/extension-preload.ts",
+    "electron/extension-isolation/extension-page.ts"
+  ]
 }

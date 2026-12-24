@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { combineSlotBadges } from "../src/ui/combine-slot-badges.ts";
+import { combineSlotBadges } from "../src/ui/combine-slot-badges.js";
 
 describe("combineSlotBadges", () => {
   test("sums numeric badges and ignores empty values", () => {

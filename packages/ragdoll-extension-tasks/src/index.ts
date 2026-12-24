@@ -597,6 +597,8 @@ async function createRuntime(
   publish(startingState);
   const stateListeners = new Set<(state: TaskState) => void>();
 
+  /** Completed tasks that can be put back until the list changes again. */
+  let cleared: readonly Task[] = [];
   const { enqueue, close } = createOperationQueue();
   // The live manager publishes only committed snapshots to observers.
   const mutate = <T>(operation: (draft: TaskManager) => T) =>
@@ -610,6 +612,7 @@ async function createRuntime(
       if (result === null || result === false) return result;
       const next = taskStateSchema.parse(draft.getState());
       await storage.write(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY, next);
+      cleared = [];
       manager.loadState(next);
       publish(next);
       deadlines.refresh();
@@ -747,8 +750,7 @@ async function createRuntime(
     },
 
     clearCompletedTasks: async () => {
-      const count = await mutate((draft) => draft.clearCompletedTasks());
-      return { success: true, data: { cleared: count } };
+      return { success: true, data: { cleared: await clearCompleted() } };
     },
 
     clearAllTasks: async () => {
@@ -817,6 +819,13 @@ async function createRuntime(
   function select(taskId: string | undefined) {
     selectedTaskId = taskId;
     render();
+  }
+
+  async function clearCompleted(): Promise<number> {
+    const tasks = await mutate((draft) => draft.clearCompletedTasks());
+    cleared = tasks;
+    render();
+    return tasks.length;
   }
 
   function reminderCard({ id, text, reminder }: Task): SlotState["panel"] {
@@ -967,7 +976,7 @@ async function createRuntime(
             id: "clear-completed",
             label: "Clear all",
             onClick: async () => {
-              await mutate((draft) => draft.clearCompletedTasks());
+              await clearCompleted();
             },
           },
         ],
@@ -983,6 +992,25 @@ async function createRuntime(
         draft: { label: "Add task", prompt: "Add this task: " },
         emptyMessage: "No tasks yet. Ask Lumen to add one.",
         sections,
+        ...(cleared.length > 0
+          ? {
+              status: {
+                label:
+                  cleared.length === 1
+                    ? "Cleared 1 completed task"
+                    : `Cleared ${cleared.length} completed tasks`,
+              },
+              actions: [
+                {
+                  id: "restore-completed",
+                  label: "Undo",
+                  onClick: async () => {
+                    await mutate((draft) => draft.restoreTasks(cleared));
+                  },
+                },
+              ],
+            }
+          : {}),
       },
     };
   };

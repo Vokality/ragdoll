@@ -88,3 +88,16 @@ it("reports a failed cleanup and still permits the application to quit", async (
   });
   expect(prevented).toBe(false);
 });
+
+it("quits even when cleanup never finishes", async () => {
+  const errors: unknown[] = [];
+  await new Promise<void>((quit) => {
+    new QuitCoordinator(
+      () => new Promise(() => {}),
+      quit,
+      (error) => errors.push(error),
+      10,
+    ).beforeQuit({ preventDefault() {} });
+  });
+  expect(errors).toHaveLength(1);
+});

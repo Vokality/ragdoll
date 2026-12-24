@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { HostSignal } from "./host-context.js";
+import { watchDeadline } from "./schedule.js";
 import type { ExtensionHostEnvironment } from "./types/host-environment.js";
 import type {
   ExtensionTool,
@@ -47,40 +48,34 @@ export function localDay(date = new Date()) {
   ].join("-");
 }
 
-/** One alarm for the next local time, recalculated on wake and after each callback. */
+/** Smaller steps back are routine corrections, not a new time of day. */
+const CLOCK_DRIFT_MS = 60_000;
+
+/**
+ * Call `reconcile` each day at a local hour. A time that passed while the device
+ * was asleep counts once, and a time zone or clock change moves the next one.
+ */
 export function watchLocalTime(
   host: ExtensionHostEnvironment,
   hour: number,
   reconcile: () => void,
 ) {
-  const timers = host.timers;
-  if (!timers) throw new Error("Host timers required");
-  let cancel: (() => void) | undefined;
-  let closed = false;
-  function schedule() {
-    if (closed || !timers) return;
-    cancel?.();
-    const now = new Date();
-    const next = new Date(now);
-    next.setHours(hour, 0, 0, 0);
-    if (next <= now) next.setDate(next.getDate() + 1);
-    const handle = timers.setTimeout(refresh, next.getTime() - now.getTime());
-    cancel = () => timers.clearTimeout(handle);
-  }
-  function refresh() {
-    if (closed) return;
-    schedule();
-    reconcile();
-  }
-  const stop = host.lifecycle?.subscribe((current, previous) => {
-    if (current.wakeSequence !== previous.wakeSequence) refresh();
+  let since = Date.now();
+  const { stop } = watchDeadline(host, {
+    next: () => {
+      // A clock that was ahead must not hold back the days until it is right.
+      if (since - Date.now() > CLOCK_DRIFT_MS) since = Date.now();
+      const at = new Date(since);
+      at.setHours(hour, 0, 0, 0);
+      if (at.getTime() <= since) at.setDate(at.getDate() + 1);
+      return at.getTime();
+    },
+    claim: async () => {
+      since = Date.now();
+      reconcile();
+    },
   });
-  schedule();
-  return () => {
-    closed = true;
-    cancel?.();
-    stop?.();
-  };
+  return stop;
 }
 
 /** Keep runtime parsing and validation identical at the model boundary. */
@@ -89,10 +84,7 @@ export function validatedTool<T extends z.ZodType, R>(
   description: string,
   parameters: ToolParameterSchema,
   schema: T,
-  execute: (
-    args: z.output<T>,
-    context: ToolExecutionContext,
-  ) => Promise<R> | R,
+  execute: (args: z.output<T>, context: ToolExecutionContext) => Promise<R> | R,
   options: {
     effect?: ToolEffect;
     confirmation?: (args: z.output<T>) => string;

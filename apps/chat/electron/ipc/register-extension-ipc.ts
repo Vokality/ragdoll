@@ -34,6 +34,9 @@ export function registerExtensionIpc(
   manager: ExtensionManager,
   operations: ExtensionOperationsService,
 ): void {
+  ipc.handle(IPC_CHANNELS.getStoppedExtension, () =>
+    manager.getStoppedExtension(),
+  );
   ipc.handle(IPC_CHANNELS.retryExtension, (_event, id: unknown) =>
     operation(() => manager.retryExtension(idSchema.parse(id))),
   );

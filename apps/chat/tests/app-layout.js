@@ -2,6 +2,7 @@ import { createExtension as createGarden } from "@vokality/ragdoll-extension-gar
 import { companionHost } from "../../../packages/ragdoll-extensions/tests/companion-host.ts";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { App } from "../src/App.tsx";
 import { ChatScreen } from "../src/screens/chat-screen.tsx";
 import { SetupScreen } from "../src/screens/setup-screen.tsx";
 import { LoadingScreen } from "../src/components/loading-screen.tsx";
@@ -58,9 +59,8 @@ const chat = store({
   error: null,
 });
 Object.assign(chat, {
-  start: async () => {},
-  stop: noop,
   onFunctionCall: unsub,
+  answerQuestion: async () => {},
   sendMessage: async (request) => {
     requests.push(request);
     return { success: true };
@@ -69,6 +69,7 @@ Object.assign(chat, {
   changeTheme: async () => {},
   changeVariant: async () => {},
   clearConversation: async () => true,
+  clearError: noop,
 });
 const experience = store({
   profile: {
@@ -94,6 +95,7 @@ const experience = store({
 const presentation = store({ offline: false, motion: "full" });
 const activity = store(null);
 const notificationsBlocked = store(false);
+const stoppedExtension = store(null);
 let starts = 0;
 Object.assign(experience, {
   start: () => {
@@ -108,6 +110,8 @@ Object.assign(experience, {
     notificationsBlocked.subscribe(() =>
       notify(notificationsBlocked.getSnapshot()),
     ),
+  watchStoppedExtension: (notify) =>
+    stoppedExtension.subscribe(() => notify(stoppedExtension.getSnapshot())),
   reactions: unsub,
   save: async () => {},
   cancel: async () => {},
@@ -200,7 +204,7 @@ const panels = [
   },
 ];
 const gardenHost = companionHost();
-gardenHost.data.set("state", { growth: 8, recent: [] });
+gardenHost.saved.set("state", { growth: 8, recent: [] });
 const garden = await gardenHost.start(createGarden());
 let committedHabit = "";
 panels.push(
@@ -470,6 +474,20 @@ try {
       !document.querySelector(".banner-error"),
       "The notification warning could not be dismissed",
     );
+    await act(async () => stoppedExtension.set("Habit companion"));
+    await settle();
+    inspect();
+    const stopped = document.querySelector(".banner-error[role=alert]");
+    check(
+      stopped?.textContent.includes("Habit companion keeps stopping") &&
+        stopped.scrollHeight <= stopped.clientHeight,
+      "A stopped extension was not reported, or its message is cut off",
+    );
+    await act(async () => stopped.querySelector(".dismiss").click());
+    check(
+      !document.querySelector(".banner-error"),
+      "The stopped extension message could not be dismissed",
+    );
     check(
       !requests.length &&
         !document.querySelector(".network-status").textContent,
@@ -733,6 +751,7 @@ try {
       if (slot.id === "habits.main") {
         const input = document.querySelector(".slot-entry input");
         const submit = async (name) => {
+          input.focus();
           await act(async () => {
             Object.getOwnPropertyDescriptor(
               HTMLInputElement.prototype,
@@ -877,9 +896,82 @@ try {
       scroller.scrollTop === 0,
       "Resizing steals position while reading history",
     );
+
+    // Changing the provider in the middle of a message must not lose it.
+    await act(async () =>
+      root.render(
+        React.createElement(App, {
+          services: {
+            app: { resolveInitialState: async () => "ready" },
+            setup: {
+              listProviders: async () => [
+                {
+                  id: "openai",
+                  name: "OpenAI",
+                  model: "Example",
+                  keyPlaceholder: "sk-…",
+                  configured: true,
+                  selected: true,
+                },
+              ],
+            },
+            chat,
+            experience,
+            characterCommands: { react: noop, execute: noop },
+            extensionSlots,
+            draftMaterials,
+            extensions,
+            connections,
+            scheduled: { list: async () => [], subscribe: unsub },
+            reportError,
+          },
+        }),
+      ),
+    );
+    await settle();
+    const press = (label) =>
+      act(async () =>
+        [...document.querySelectorAll("button")]
+          .find(
+            (button) =>
+              button.checkVisibility() &&
+              (button.textContent.trim() === label ||
+                button.ariaLabel === label),
+          )
+          .click(),
+      );
+    const typed = document.querySelector(".chat-textarea");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(typed, "Half a thought");
+      typed.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Open settings");
+    await act(async () =>
+      document.querySelector('[data-settings-page="provider"]').click(),
+    );
+    await press("Change provider or key");
+    await settle();
+    check(
+      document.body.textContent.includes("AI provider") &&
+        !document.querySelector(".chat-textarea").checkVisibility(),
+      "The provider screen did not replace the chat",
+    );
+    await press("Back to chat");
+    await settle();
+    const restored = document.querySelector(".chat-textarea");
+    check(
+      restored.checkVisibility() &&
+        restored.value === "Half a thought" &&
+        document.activeElement === restored &&
+        !document.querySelector("dialog[open]"),
+      "Changing the provider lost the message being written",
+    );
     await act(async () => root.unmount());
     document.getElementById("result").textContent =
-      "PASS: full compact chat, eleven resizable cards, garden planting and watering, busy toolbar, markdown, copy selection, scroll ownership and composer reachability";
+      "PASS: full compact chat, eleven resizable cards, garden planting and watering, busy toolbar, markdown, copy selection, scroll ownership, composer reachability and drafts kept during provider setup";
   }
 } catch (error) {
   document.getElementById("result").textContent =

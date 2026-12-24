@@ -52,6 +52,24 @@ export interface ExtensionInstallerConfig {
 // Extensions persist their data beside the package, so an update has to carry
 // it into the replacement directory.
 const EXTENSION_STORAGE_FILE = "storage.json";
+/** Where an update keeps the version it replaces, inside its own folder. */
+const SAVED_PACKAGE = "package";
+
+/** Null when there is no complete extension package at this path. */
+async function readPackage(
+  path: string,
+): Promise<{ id: string; version: string | null } | null> {
+  try {
+    const { version, ragdollExtension } = parseExtensionPackageJson(
+      await readFile(join(path, "package.json"), "utf8"),
+    );
+    return ragdollExtension
+      ? { id: ragdollExtension.id, version: validSemver(version) }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface PreparedExtensionUpdate {
   result: Extract<InstallResult, { success: true }>;
@@ -59,6 +77,14 @@ export interface PreparedExtensionUpdate {
   rollback(): Promise<void>;
 }
 
+type InstallTarget =
+  | { kind: "install" }
+  | {
+      kind: "update";
+      extensionId: string;
+      /** The last step before the files are replaced. */
+      beforeReplacing(): Promise<void>;
+    };
 type InstallSource =
   | { kind: "direct"; url: string }
   | { kind: "marketplace"; selection: MarketplaceSelection };
@@ -68,6 +94,60 @@ export class ExtensionInstaller {
   private operations = Promise.resolve();
 
   constructor(private readonly config: ExtensionInstallerConfig) {}
+
+  /**
+   * Finishes or undoes what was under way when Lumen last stopped. Run it
+   * before extensions load, because a leftover copy has the same id.
+   */
+  recoverInterrupted(): Promise<void> {
+    return this.enqueue(async () => {
+      const { extensionsPath, repository } = this.config;
+      for (const name of await readdir(extensionsPath)) {
+        const path = join(extensionsPath, name);
+        if (name.startsWith(".update-")) {
+          // eslint-disable-next-line react-doctor/async-await-in-loop -- Two leftovers can belong to one extension, so settle them in turn.
+          await this.settleUpdate(path);
+          continue;
+        }
+        if (name.startsWith(".install-")) {
+          await this.removeGarbage(path);
+          continue;
+        }
+        const [, id, kind] = /^(.+)\.(backup|uninstall)-/.exec(name) ?? [];
+        if (!id) continue;
+        const missing = !(await this.pathExists(join(extensionsPath, id)));
+        const wanted = kind === "backup" || (await repository.get(id));
+        if (missing && wanted) await rename(path, join(extensionsPath, id));
+        else await this.removeGarbage(path);
+      }
+    });
+  }
+
+  /**
+   * The registry says which version belongs in place. An update that stopped
+   * halfway, or could not be undone, may have left that version only here.
+   */
+  private async settleUpdate(root: string): Promise<void> {
+    const saved = await readPackage(join(root, SAVED_PACKAGE));
+    if (saved) {
+      const extension = await this.config.repository.get(saved.id);
+      if (
+        extension?.version === saved.version &&
+        (await readPackage(extension.path))?.version !== saved.version
+      )
+        await this.putBack(root, extension.path);
+    }
+    await this.removeGarbage(root);
+  }
+
+  /** Each step is a rename, so a complete copy exists however far this gets. */
+  private async putBack(root: string, path: string): Promise<void> {
+    const saved = join(root, SAVED_PACKAGE);
+    if (!(await this.pathExists(saved))) return;
+    if (await this.pathExists(path))
+      await rename(path, join(root, `replaced-${this.config.createId()}`));
+    await rename(saved, path);
+  }
 
   installFromGitHub(sourceUrl: string): Promise<InstallResult> {
     return this.installPackage(
@@ -91,7 +171,7 @@ export class ExtensionInstaller {
 
   private installPackage(
     source: InstallSource,
-    target: { kind: "install" } | { kind: "update"; extensionId: string },
+    target: InstallTarget,
   ): Promise<InstallResult> {
     return this.enqueue(() => this.installPackageNow(source, target));
   }
@@ -131,7 +211,7 @@ export class ExtensionInstaller {
 
   private async installPackageNow(
     source: InstallSource,
-    target: { kind: "install" } | { kind: "update"; extensionId: string },
+    target: InstallTarget,
   ): Promise<InstallResult> {
     let temporaryPath: string | null = null;
     try {
@@ -229,19 +309,18 @@ export class ExtensionInstaller {
             `Lumen didn’t create the folder at ${finalPath}, so it won’t replace it. Move the folder, then try again.`,
           );
       }
+      if (target.kind === "update") await target.beforeReplacing();
       const backupPath = `${finalPath}.backup-${this.config.createId()}`;
+      const storedData = join(finalPath, EXTENSION_STORAGE_FILE);
+      // Before the swap, so a new package is never in place without its data.
+      if (previous && (await this.pathExists(storedData)))
+        await cp(storedData, join(extractedPath, EXTENSION_STORAGE_FILE));
       if (previous) await rename(finalPath, backupPath);
 
       let moved = false;
       try {
         await rename(extractedPath, finalPath);
         moved = true;
-        if (previous) {
-          const storedData = join(backupPath, EXTENSION_STORAGE_FILE);
-          if (await this.pathExists(storedData)) {
-            await cp(storedData, join(finalPath, EXTENSION_STORAGE_FILE));
-          }
-        }
         await this.config.repository.set({
           id: metadata.id,
           name: metadata.name,
@@ -267,10 +346,7 @@ export class ExtensionInstaller {
         version: packageVersion,
       };
     } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      return { success: false, error: describeFailure(error) };
     } finally {
       if (temporaryPath) {
         await rm(temporaryPath, { recursive: true, force: true }).catch(
@@ -369,8 +445,14 @@ export class ExtensionInstaller {
     );
   }
 
+  /**
+   * Replaces an extension, and keeps the old version until the update settles.
+   * `stopExtension` runs once the new version is downloaded and checked, so the
+   * extension keeps working until then.
+   */
   async prepareUpdate(
     extensionId: string,
+    stopExtension: () => Promise<void>,
     digest?: string,
   ): Promise<
     PreparedExtensionUpdate | Extract<InstallResult, { success: false }>
@@ -380,10 +462,9 @@ export class ExtensionInstaller {
     const snapshotRoot = await mkdtemp(
       join(this.config.extensionsPath, ".update-"),
     );
-    const snapshotPath = join(snapshotRoot, "package");
+    const snapshotPath = join(snapshotRoot, SAVED_PACKAGE);
     let result: InstallResult;
     try {
-      await cp(extension.path, snapshotPath, { recursive: true });
       if (extension.marketplaceDigest && !digest)
         throw new Error("Check for updates first, then try again.");
       const source: InstallSource =
@@ -396,6 +477,10 @@ export class ExtensionInstaller {
       result = await this.installPackage(source, {
         kind: "update",
         extensionId,
+        beforeReplacing: async () => {
+          await stopExtension();
+          await cp(extension.path, snapshotPath, { recursive: true });
+        },
       });
     } catch (error) {
       await this.removeGarbage(snapshotRoot);
@@ -423,10 +508,9 @@ export class ExtensionInstaller {
           );
         state = "settling";
         try {
-          await rm(extension.path, { recursive: true, force: true });
-          // Keep the recovery copy until both files and repository are restored.
-          await cp(snapshotPath, extension.path, { recursive: true });
+          // First, so the next start can finish this if the files cannot move.
           await this.config.repository.set(extension);
+          await this.putBack(snapshotRoot, extension.path);
           state = "settled";
         } catch (error) {
           state = "pending";
@@ -466,6 +550,17 @@ export class ExtensionInstaller {
       throw error;
     }
   }
+}
+
+/** Fetch reports a lost connection as a TypeError with the reason as its cause. */
+function describeFailure(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const unreachable =
+    error.name === "TimeoutError" ||
+    (error instanceof TypeError && error.cause !== undefined);
+  return unreachable
+    ? "Lumen couldn’t reach GitHub, or the download stopped. Check your internet connection, then try again."
+    : error.message;
 }
 
 function sameNames(actual: readonly string[], expected: readonly string[]) {

@@ -9,6 +9,14 @@
     "smartUnpack": true
   },
   "files": ["dist/**/*", "assets/icons/ragdoll.png", "assets/marketplace/**/*", "package.json", "!node_modules/**"],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true,
+    "grantFileProtocolExtraPrivileges": false
+  },
   "nodeGypRebuild": false,
   "npmRebuild": false,
   "buildDependenciesFromSource": false,

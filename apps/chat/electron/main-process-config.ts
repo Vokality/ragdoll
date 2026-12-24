@@ -55,7 +55,11 @@ export interface MainProcessConfig {
   extensionsRegistryPath: string;
   appIconPath: string;
   preloadPath: string;
-  rendererHtmlPath: string;
+  /** The script and preload of the page each installed extension runs in. */
+  extensionPagePath: string;
+  extensionPreloadPath: string;
+  /** The folder with the window's page. */
+  rendererPath: string;
   developmentServerUrl: string;
   chat: Omit<AgentModelConfig, "model">;
   oauth: {
@@ -82,13 +86,15 @@ export function createMainProcessConfig(
     extensionsRegistryPath: join(userDataPath, "extensions-registry.json"),
     appIconPath: join(app.getAppPath(), "assets/icons/ragdoll.png"),
     preloadPath: join(moduleDirectory, "preload.cjs"),
-    rendererHtmlPath: join(moduleDirectory, "../renderer/index.html"),
+    extensionPagePath: join(moduleDirectory, "extension-page.js"),
+    extensionPreloadPath: join(moduleDirectory, "extension-preload.cjs"),
+    rendererPath: join(moduleDirectory, "../renderer"),
     developmentServerUrl: "http://localhost:5173",
     chat: {
       reasoningEffort: "low",
-      // Speech-bubble text stays short via the system prompt; tool rounds
-      // (e.g. addDeck + several addCard calls) need headroom beyond 140.
-      maxOutputTokens: 2048,
+      // The system prompt keeps replies short. This limit also covers reasoning
+      // and tool arguments, and a reply that reaches it fails.
+      maxOutputTokens: 8192,
       maxToolRounds: 25,
       systemPrompt: SYSTEM_PROMPT,
     },

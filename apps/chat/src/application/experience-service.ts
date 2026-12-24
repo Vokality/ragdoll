@@ -16,6 +16,8 @@ type Gateway = Pick<
   | "onToolActivityChanged"
   | "getNotificationsBlocked"
   | "onNotificationsBlockedChanged"
+  | "getStoppedExtension"
+  | "onStoppedExtensionChanged"
   | "getExperience"
   | "beginExperience"
   | "saveProfile"
@@ -124,6 +126,17 @@ export class ExperienceService {
     watch(
       this.api.onNotificationsBlockedChanged,
       this.api.getNotificationsBlocked,
+      listener,
+      reportError,
+    );
+  /** Reports the name of an extension that is off because it kept stopping. */
+  readonly watchStoppedExtension = (
+    listener: (name: string | null) => void,
+    reportError: (error: unknown) => void,
+  ) =>
+    watch(
+      this.api.onStoppedExtensionChanged,
+      this.api.getStoppedExtension,
       listener,
       reportError,
     );

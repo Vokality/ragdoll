@@ -3,10 +3,13 @@ import {
   createRegistry,
   serializeSlotState,
   canvasDocumentSchema,
-  type ExtensionHostEnvironment,
 } from "@vokality/ragdoll-extensions";
 import { createExtension } from "./index.js";
 import packageJson from "../package.json";
+import {
+  createTestHost,
+  failWrites,
+} from "../../ragdoll-extensions/tests/test-host.js";
 
 const rect = {
   id: "box",
@@ -23,21 +26,8 @@ const rect = {
 };
 
 async function setup(initial?: unknown) {
-  let saved: unknown = initial;
-  let fail = false;
-  const host: ExtensionHostEnvironment = {
-    capabilities: new Set(["storage", "logger"]),
-    storage: {
-      read: async () => structuredClone(saved),
-      write: async (_id, _key, value) => {
-        if (fail) throw new Error("Storage failed");
-        saved = structuredClone(value);
-      },
-      delete: async () => {},
-      list: async () => [],
-    },
-    logger: { debug() {}, info() {}, warn() {}, error() {} },
-  };
+  const { host, saved, onWrite } = createTestHost(["storage", "logger"]);
+  saved.set("state", initial);
   const registry = createRegistry({
     now: Date.now,
     onListenerError: (error) => {
@@ -47,16 +37,14 @@ async function setup(initial?: unknown) {
   await registry.register(createExtension(), { host });
   return {
     registry,
-    saved: () => saved,
-    fail: (value: boolean) => {
-      fail = value;
-    },
+    saved: () => saved.get("state"),
+    onWrite,
   };
 }
 it("matches its package capability contract", () => {
-  expect(createExtension().manifest.requiredCapabilities).toEqual(
-    packageJson.ragdollExtension.requiredCapabilities,
-  );
+  expect<readonly string[]>(
+    createExtension().manifest.requiredCapabilities,
+  ).toEqual(packageJson.ragdollExtension.requiredCapabilities);
   expect(createExtension().manifest.optionalCapabilities).toEqual([]);
 });
 it("draws atomically, replaces IDs, removes elements, undoes and restores persisted state", async () => {
@@ -122,7 +110,7 @@ it("draws atomically, replaces IDs, removes elements, undoes and restores persis
   }
 });
 it("rejects stale and invalid edits without partial writes and recovers after storage failure", async () => {
-  const { registry, fail } = await setup();
+  const { registry, onWrite } = await setup();
   try {
     const results = await Promise.all([
       registry.executeTool("canvas_draw", {
@@ -149,7 +137,7 @@ it("rejects stale and invalid edits without partial writes and recovers after st
       expect((await registry.executeTool("canvas_draw", args)).success).toBe(
         false,
       );
-    fail(true);
+    onWrite(failWrites());
     expect(
       (await registry.executeTool("canvas_clear", { expectedRevision: 1 }))
         .success,
@@ -157,7 +145,7 @@ it("rejects stale and invalid edits without partial writes and recovers after st
     expect((await registry.executeTool("canvas_get", {})).data).toMatchObject({
       revision: 1,
     });
-    fail(false);
+    onWrite();
     expect(
       (await registry.executeTool("canvas_clear", { expectedRevision: 1 }))
         .success,
@@ -211,7 +199,7 @@ it("rejects empty and missing-shape batches without advancing revision or consum
       await registry.executeTool("canvas_undo", { expectedRevision: 1 }),
     ).toMatchObject({
       success: true,
-      data: { revision: 2, document: { elements: [] } },
+      data: { revision: 2, elementCount: 0 },
     });
   } finally {
     await registry.destroy();

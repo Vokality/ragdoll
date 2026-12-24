@@ -7,6 +7,7 @@ import { FilePickerButton } from "./ui/file-picker-button";
 import { Icon } from "./ui/icons";
 import { Textarea } from "./ui/input";
 import { Notice } from "./ui/notice";
+import type { SentMaterials } from "../domain/chat";
 import { DraftMaterialList } from "./draft-materials";
 import { MentionPopover } from "./mention-popover";
 import {
@@ -60,7 +61,7 @@ interface ChatInputProps {
   activeSlot?: ExtensionUISlot | null;
   materials: DraftMaterials;
   /** True once the host has saved the question, even if the reply fails. */
-  onSend: (draft: ChatDraft) => Promise<boolean>;
+  onSend: (draft: ChatDraft, materials: SentMaterials) => Promise<boolean>;
   /** Interrupts the in-flight response. */
   onStop: () => void;
   isBusy: boolean;

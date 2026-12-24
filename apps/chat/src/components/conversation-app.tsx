@@ -13,6 +13,7 @@ import type {
 } from "../../shared/conversation-app";
 import type { ConversationViewItem } from "../../shared/conversation";
 import type { ApprovalRequest, InputResponse } from "../../shared/tool-input";
+import { useNearView } from "../hooks/use-near-view";
 import { AppBridge } from "../application/app-bridge";
 import type { ConversationAppClient } from "../application/conversation-app-client";
 import { ApprovalCard } from "./approval-card";
@@ -48,12 +49,30 @@ interface AppProps {
   onDraft: (text: string) => boolean;
 }
 
-/** An app from a connection, placed in the conversation by one of its tools. */
-export function ConversationAppView({
+interface ConversationAppViewProps extends AppProps {
+  view: ConversationViewItem;
+}
+
+/**
+ * An app from a connection, placed in the conversation by one of its tools.
+ * Each app contacts its server and runs in its own page, so one further up in
+ * the conversation waits until the user scrolls to it.
+ */
+export function ConversationAppView(props: ConversationAppViewProps) {
+  const { ref, isNear } = useNearView<HTMLDivElement>();
+  if (isNear) return <OpenedApp {...props} />;
+  return (
+    <div ref={ref} className="conversation-panel">
+      <p className="conversation-note">{props.view.label}</p>
+    </div>
+  );
+}
+
+function OpenedApp({
   view: { id, label },
   apps,
   onDraft,
-}: AppProps & { view: ConversationViewItem }) {
+}: ConversationAppViewProps) {
   const subscribe = useCallback(
     (listener: () => void) => apps.subscribe(id, listener),
     [apps, id],

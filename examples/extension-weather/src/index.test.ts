@@ -122,7 +122,7 @@ it("rebuilds a city in the conversation from saved parameters", async () => {
     params: { location: "paris", units: "celsius" },
   });
   const city = registry.getView("weather", "city")?.view;
-  const store = city?.open(view?.params ?? null);
+  const store = await city?.open(view?.params ?? null);
   const section = () => {
     const panel = store?.getState().panel;
     return panel?.type === "list" ? panel.sections?.[0] : undefined;
@@ -136,6 +136,8 @@ it("rebuilds a city in the conversation from saved parameters", async () => {
   ).toMatchObject({
     sections: [{ id: "paris", items: [{ label: "18°C · rainy" }] }],
   });
-  expect(city?.open({ location: "Atlantis", units: "celsius" })).toBeNull();
+  expect(
+    await city?.open({ location: "Atlantis", units: "celsius" }),
+  ).toBeNull();
   await registry.destroy();
 });

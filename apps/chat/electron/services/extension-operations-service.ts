@@ -9,6 +9,8 @@ import type { ExtensionManager } from "./extension-manager.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 
 export class ExtensionOperationsService {
+  private operations: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly manager: Pick<
       ExtensionManager,
@@ -34,18 +36,29 @@ export class ExtensionOperationsService {
     private readonly storage: Pick<StorageRepository, "update">,
   ) {}
 
-  async install(repoUrl: string): Promise<InstallResult> {
-    return this.activateInstall(
-      await this.installer.installFromGitHub(repoUrl),
+  /** One at a time, so that removing an extension waits for its update to end. */
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.operations.then(operation, operation);
+    this.operations = result;
+    return result;
+  }
+
+  install(repoUrl: string): Promise<InstallResult> {
+    return this.enqueue(async () =>
+      this.activateInstall(await this.installer.installFromGitHub(repoUrl)),
     );
   }
 
   getMarketplace() {
     return this.installer.getMarketplace();
   }
-  async installFromMarketplace(selection: MarketplaceSelection) {
-    return this.activateInstall(
-      await this.installer.installFromMarketplace(selection),
+  installFromMarketplace(
+    selection: MarketplaceSelection,
+  ): Promise<InstallResult> {
+    return this.enqueue(async () =>
+      this.activateInstall(
+        await this.installer.installFromMarketplace(selection),
+      ),
     );
   }
 
@@ -82,19 +95,18 @@ export class ExtensionOperationsService {
     };
   }
 
-  async uninstall(extensionId: string): Promise<OperationResult> {
+  uninstall(extensionId: string): Promise<OperationResult> {
+    return this.enqueue(() => this.uninstallNow(extensionId));
+  }
+
+  private async uninstallNow(extensionId: string): Promise<OperationResult> {
     const known = this.manager
       .getDiscoveredExtensions()
       .find(({ id }) => id === extensionId);
-    const loaded = this.manager
-      .getAvailableExtensions()
-      .find(({ id }) => id === extensionId);
-    if (loaded && !(await this.manager.unloadPackage(loaded.packageName))) {
-      return {
-        success: false,
-        error: `Failed to unload extension '${extensionId}'`,
-      };
-    }
+    // Waits for an extension that is still starting. False when it is off.
+    const stopped = known
+      ? await this.manager.unloadPackage(known.packageName)
+      : false;
     let result: OperationResult;
     try {
       result = await this.installer.uninstall(extensionId);
@@ -102,7 +114,7 @@ export class ExtensionOperationsService {
       result = { success: false, error: errorMessage(error) };
     }
     if (!result.success) {
-      if (loaded) await this.restoreAfterFailure(loaded.packageName);
+      if (known && stopped) await this.restoreAfterFailure(known.packageName);
       return result;
     }
     if (known) await this.manager.forgetPackage(known.packageName);
@@ -146,29 +158,35 @@ export class ExtensionOperationsService {
     }
   }
 
-  async update(extensionId: string, digest?: string): Promise<InstallResult> {
+  update(extensionId: string, digest?: string): Promise<InstallResult> {
+    return this.enqueue(() => this.updateNow(extensionId, digest));
+  }
+
+  private async updateNow(
+    extensionId: string,
+    digest?: string,
+  ): Promise<InstallResult> {
     const known = this.manager
       .getDiscoveredExtensions()
       .find(({ id }) => id === extensionId);
-    const loaded = this.manager
-      .getAvailableExtensions()
-      .find(({ id }) => id === extensionId);
-    if (loaded && !(await this.manager.unloadPackage(loaded.packageName))) {
-      return {
-        success: false,
-        error: `Failed to unload extension '${extensionId}'`,
-      };
-    }
+    // The user may switch it on or off during the download, so this asks late.
+    let stopped = false;
+    const stop = async () => {
+      if (known) stopped = await this.manager.unloadPackage(known.packageName);
+    };
+    const startAgain = async () => {
+      if (known && stopped) await this.restoreAfterFailure(known.packageName);
+    };
 
     let update: Awaited<ReturnType<ExtensionInstaller["prepareUpdate"]>>;
     try {
-      update = await this.installer.prepareUpdate(extensionId, digest);
+      update = await this.installer.prepareUpdate(extensionId, stop, digest);
     } catch (error) {
-      if (loaded) await this.restoreAfterFailure(loaded.packageName);
+      await startAgain();
       return { success: false, error: errorMessage(error) };
     }
     if ("success" in update) {
-      if (loaded) await this.restoreAfterFailure(loaded.packageName);
+      await startAgain();
       return update;
     }
     try {
@@ -182,7 +200,7 @@ export class ExtensionOperationsService {
       const discovered = this.manager
         .getDiscoveredExtensions()
         .some(({ id }) => id === extensionId);
-      if (loadResult ? !loadResult.success : loaded || !discovered) {
+      if (loadResult ? !loadResult.success : stopped || !discovered) {
         throw new Error(
           loadResult?.error ??
             `Extension '${extensionId}' did not load after updating`,
@@ -200,7 +218,7 @@ export class ExtensionOperationsService {
           error: `${errorMessage(error)}; restoring the previous version failed: ${errorMessage(rollbackError)}`,
         };
       }
-      if (loaded) await this.restoreAfterFailure(loaded.packageName);
+      await startAgain();
       return { success: false, error: errorMessage(error) };
     }
   }

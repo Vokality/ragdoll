@@ -5,19 +5,37 @@ import {
   type WebContents,
 } from "electron";
 import { LumenApplication } from "../electron/lumen-application.js";
-import { createMainProcessConfig } from "../electron/main-process-config.js";
+import {
+  createMainProcessConfig,
+  type MainProcessConfig,
+} from "../electron/main-process-config.js";
+import { firstPartyIds } from "../shared/first-party.js";
+import { writeTestPackage } from "../electron/test-support/test-extension-package.js";
 
 export async function verifyProductionRenderer(
   preloadPath: string,
-  rendererHtmlPath: string,
+  rendererPath: string,
+  extensionPaths: Pick<
+    MainProcessConfig,
+    "extensionPagePath" | "extensionPreloadPath"
+  >,
 ): Promise<void> {
   const config = createMainProcessConfig(app, app.getAppPath());
+  // This one never finishes starting. The window, the other extensions and
+  // quitting must not wait for it.
+  await writeTestPackage(config.userExtensionsPath, {
+    id: "never-ready",
+    activate: "await new Promise(() => {});",
+  });
+  const started = performance.now();
   const application = await LumenApplication.create({
     ...config,
     isDevelopment: false,
     preloadPath,
-    rendererHtmlPath,
+    rendererPath,
+    ...extensionPaths,
   });
+  if (!application) throw new Error("Saved data could not be read");
   const captureErrors = (_event: ElectronEvent, contents: WebContents) => {
     contents.on("console-message", (details) => {
       if (details.level === "error")
@@ -32,6 +50,9 @@ export async function verifyProductionRenderer(
     await application.createWindow();
     const window = BrowserWindow.getAllWindows()[0];
     if (!window) throw new Error("Production renderer did not create a window");
+    const opened = performance.now() - started;
+    if (opened > 8_000)
+      throw new Error(`A slow extension delayed the window: ${opened} ms`);
     const result: unknown = await window.webContents.executeJavaScript(`
       new Promise((resolve, reject) => {
         const deadline = setTimeout(() => { observer.disconnect(); reject(new Error("Production setup did not render: " + document.body.innerText)); }, 10000);
@@ -55,7 +76,7 @@ export async function verifyProductionRenderer(
       typeof result !== "object" ||
       result === null ||
       !("protocol" in result) ||
-      result.protocol !== "file:" ||
+      result.protocol !== "lumen:" ||
       !("styles" in result) ||
       typeof result.styles !== "number" ||
       result.styles === 0 ||
@@ -92,13 +113,34 @@ export async function verifyProductionRenderer(
     `);
     if (framesOK !== true)
       throw new Error("Production page must frame only conversation apps");
+    const reads: unknown = await window.webContents.executeJavaScript(`
+      Promise.all(["./index.html", "./missing.js", "./..%2fpackage.json", "lumen://other/index.html", "file:///etc/hosts"].map((address) => new Promise((resolve) => {
+        const request = new XMLHttpRequest();
+        request.onloadend = () => resolve(request.status === 200 && request.responseText.length > 0);
+        request.open("GET", address);
+        request.send();
+      })))
+    `);
+    if (JSON.stringify(reads) !== "[true,false,false,false,false]")
+      throw new Error(`The page could read ${JSON.stringify(reads)}`);
     const slotsOK: unknown = await window.webContents.executeJavaScript(`
       (async () => {
         const api = window.electronAPI;
+        // Every bundled extension has to start in its sandbox, not only the timer.
+        const missing = new Set(${JSON.stringify(firstPartyIds)});
+        for (let attempt = 0; missing.size > 0; attempt++) {
+          if (attempt === 400) throw new Error("Never started: " + [...missing].join(", "));
+          for (const { extensionId } of await api.getExtensionSlots()) missing.delete(extensionId);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
         const timer = async () => {
-          const slots = await api.getExtensionSlots();
-          const { slotId, instanceId } = slots.find(slot => slot.extensionId === "pomodoro");
-          return { slotId, instanceId };
+          for (let attempt = 0; attempt < 400; attempt++) {
+            const slots = await api.getExtensionSlots();
+            const slot = slots.find(slot => slot.extensionId === "pomodoro");
+            if (slot) return { slotId: slot.slotId, instanceId: slot.instanceId };
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          throw new Error("The timer never loaded");
         };
         const original = await timer();
         const disabled = await api.getDisabledExtensions();
@@ -125,14 +167,31 @@ export async function verifyProductionRenderer(
     if (slotsOK !== true)
       throw new Error("Production slot routing failed across reactivation");
     console.log(
-      "PASS: real extension reload rejects stale controls and routes timer actions and events through preload",
+      "PASS: every bundled extension starts; real extension reload rejects stale controls and routes timer actions and events through preload",
     );
     console.log(
-      "PASS: Bun production HTML loads scripts, styles, and real provider setup through file:// and the isolated preload",
+      "PASS: Bun production HTML loads scripts, styles, and real provider setup through its own scheme and the isolated preload, and can read no other file",
     );
   } finally {
     app.off("web-contents-created", captureErrors);
     for (const window of BrowserWindow.getAllWindows()) window.destroy();
     await application.destroy();
   }
+  // An extension that is still starting must not delay quitting either.
+  const starting = await LumenApplication.create({
+    ...config,
+    isDevelopment: false,
+    preloadPath,
+    rendererPath,
+    ...extensionPaths,
+  });
+  if (!starting) throw new Error("Saved data could not be read");
+  const quit = performance.now();
+  await starting.destroy();
+  const quitMs = Math.round(performance.now() - quit);
+  if (quitMs > 5_000)
+    throw new Error(`A starting extension delayed quitting: ${quitMs} ms`);
+  console.log(
+    "PASS: an extension that never starts delays neither the window nor quitting",
+  );
 }

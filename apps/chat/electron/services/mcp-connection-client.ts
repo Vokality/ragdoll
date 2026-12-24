@@ -12,7 +12,7 @@ import type {
   Progress,
   ReadResourceResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { PanelProgress } from "@vokality/ragdoll-extensions";
+import { withDeadline, type PanelProgress } from "@vokality/ragdoll-extensions";
 import type { AgentToolCallOptions } from "../domain/tool-outcome.js";
 import { APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
@@ -80,12 +80,16 @@ export interface McpConnectionFactory {
   ): Promise<McpConnectionClient>;
 }
 
+/** A server that starts on demand can be slow. One that never answers must not hold up a reply. */
+const CONNECT_MS = 60_000;
+
 export class SdkMcpConnectionFactory implements McpConnectionFactory {
   constructor(
     private readonly credentials: ConnectionCredentialRepository,
     private readonly redirects: OAuthRedirectService,
     private readonly openExternal: (url: string) => Promise<void>,
     private readonly fetcher: FetchLike = fetch,
+    private readonly connectMs = CONNECT_MS,
   ) {}
 
   async connect(
@@ -93,10 +97,11 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
     interactive: boolean,
     parentSignal: AbortSignal,
   ): Promise<McpConnectionClient> {
+    const serverUrl = new URL(connection.serverUrl);
     const lifetime = new AbortController();
     const signal = AbortSignal.any([parentSignal, lifetime.signal]);
     const issuerRequirements = new Map<string, boolean>();
-    // Never follow redirects carrying credentials. Each request has a bounded lifetime.
+    // Never follow redirects carrying credentials.
     const request: FetchLike = async (input, init) => {
       const target = new URL(
         input instanceof Request ? input.url : String(input),
@@ -114,7 +119,11 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
         redirect: "error",
         signal: AbortSignal.any([
           signal,
-          AbortSignal.timeout(30_000),
+          // A tool may stream its answer for longer. The client times each
+          // call itself, and allows more for one that reports progress.
+          ...(target.href === serverUrl.href
+            ? []
+            : [AbortSignal.timeout(30_000)]),
           ...(init?.signal ? [init.signal] : []),
         ]),
       });
@@ -163,7 +172,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
       throw new ConnectionAuthorizationRequired();
     }
     const createTransport = () =>
-      new StreamableHTTPClientTransport(new URL(connection.serverUrl), {
+      new StreamableHTTPClientTransport(serverUrl, {
         authProvider: provider,
         fetch: request,
         requestInit:
@@ -172,6 +181,12 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
             : undefined,
       });
     let client = createClient();
+    const open = () =>
+      withDeadline(
+        client.connect(createTransport()),
+        this.connectMs,
+        "The server took too long to connect",
+      );
     const cancel = () => {
       provider?.endInteractive();
       void client.close().catch(() => undefined);
@@ -187,14 +202,14 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
       signal.throwIfAborted();
       if (!interactive) await provider?.ensureFresh();
       try {
-        await client.connect(createTransport());
+        await open();
       } catch (error) {
         if (!(error instanceof UnauthorizedError) || !provider || !interactive)
           throw error;
         await provider.finishAuthorization();
         await client.close();
         client = createClient();
-        await client.connect(createTransport());
+        await open();
       }
       provider?.endInteractive();
       const tools: Tool[] = [];

@@ -1,5 +1,6 @@
+import { readableEncryption } from "../test-support/readable-encryption.js";
 import type { ConnectionRecord } from "../../shared/connections.js";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 import type { Progress } from "@modelcontextprotocol/sdk/types.js";
 import type { PanelProgress } from "@vokality/ragdoll-extensions";
@@ -25,6 +26,9 @@ async function fixture(
     /** The user closes the browser without answering. */
     abandon?: boolean;
     auth?: boolean;
+    /** The server never confirms that it is ready. */
+    silent?: boolean;
+    connectMs?: number;
     /** Sent while a tool runs, before its result. */
     progress?: Progress[];
   } = {},
@@ -121,7 +125,10 @@ async function fixture(
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = rpc.parse(await request.json());
       calls.push(message.method);
-      if (message.id === undefined) return new Response(null, { status: 202 });
+      if (message.id === undefined)
+        return options.silent
+          ? new Promise<Response>(() => {})
+          : new Response(null, { status: 202 });
       if (message.method === "initialize")
         clientCapabilities.push(message.params?.capabilities);
       if (message.method === "resources/read")
@@ -184,14 +191,13 @@ async function fixture(
   const storage = createInMemoryStorageRepository({
     connections: [connection],
   });
-  const credentials = new ConnectionCredentialRepository(storage, {
-    isEncryptionAvailable: () => true,
-    encryptString: (value) => Buffer.from(value),
-    decryptString: (value) => value.toString(),
-  });
+  const credentials = new ConnectionCredentialRepository(
+    storage,
+    readableEncryption,
+  );
   const redirects = new OAuthLoopbackService(
     options.abandon ? 20 : 2000,
-    createHostTimersCapability(),
+    createHostTimersCapability(console.error),
   );
   const factory = new SdkMcpConnectionFactory(
     credentials,
@@ -217,6 +223,8 @@ async function fixture(
       );
       await fetch(callback);
     },
+    fetch,
+    options.connectMs,
   );
   return {
     connection,
@@ -421,6 +429,40 @@ describe("MCP SDK connection transport", () => {
       await client.close();
     } finally {
       test.close();
+    }
+  });
+  it("gives up on a server that never finishes connecting", async () => {
+    const f = await fixture({ auth: false, silent: true, connectMs: 50 });
+    try {
+      await expect(
+        f.factory.connect(f.connection, false, new AbortController().signal),
+      ).rejects.toThrow("took too long");
+      expect(f.calls).not.toContain("tools/list");
+    } finally {
+      f.close();
+    }
+  });
+
+  it("limits sign-in requests but not how long a tool may answer", async () => {
+    const expired = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new Error("Took too long")),
+    );
+    const open = await fixture({ auth: false });
+    const signIn = await fixture();
+    try {
+      const { signal } = new AbortController();
+      const client = await open.factory.connect(open.connection, true, signal);
+      expect(await client.call("echo", { text: "hi" }, { signal })).toEqual({
+        content: [{ type: "text", text: "Echo completed" }],
+      });
+      await client.close();
+      await expect(
+        signIn.factory.connect(signIn.connection, true, signal),
+      ).rejects.toThrow("Took too long");
+    } finally {
+      expired.mockRestore();
+      open.close();
+      signIn.close();
     }
   });
 });

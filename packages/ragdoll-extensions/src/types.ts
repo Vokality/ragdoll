@@ -39,7 +39,7 @@ export interface ToolParameterSchema {
   type: "object";
   properties: Record<string, ToolPropertySchema>;
   required?: string[];
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | ToolPropertySchema;
 }
 
 interface ToolSchemaMetadata {
@@ -48,7 +48,8 @@ interface ToolSchemaMetadata {
 }
 
 interface ToolValueSchema extends ToolSchemaMetadata {
-  type: "string" | "number" | "boolean" | "array" | "object";
+  type:
+    "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
   enum?: readonly (string | number)[];
   minimum?: number;
   maximum?: number;
@@ -56,7 +57,7 @@ interface ToolValueSchema extends ToolSchemaMetadata {
   items?: ToolPropertySchema;
   properties?: Record<string, ToolPropertySchema>;
   required?: string[];
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | ToolPropertySchema;
   anyOf?: never;
   minItems?: number;
   maxItems?: number;
@@ -159,12 +160,15 @@ export type ToolHandler<TArgs = Record<string, unknown>> = (
   context: ToolExecutionContext,
 ) => Promise<ToolResult> | ToolResult;
 
+/** A host may run an extension elsewhere, where every answer arrives later. */
+type Awaitable<T> = T | Promise<T>;
+
 /**
  * Optional validator for tool arguments
  */
 export type ToolValidator<TArgs = Record<string, unknown>> = (
   args: TArgs,
-) => ValidationResult;
+) => Awaitable<ValidationResult>;
 
 /**
  * Context passed to tool handlers during execution
@@ -199,7 +203,7 @@ export interface ExtensionTool<TArgs = Record<string, unknown>> {
   activity?: false | { label: string; slotId?: string };
   effect?: ToolEffect;
   /** The question a host shows before running a destructive call. */
-  confirmation?: (args: TArgs) => string;
+  confirmation?: (args: TArgs) => Awaitable<string>;
   /** Tool definition in OpenAI format */
   definition: ToolDefinition;
   /** Handler function to execute the tool */
@@ -278,7 +282,7 @@ export interface ExtensionServiceDefinition<
 export interface ExtensionStateChannel<TState = unknown> {
   id: string;
   description?: string;
-  getState(): TState;
+  getState(): Awaitable<TState>;
   subscribe(listener: (state: TState) => void): () => void;
 }
 
@@ -294,8 +298,11 @@ export interface ExtensionView {
   /** Names the view when its content is unavailable. */
   label: string;
   icon: PresetIconName;
-  /** Return null when the parameters are invalid or their subject is gone. */
-  open(params: JsonValue): SlotStateStore | null;
+  /**
+   * Return null when the parameters are invalid or their subject is gone. The
+   * host is finished with a panel once its last subscriber leaves.
+   */
+  open(params: JsonValue): Awaitable<SlotStateStore | null>;
 }
 
 export interface ReferenceItem {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { z } from "zod";
 import { createExtension } from "../src/create-extension.js";
 import { createSlotState, type PanelProgress } from "../src/slots.js";
 import { createRegistry } from "../src/registry.js";
@@ -265,7 +266,7 @@ describe("ExtensionRegistry capability integrity", () => {
       { host },
     );
 
-    expect(registry.validateTool("fragile", {})).toEqual({
+    expect(await registry.validateTool("fragile", {})).toEqual({
       valid: false,
       error: "validator crashed",
     });
@@ -323,9 +324,9 @@ describe("ExtensionRegistry capability integrity", () => {
       effect: "destructive",
     });
     expect(registry.getToolOwner("plain")?.effect).toBe("write");
-    expect(registry.getToolConfirmation("import_notes", { count: 3 })).toBe(
-      "Replace 3 notes?",
-    );
+    expect(
+      await registry.getToolConfirmation("import_notes", { count: 3 }),
+    ).toBe("Replace 3 notes?");
   });
 
   it("scopes views and reference providers to their extension and removes them with it", async () => {
@@ -573,4 +574,301 @@ it("reports pending activation cleanup failures during destruction and still cle
   expect(await registrationOutcome).toBeInstanceOf(AggregateError);
   expect(healthyDisposed).toBe(true);
   expect(registry.getAllTools()).toEqual([]);
+});
+
+describe("ExtensionRegistry protection from extension code", () => {
+  const never = () => new Promise<never>(() => {});
+  const quick = {
+    ...registryDependencies,
+    deadlines: { activateMs: 20, cleanupMs: 20, toolMs: 20, stoppedToolMs: 20 },
+  };
+
+  it("replaces an extension that takes too long to stop, and reports it", async () => {
+    const errors: unknown[] = [];
+    const registry = createRegistry({
+      ...quick,
+      onListenerError: (error) => errors.push(error),
+    });
+    await registry.register(
+      extension("clock", { tools: [tool("original")], dispose: never }),
+      { host },
+    );
+    await registry.register(
+      extension("clock", { tools: [tool("replacement")] }),
+      { host, replace: true },
+    );
+    expect(registry.hasTool("replacement")).toBe(true);
+    expect(registry.hasTool("original")).toBe(false);
+    expect(String(errors)).toContain("took too long to stop");
+    await registry.destroy();
+  });
+
+  it("gives up on an activation that never settles and disposes a late one", async () => {
+    const registry = createRegistry(quick);
+    await expect(
+      registry.register(
+        { ...extension("hung", {}), activate: never },
+        { host },
+      ),
+    ).rejects.toThrow("took too long to start");
+
+    const gate = Promise.withResolvers<void>();
+    const disposed = Promise.withResolvers<void>();
+    await expect(
+      registry.register(
+        {
+          ...extension("late", {}),
+          activate: async () => {
+            await gate.promise;
+            return { tools: [tool("lateTool")], dispose: disposed.resolve };
+          },
+        },
+        { host },
+      ),
+    ).rejects.toThrow("took too long to start");
+    gate.resolve();
+    await disposed.promise;
+    expect(registry.hasTool("lateTool")).toBe(false);
+  });
+
+  it("finishes shutting down when extensions never stop", async () => {
+    const registry = createRegistry(quick);
+    let healthy = false;
+    await registry.register(
+      extension("stuck", { tools: [tool("stuckTool")], dispose: never }),
+      { host },
+    );
+    await registry.register(
+      extension("healthy", {
+        tools: [tool("healthyTool")],
+        dispose: () => {
+          healthy = true;
+        },
+      }),
+      { host },
+    );
+    await expect(registry.destroy()).rejects.toThrow("took too long to stop");
+    expect(healthy).toBe(true);
+    expect(registry.getExtensionIds()).toEqual([]);
+  });
+
+  it("ends a tool call that stops responding, but not one that reports progress", async () => {
+    const registry = createRegistry(quick);
+    let signal: AbortSignal | undefined;
+    await registry.register(
+      extension("slow", {
+        tools: [
+          {
+            ...tool("silent"),
+            handler: (_args, context) => {
+              signal = context.signal;
+              return never();
+            },
+          },
+          {
+            ...tool("steady"),
+            handler: async (_args, context) => {
+              for (let current = 1; current <= 4; current += 1) {
+                await Bun.sleep(10);
+                context.reportProgress({ current, total: 4 });
+              }
+              return { success: true };
+            },
+          },
+        ],
+      }),
+      { host },
+    );
+    expect(await registry.executeTool("silent", {})).toMatchObject({
+      success: false,
+      error: expect.stringContaining("stopped responding"),
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(await registry.executeTool("steady", {})).toEqual({ success: true });
+  });
+
+  it("returns soon after Stop, keeping a result the tool still delivers", async () => {
+    const registry = createRegistry({
+      ...quick,
+      deadlines: { ...quick.deadlines, toolMs: 60_000 },
+    });
+    await registry.register(
+      extension("stoppable", {
+        tools: [
+          { ...tool("deaf"), handler: never },
+          {
+            ...tool("polite"),
+            handler: async (_args, { signal }) => {
+              await new Promise((resolve) =>
+                signal.addEventListener("abort", resolve, { once: true }),
+              );
+              return { success: false, error: "Cancelled cleanly" };
+            },
+          },
+        ],
+      }),
+      { host },
+    );
+    const run = (name: string) => {
+      const abort = new AbortController();
+      const result = registry.executeTool(name, {}, { signal: abort.signal });
+      setTimeout(() => abort.abort(), 1);
+      return result;
+    };
+    expect(await run("deaf")).toMatchObject({
+      success: false,
+      error: expect.stringContaining("It may still finish"),
+    });
+    expect(await run("polite")).toEqual({
+      success: false,
+      error: "Cancelled cleanly",
+    });
+  });
+
+  it("refuses tool definitions that would break every model request", async () => {
+    const registry = createRegistry({
+      ...registryDependencies,
+      isReservedToolName: (name) => name.startsWith("host_"),
+    });
+    const withDefinition = (id: string, name: string, parameters: unknown) =>
+      registry.register(
+        extension(id, {
+          tools: [
+            {
+              ...tool("unused"),
+              definition: JSON.parse(
+                JSON.stringify({
+                  type: "function",
+                  function: { name, description: "Probe", parameters },
+                }),
+              ),
+            },
+          ],
+        }),
+        { host },
+      );
+    const empty = { type: "object", properties: {} };
+    await expect(withDefinition("a", "has spaces!", empty)).rejects.toThrow(
+      "invalid definition",
+    );
+    await expect(
+      withDefinition("b", "bad_schema", { type: "nonsense" }),
+    ).rejects.toThrow("invalid definition");
+    await expect(
+      withDefinition("c", "bare_array", {
+        type: "object",
+        properties: { ids: { type: "array" } },
+      }),
+    ).rejects.toThrow("Arrays must describe their items");
+    await expect(withDefinition("d", "host_open", empty)).rejects.toThrow(
+      "reserved by the app",
+    );
+    expect(registry.getAllTools()).toEqual([]);
+
+    // Anything else a schema library writes is for the provider to read.
+    await withDefinition(
+      "e",
+      "from_library",
+      z.toJSONSchema(
+        z.object({
+          note: z.string().nullable(),
+          labels: z.record(z.string(), z.string()),
+          extra: z.unknown(),
+          shape: z.discriminatedUnion("type", [
+            z.object({ type: z.literal("circle"), radius: z.number() }),
+            z.object({ type: z.literal("array"), items: z.array(z.string()) }),
+          ]),
+        }),
+      ),
+    );
+    await withDefinition("f", "optional_value", {
+      type: "object",
+      properties: { due: { type: ["string", "null"] }, kind: { enum: ["a"] } },
+      required: ["due"],
+    });
+    expect(registry.getAllTools()).toHaveLength(2);
+  });
+
+  it("reports a tool whose answer is not a result", async () => {
+    const registry = createRegistry(registryDependencies);
+    await registry.register(
+      extension("broken", {
+        tools: [
+          { ...tool("empty"), handler: async () => JSON.parse("null") },
+          {
+            ...tool("badQuestion"),
+            handler: async () =>
+              JSON.parse(
+                `{"success":false,"inputRequired":{"message":"Which size?","fields":{"size":{"type":"string","title":"Size"}}}}`,
+              ),
+          },
+          {
+            ...tool("silentQuestion"),
+            confirmation: () => {
+              throw new Error("no wording");
+            },
+          },
+        ],
+      }),
+      { host },
+    );
+    expect(await registry.executeTool("empty", {})).toEqual({
+      success: false,
+      error: expect.stringContaining(
+        "Tool 'empty' returned an unreadable result",
+      ),
+    });
+    expect(await registry.executeTool("badQuestion", {})).toEqual({
+      success: false,
+      error: expect.stringContaining("inputRequired.fields.size.label"),
+    });
+    expect(
+      await registry.getToolConfirmation("silentQuestion", {}),
+    ).toBeUndefined();
+  });
+
+  it("keeps finished work a success when a detail of its answer is unusable", async () => {
+    const registry = createRegistry(registryDependencies);
+    const answers = {
+      bareView: { success: true, data: 1, view: { id: "dashboard" } },
+      noError: { success: true, data: 1, error: null, inputRequired: null },
+      badView: { success: true, data: 1, view: "dashboard" },
+      webError: { success: false, error: { status: 404, message: "Gone" } },
+    };
+    await registry.register(
+      extension("javascript", {
+        tools: Object.entries(answers).map(([name, answer]) => ({
+          ...tool(name),
+          handler: async () => JSON.parse(JSON.stringify(answer)),
+        })),
+      }),
+      { host },
+    );
+    expect(await registry.executeTool("bareView", {})).toEqual({
+      success: true,
+      data: 1,
+      view: { id: "dashboard", params: null },
+    });
+    for (const name of ["noError", "badView"])
+      expect(await registry.executeTool(name, {})).toEqual({
+        success: true,
+        data: 1,
+      });
+    expect(await registry.executeTool("webError", {})).toEqual({
+      success: false,
+      error: '{"status":404,"message":"Gone"}',
+    });
+  });
+
+  it("shows a long approval question whole", async () => {
+    const registry = createRegistry(registryDependencies);
+    const question = `Remove the task “${"a".repeat(600)}”?`;
+    await registry.register(
+      extension("tasks", {
+        tools: [{ ...tool("removeTask"), confirmation: () => question }],
+      }),
+      { host },
+    );
+    expect(await registry.getToolConfirmation("removeTask", {})).toBe(question);
+  });
 });

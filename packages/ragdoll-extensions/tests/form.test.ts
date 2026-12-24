@@ -78,16 +78,20 @@ it("rejects forms that collect secrets, have no fields, or offer no choices", ()
   ).toBe(true);
 });
 
+it("drops a field's regular expression, which could freeze the app that tests it", () => {
+  const { note } = formFieldsSchema.parse({
+    note: { type: "string", label: "Note", pattern: "^(a+)+$" },
+  });
+  expect(note).toEqual({ type: "string", label: "Note" });
+});
+
 it("accepts only text fields the user can answer", () => {
-  const text = (rules: { maxLength?: number; pattern?: string }) =>
+  const text = (maxLength: number) =>
     formFieldsSchema.safeParse({
-      note: { type: "string", label: "Note", ...rules },
+      note: { type: "string", label: "Note", maxLength },
     }).success;
-  expect(text({ maxLength: FORM_TEXT_MAX_LENGTH, pattern: "^[a-z]+$" })).toBe(
-    true,
-  );
-  expect(text({ maxLength: FORM_TEXT_MAX_LENGTH + 1 })).toBe(false);
-  expect(text({ pattern: "(" })).toBe(false);
+  expect(text(FORM_TEXT_MAX_LENGTH)).toBe(true);
+  expect(text(FORM_TEXT_MAX_LENGTH + 1)).toBe(false);
   expect(
     parseFormValues(
       { note: { type: "string", label: "Note" } },

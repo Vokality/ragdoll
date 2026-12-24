@@ -9,6 +9,7 @@ export const browserPages = [
   "apps/chat/tests/message-markdown.html",
   "apps/chat/tests/agent-progress.html",
   "apps/chat/tests/conversation-items.html",
+  "apps/chat/tests/contained-failures.html",
   "apps/chat/tests/personal-memory.html",
   "apps/chat/tests/settings-navigation.html",
   "apps/chat/tests/app-layout.html",

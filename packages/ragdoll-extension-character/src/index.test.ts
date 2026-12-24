@@ -1,14 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
   createRegistry,
-  type ExtensionHostCapability,
   type ExtensionHostEnvironment,
+  type HostTimersCapability,
 } from "@vokality/ragdoll-extensions";
 import {
   createExtensionPackageDescriptor,
   parseExtensionPackageJson,
 } from "@vokality/ragdoll-extensions/loader";
 import packageJson from "../package.json" with { type: "json" };
+import {
+  createTestHost,
+  systemTimers,
+} from "../../ragdoll-extensions/tests/test-host.js";
 import {
   CHARACTER_STATE_TOPIC,
   createExtension,
@@ -20,19 +24,12 @@ function hostWithIpc(
   subscribe: NonNullable<ExtensionHostEnvironment["ipc"]>["subscribe"] = () =>
     () =>
       undefined,
-  timers: Partial<NonNullable<ExtensionHostEnvironment["timers"]>> = {},
+  timers?: HostTimersCapability,
 ): ExtensionHostEnvironment {
-  return {
-    capabilities: new Set<ExtensionHostCapability>(["ipc", "timers"]),
+  return createTestHost(["ipc", "timers"], {
     ipc: { publish, subscribe },
-    timers: {
-      setTimeout: () => undefined,
-      clearTimeout: () => undefined,
-      setInterval: () => undefined,
-      clearInterval: () => undefined,
-      ...timers,
-    },
-  };
+    ...(timers ? { timers } : {}),
+  }).host;
 }
 
 describe("Character package boundaries", () => {
@@ -347,6 +344,7 @@ describe("Character package boundaries", () => {
         () => undefined,
         () => () => undefined,
         {
+          ...systemTimers,
           setTimeout: (callback) => {
             expire = callback;
             return 1;

@@ -16,6 +16,7 @@ import {
 import {
   PanelMotion,
   InlineSlotPanel,
+  RenderBoundary,
   type ExtensionUISlot,
 } from "@vokality/ragdoll-extensions/ui";
 import {
@@ -124,14 +125,17 @@ const CharacterStage = memo(function CharacterStage({
         )}
       </div>
       <div className="character-portrait">
-        <RagdollCharacter
-          still={motion === "paused"}
-          idle={motion === "full"}
-          onControllerReady={handleControllerReady}
-          onEventSubscriberError={onEventSubscriberError}
-          theme={theme}
-          variant={variantId}
-        />
+        {/* The conversation still works without a portrait. */}
+        <RenderBoundary resetOn={variantId} fallback={null}>
+          <RagdollCharacter
+            still={motion === "paused"}
+            idle={motion === "full"}
+            onControllerReady={handleControllerReady}
+            onEventSubscriberError={onEventSubscriberError}
+            theme={theme}
+            variant={variantId}
+          />
+        </RenderBoundary>
         {!activeSlot && (
           <Button
             className="character-greeting"

@@ -1,8 +1,10 @@
-import { scopeHostSignals } from "./scope-host-signals.js";
 /**
  * Event-driven extension registry that manages runtime contributions and capability maps.
  */
 
+import { DeadlineError, withDeadline } from "./deadline.js";
+import { scopeHostSignals } from "./scope-host-signals.js";
+import { toolDefinitionSchema, toolResultSchema } from "./tool-schema.js";
 import type {
   ExtensionContributionMetadata,
   ExtensionContext,
@@ -247,6 +249,7 @@ function assertValidContribution(
   assertUniqueCapabilityIds(extensionId, "reference", capabilities.references);
   assertHasCapabilities(extensionId, contribution);
   for (const slot of contribution.slots ?? []) {
+    contributionLabelSchema.parse(slot.label);
     presetIconSchema.parse(slot.icon);
     if (slot.suggestion !== undefined) draftSchema.parse(slot.suggestion);
   }
@@ -257,7 +260,13 @@ function assertValidContribution(
     presetIconSchema.parse(icon);
     contributionLabelSchema.parse(label);
   }
-  for (const { activity, effect } of contribution.tools ?? []) {
+  for (const { activity, definition, effect } of contribution.tools ?? []) {
+    const parsed = toolDefinitionSchema.safeParse(definition);
+    if (!parsed.success) {
+      throw new Error(
+        `Extension '${extensionId}' tool '${definition.function.name}' has an invalid definition: ${z.prettifyError(parsed.error)}`,
+      );
+    }
     if (effect !== undefined) toolEffectSchema.parse(effect);
     if (activity === undefined || activity === false) continue;
     const { slotId } = activitySchema.parse(activity);
@@ -276,18 +285,28 @@ function getErrorMessage(error: unknown): string {
 async function deactivateExtension(
   extension: RagdollExtension,
   context: ExtensionContext,
-  contribution?: ExtensionRuntimeContribution,
+  contribution: ExtensionRuntimeContribution | undefined,
+  timeoutMs: number,
 ): Promise<void> {
   const errors: unknown[] = [];
+  const message = `Extension '${extension.manifest.id}' took too long to stop.`;
 
   try {
-    await contribution?.dispose?.();
+    await withDeadline(
+      (async () => contribution?.dispose?.())(),
+      timeoutMs,
+      message,
+    );
   } catch (error) {
     errors.push(error);
   }
 
   try {
-    await extension.deactivate?.(context);
+    await withDeadline(
+      (async () => extension.deactivate?.(context))(),
+      timeoutMs,
+      message,
+    );
   } catch (error) {
     errors.push(error);
   }
@@ -326,7 +345,27 @@ function getChannelKey(channelId: string): string {
   return channelId;
 }
 
+/** How long the host waits for extension code before it carries on without it. */
+interface ExtensionDeadlines {
+  /** Starting, including reading saved state. */
+  activateMs: number;
+  /** Each of the two cleanup steps. */
+  cleanupMs: number;
+  /** A tool call that has reported no progress. */
+  toolMs: number;
+  /** A tool call after the user stopped it. */
+  stoppedToolMs: number;
+}
+
+const DEFAULT_DEADLINES: ExtensionDeadlines = {
+  activateMs: 15_000,
+  cleanupMs: 3_000,
+  toolMs: 120_000,
+  stoppedToolMs: 1_000,
+};
+
 export class ExtensionRegistry {
+  private readonly deadlines: ExtensionDeadlines;
   private readonly extensions = new Map<string, RegisteredExtension>();
   private readonly toolIndex = new Map<string, ToolEntry>();
   private readonly serviceIndex = new Map<string, ServiceEntry>();
@@ -339,6 +378,7 @@ export class ExtensionRegistry {
 
   constructor(private readonly dependencies: ExtensionRegistryDependencies) {
     this.eventBus = new RegistryEventBus(dependencies.onListenerError);
+    this.deadlines = { ...DEFAULT_DEADLINES, ...dependencies.deadlines };
   }
 
   register(
@@ -408,14 +448,18 @@ export class ExtensionRegistry {
     let contribution: ExtensionRuntimeContribution | undefined;
     try {
       if (this.destroyed) throw new Error("Extension registry is destroyed");
-      contribution = await extension.activate(host, context);
+      contribution = await this.activate(extension, host, context);
       if (this.destroyed)
         throw new Error("Extension registry was destroyed during activation");
       assertValidContribution(extensionId, contribution);
       this.ensureNoConflicts(extensionId, contribution);
 
       if (existing) {
-        await this.unregister(extensionId);
+        await this.unregister(extensionId).catch((error: unknown) => {
+          // Too slow to stop is no reason to end up with neither version.
+          if (!(error instanceof DeadlineError)) throw error;
+          this.dependencies.onListenerError(error);
+        });
       }
 
       if (this.destroyed)
@@ -457,7 +501,12 @@ export class ExtensionRegistry {
       if (this.extensions.get(extensionId)?.context !== context) {
         releaseSignals();
         try {
-          await deactivateExtension(extension, context, contribution);
+          await deactivateExtension(
+            extension,
+            context,
+            contribution,
+            this.deadlines.cleanupMs,
+          );
         } catch (cleanupError) {
           throw new RegistrationCleanupError(extensionId, error, cleanupError);
         }
@@ -496,9 +545,32 @@ export class ExtensionRegistry {
       registered.extension,
       registered.context,
       registered.contribution,
+      this.deadlines.cleanupMs,
     );
 
     return true;
+  }
+
+  private async activate(
+    extension: RagdollExtension,
+    host: ExtensionHostEnvironment,
+    context: ExtensionContext,
+  ): Promise<ExtensionRuntimeContribution> {
+    const activation = (async () => extension.activate(host, context))();
+    try {
+      return await withDeadline(
+        activation,
+        this.deadlines.activateMs,
+        `Extension '${extension.manifest.id}' took too long to start.`,
+      );
+    } catch (error) {
+      // Nobody is waiting for a late start any more, so stop what it began.
+      if (error instanceof DeadlineError)
+        void activation
+          .then((late) => late.dispose?.())
+          .catch(this.dependencies.onListenerError);
+      throw error;
+    }
   }
 
   has(extensionId: string): boolean {
@@ -590,7 +662,8 @@ export class ExtensionRegistry {
   getToolOwner(
     toolName: string,
   ):
-    { extensionId: string; extensionName: string; effect: ToolEffect } | undefined {
+    | { extensionId: string; extensionName: string; effect: ToolEffect }
+    | undefined {
     const entry = this.toolIndex.get(toolName);
     const owner = entry && this.extensions.get(entry.extensionId);
     return (
@@ -604,33 +677,44 @@ export class ExtensionRegistry {
   }
 
   /** The extension's own wording for approving a call. Validate `args` first. */
-  getToolConfirmation(
+  async getToolConfirmation(
     toolName: string,
     args: Record<string, unknown>,
-  ): string | undefined {
-    return this.toolIndex.get(toolName)?.tool.confirmation?.(args);
+  ): Promise<string | undefined> {
+    const confirmation = this.toolIndex.get(toolName)?.tool.confirmation;
+    if (!confirmation) return undefined;
+    try {
+      return z
+        .string()
+        .trim()
+        .min(1)
+        .parse(await confirmation(args));
+    } catch (error) {
+      // The host still asks, in its own words.
+      this.dependencies.onListenerError(error);
+      return undefined;
+    }
   }
 
   hasTool(toolName: string): boolean {
     return this.toolIndex.has(toolName);
   }
 
-  validateTool(
+  async validateTool(
     toolName: string,
     args: Record<string, unknown>,
-  ): ValidationResult {
+  ): Promise<ValidationResult> {
     const entry = this.toolIndex.get(toolName);
     if (!entry) {
       return { valid: false, error: `Unknown tool: '${toolName}'` };
     }
-    if (entry.tool.validate) {
-      try {
-        return entry.tool.validate(args);
-      } catch (error) {
-        return { valid: false, error: getErrorMessage(error) };
-      }
+    const { validate } = entry.tool;
+    if (!validate) return { valid: true };
+    try {
+      return await validate(args);
+    } catch (error) {
+      return { valid: false, error: getErrorMessage(error) };
     }
-    return { valid: true };
   }
 
   async executeTool(
@@ -643,32 +727,88 @@ export class ExtensionRegistry {
       return { success: false, error: `Unknown tool: '${toolName}'` };
     }
 
-    try {
-      if (entry.tool.validate) {
-        const validation = entry.tool.validate(args);
-        if (!validation.valid) {
-          return {
-            success: false,
-            error: validation.error,
-            retryable: validation.retryable,
-          };
-        }
-      }
-
-      const context: ToolExecutionContext = {
-        extensionId: entry.extensionId,
-        signal: options.signal ?? new AbortController().signal,
-        reportProgress: options.reportProgress ?? (() => {}),
-        input: options.input,
-        metadata: options.metadata,
+    const validation = await this.validateTool(toolName, args);
+    if (!validation.valid) {
+      return {
+        success: false,
+        error: validation.error,
+        retryable: validation.retryable,
       };
-      return await entry.tool.handler(args, context);
+    }
+
+    try {
+      const result = await this.runTool(entry, args, options);
+      const parsed = toolResultSchema.safeParse(result);
+      if (!parsed.success)
+        throw new Error(
+          `Tool '${toolName}' returned an unreadable result: ${z.prettifyError(parsed.error)}`,
+        );
+      return parsed.data;
     } catch (error) {
       return {
         success: false,
         error: getErrorMessage(error),
       };
     }
+  }
+
+  /** Runs a handler that may never settle, ignore the stop signal, or both. */
+  private runTool(
+    { extensionId, tool }: ToolEntry,
+    args: Record<string, unknown>,
+    options: ToolCallOptions,
+  ): Promise<ToolResult> {
+    const { toolMs, stoppedToolMs } = this.deadlines;
+    const name = tool.definition.function.name;
+    const expired = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, expired.signal])
+      : expired.signal;
+
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const allow = (ms: number, message: string) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const error = new DeadlineError(message);
+          signal.removeEventListener("abort", waitForStop);
+          expired.abort(error);
+          reject(error);
+        }, ms);
+      };
+      const waitForWork = () => {
+        if (!signal.aborted)
+          allow(
+            toolMs,
+            `Tool '${name}' stopped responding. It may have finished part of the work, so check before trying again.`,
+          );
+      };
+      const waitForStop = () =>
+        allow(
+          stoppedToolMs,
+          `Tool '${name}' was stopped before it reported a result. It may still finish.`,
+        );
+
+      signal.addEventListener("abort", waitForStop, { once: true });
+      if (signal.aborted) waitForStop();
+      waitForWork();
+      const context: ToolExecutionContext = {
+        extensionId,
+        signal,
+        reportProgress: (progress) => {
+          waitForWork();
+          options.reportProgress?.(progress);
+        },
+        input: options.input,
+        metadata: options.metadata,
+      };
+      void (async () => tool.handler(args, context))()
+        .then(resolve, reject)
+        .finally(() => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", waitForStop);
+        });
+    });
   }
 
   async invokeService(
@@ -725,7 +865,6 @@ export class ExtensionRegistry {
     const registrations = await Promise.allSettled(
       this.pendingRegistrations.values(),
     );
-    const ids = Array.from(this.extensions.keys());
     const errors: unknown[] = [];
     for (const registration of registrations) {
       if (
@@ -735,13 +874,12 @@ export class ExtensionRegistry {
         errors.push(registration.reason.cleanupError);
       }
     }
-    for (const id of ids) {
-      try {
-        // eslint-disable-next-line react-doctor/async-await-in-loop -- Finish each extension's teardown and removal events before tearing down the next one.
-        await this.unregister(id);
-      } catch (error) {
-        errors.push(error);
-      }
+    // Together, so one extension that will not stop delays quitting only once.
+    const removals = await Promise.allSettled(
+      Array.from(this.extensions.keys(), (id) => this.unregister(id)),
+    );
+    for (const removal of removals) {
+      if (removal.status === "rejected") errors.push(removal.reason);
     }
     this.eventBus.clear();
 
@@ -775,6 +913,11 @@ export class ExtensionRegistry {
     if (contribution.tools) {
       for (const tool of contribution.tools) {
         const name = tool.definition.function.name;
+        if (this.dependencies.isReservedToolName?.(name)) {
+          throw new Error(
+            `Tool '${name}' from extension '${extensionId}' uses a name reserved by the app.`,
+          );
+        }
         const existing = this.toolIndex.get(name);
         if (existing && existing.extensionId !== extensionId) {
           throw new Error(
@@ -984,6 +1127,9 @@ export class ExtensionRegistry {
 export interface ExtensionRegistryDependencies {
   now(): number;
   onListenerError(error: unknown): void;
+  /** Names the host uses for its own tools. An extension cannot take them. */
+  isReservedToolName?(name: string): boolean;
+  deadlines?: Partial<ExtensionDeadlines>;
 }
 
 export function createRegistry(

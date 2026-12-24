@@ -19,6 +19,8 @@ export class ExtensionArchiveService {
   ): Promise<void> {
     const response = await this.request(downloadUrl, {
       headers: { "User-Agent": "Lumen-Extension-Installer" },
+      // Covers the whole download: 50 MB at about 170 KB a second.
+      signal: AbortSignal.timeout(5 * 60_000),
     });
     if (!response.ok || !response.body) {
       throw new Error(

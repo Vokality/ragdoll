@@ -1,11 +1,7 @@
 import { afterEach, expect, it, setSystemTime } from "bun:test";
 import {
-  createHostContext,
   createRegistry,
-  type DailySummary,
-  type ExtensionHostEnvironment,
-  type Milestone,
-  type NotificationRequest,
+  formatTime,
   type ToolCallOptions,
 } from "@vokality/ragdoll-extensions";
 import {
@@ -15,85 +11,31 @@ import {
   slotActionRequestSchema,
   type ListPanelSection,
 } from "@vokality/ragdoll-extensions/slots";
+import {
+  createTestHost,
+  failWrites,
+} from "../../ragdoll-extensions/tests/test-host.js";
+import { virtualTimers } from "../../ragdoll-extensions/tests/virtual-timers.js";
 import { createExtension } from "./index.js";
 import { taskStateSchema } from "./task-state-schema.js";
 
 afterEach(() => setSystemTime());
 
-/** Moves the clock and runs the timers that came due, as a host would. */
 function createHost() {
-  let saved: unknown;
-  let failWrites = false;
   let wakes = 0;
-  const timers = new Map<symbol, { callback: () => void; at: number }>();
-  const notifications: NotificationRequest[] = [];
-  const milestones: Milestone[] = [];
-  const errors: string[] = [];
-  let summary: DailySummary | null = null;
-  const context = createHostContext((error) => {
-    throw error;
-  });
-  const host: ExtensionHostEnvironment = {
-    capabilities: new Set([
+  const { timers, pending, advanceTo } = virtualTimers();
+  const { host, context, saved, onWrite, ...recorded } = createTestHost(
+    [
       "storage",
       "logger",
       "timers",
       "lifecycle",
       "notifications",
       "dailyActivity",
-    ]),
-    lifecycle: context.signals.lifecycle,
-    notifications: (notification) => notifications.push(notification),
-    dailyActivity: {
-      publish: (value) => {
-        summary = value;
-      },
-      celebrate: async (event) => {
-        milestones.push(event);
-      },
-    },
-    storage: {
-      read: async () => structuredClone(saved),
-      write: async (_id, _key, value) => {
-        if (failWrites) throw new Error("disk full");
-        saved = structuredClone(value);
-      },
-      delete: async () => {},
-      list: async () => [],
-    },
-    timers: {
-      setTimeout: (callback, delay) => {
-        const handle = Symbol("timer");
-        timers.set(handle, { callback, at: Date.now() + delay });
-        return handle;
-      },
-      clearTimeout: (handle) => {
-        if (typeof handle === "symbol") timers.delete(handle);
-      },
-      setInterval: () => undefined,
-      clearInterval() {},
-    },
-    logger: {
-      debug() {},
-      info() {},
-      warn() {},
-      error: (message) => errors.push(message),
-    },
-  };
+    ],
+    { timers },
+  );
   const settle = () => Bun.sleep(1);
-  async function advanceTo(local: string) {
-    const target = new Date(local).getTime();
-    for (;;) {
-      const [due] = [...timers].sort(([, a], [, b]) => a.at - b.at);
-      if (!due || due[1].at > target) break;
-      const [handle, timer] = due;
-      setSystemTime(Math.max(timer.at, Date.now()));
-      timers.delete(handle);
-      timer.callback();
-      await settle();
-    }
-    setSystemTime(target);
-  }
   async function start() {
     const registry = createRegistry({
       now: Date.now,
@@ -141,20 +83,15 @@ function createHost() {
         args: Record<string, unknown>,
         options?: ToolCallOptions,
       ) => registry.executeTool(name, args, options),
-      tasks: () => taskStateSchema.parse(saved).tasks,
+      tasks: () => taskStateSchema.parse(saved.get("state")).tasks,
     };
   }
   return {
+    ...recorded,
     start,
     advanceTo,
-    timers,
-    notifications,
-    milestones,
-    errors,
-    summary: () => summary,
-    failWrites: (fail: boolean) => {
-      failWrites = fail;
-    },
+    pending,
+    onWrite,
     /** Timers do not run while the device sleeps. */
     wakeAt: async (local: string) => {
       setSystemTime(new Date(local));
@@ -188,7 +125,7 @@ it("notifies once at the chosen time and keeps the task due until it is finished
   });
   expect(app.row("Call the dentist")).toMatchObject({
     section: "active",
-    sublabel: expect.stringMatching(/^Today at 3:00\sPM$/),
+    sublabel: `Today at ${formatTime("15:00")}`,
   });
   await host.advanceTo("2026-12-23T14:59");
   expect(host.notifications).toEqual([]);
@@ -198,7 +135,7 @@ it("notifies once at the chosen time and keeps the task due until it is finished
   expect(host.notifications).toEqual([
     {
       title: "Call the dentist",
-      body: expect.stringMatching(/^Due today at 3:00\sPM$/),
+      body: `Due today at ${formatTime("15:00")}`,
       slotId: "tasks.main",
     },
   ]);
@@ -213,7 +150,7 @@ it("notifies once at the chosen time and keeps the task due until it is finished
   await host.advanceTo("2026-12-26T09:00");
   expect(host.notifications).toHaveLength(1);
   await app.registry.destroy();
-  expect(host.timers.size).toBe(0);
+  expect(host.pending.size).toBe(0);
 });
 
 it("uses tomorrow when today's time has passed and rejects a date that has", async () => {
@@ -317,7 +254,7 @@ it("marks what came due while closed as missed, with one notification", async ()
       { label: "Post letter" },
       {
         label: "Stretch",
-        sublabel: expect.stringMatching(/^Missed today at 12:00\sPM · Daily$/),
+        sublabel: `Missed today at ${formatTime("12:00")} · Daily`,
       },
     ],
   });
@@ -376,7 +313,7 @@ it("moves a finished repeat to its next day and counts each finish once", async 
   expect(app.badge()).toBeNull();
   expect(app.row("Vitamins")).toMatchObject({
     section: "later",
-    sublabel: expect.stringMatching(/^Tomorrow at 10:00\sAM · Daily$/),
+    sublabel: `Tomorrow at ${formatTime("10:00")} · Daily`,
   });
   expect(app.row("Vitamins").onToggle).toBeUndefined();
   await host.advanceTo("2026-12-24T00:01");
@@ -425,7 +362,9 @@ it("sets, changes and turns off a reminder on the card", async () => {
   await app
     .form()
     .onSubmit?.({ date: "2026-12-24", time: "08:00", repeat: "none" });
-  expect(app.row("Pack bags").sublabel).toMatch(/^Tomorrow at 8:00\sAM$/);
+  expect(app.row("Pack bags").sublabel).toBe(
+    `Tomorrow at ${formatTime("08:00")}`,
+  );
 
   await app.row("Pack bags").onClick?.();
   expect(app.form().fields).toMatchObject({
@@ -504,12 +443,12 @@ it("announces nothing until the change is saved, then tries again", async () => 
   const host = createHost();
   const app = await host.start();
   await app.run("addTask", { text: "Tea", reminder: { time: "10:00" } });
-  host.failWrites(true);
+  host.onWrite(failWrites("disk full"));
   await host.advanceTo("2026-12-23T10:00:30");
   expect(host.notifications).toEqual([]);
   expect(host.errors).toHaveLength(1);
   expect(app.row("Tea").section).toBe("active");
-  host.failWrites(false);
+  host.onWrite();
   await host.advanceTo("2026-12-23T10:02");
   expect(host.notifications).toHaveLength(1);
   await app.registry.destroy();

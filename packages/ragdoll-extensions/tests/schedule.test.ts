@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 import {
-  createHostContext,
   describeOccurrence,
   latestOccurrence,
   occurrenceAfter,
   describeSchedule,
+  formatTime,
   isLate,
   scheduledAt,
   settleSchedule,
   scheduleArgsSchema,
   scheduleSchema,
   watchDeadline,
-  type ExtensionHostEnvironment,
   type Schedule,
 } from "../src/index.js";
+import { createTestHost } from "./test-host.js";
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -100,10 +100,13 @@ describe("settling a schedule", () => {
 
   it("labels a schedule and knows when it is late", () => {
     const daily: Schedule = { ...wednesday, repeat: "daily" };
-    expect(describeSchedule(daily, now)).toBe("Today at 9:00 AM · Daily");
-    expect(describeSchedule(wednesday, now, "Due")).toBe(
-      "Due today at 9:00 AM",
+    expect(describeSchedule(daily, now)).toBe(
+      `Today at ${formatTime("09:00")} · Daily`,
     );
+    expect(describeSchedule(wednesday, now, "Due")).toBe(
+      `Due today at ${formatTime("09:00")}`,
+    );
+    expect(formatTime("09:00")).toContain("9:00");
     expect(isLate(wednesday, at("2026-12-23T09:05"))).toBe(false);
     expect(isLate(wednesday, at("2026-12-23T09:06"))).toBe(true);
   });
@@ -176,7 +179,9 @@ describe("occurrences", () => {
     expect(describeOn("2026-12-22")).toStartWith("yesterday at ");
     expect(describeOn("2026-12-23")).toStartWith("today at ");
     expect(describeOn("2026-12-24")).toStartWith("tomorrow at ");
-    expect(describeOn("2026-12-29")).toStartWith("Tuesday at ");
+    expect(describeOn("2026-12-29")).toStartWith(
+      `${new Date("2026-12-29T12:00").toLocaleDateString(undefined, { weekday: "long" })} at `,
+    );
     expect(describeOn("2027-01-08")).toContain("2027");
   });
 });
@@ -184,33 +189,24 @@ describe("occurrences", () => {
 describe("watching a deadline", () => {
   function setup(deadline: number, claim: () => Promise<void>) {
     const timers = new Map<symbol, { callback: () => void; delay: number }>();
-    const errors: string[] = [];
-    const context = createHostContext((error) => {
-      throw error;
-    });
     const state = { deadline: deadline as number | undefined };
-    const host: ExtensionHostEnvironment = {
-      capabilities: new Set(["timers", "logger", "lifecycle"]),
-      lifecycle: context.signals.lifecycle,
-      logger: {
-        debug() {},
-        info() {},
-        warn() {},
-        error: (message) => errors.push(message),
-      },
-      timers: {
-        setTimeout: (callback, delay) => {
-          const handle = Symbol("timer");
-          timers.set(handle, { callback, delay });
-          return handle;
+    const { host, context, errors } = createTestHost(
+      ["timers", "logger", "lifecycle"],
+      {
+        timers: {
+          setTimeout: (callback, delay) => {
+            const handle = Symbol("timer");
+            timers.set(handle, { callback, delay });
+            return handle;
+          },
+          clearTimeout: (handle) => {
+            if (typeof handle === "symbol") timers.delete(handle);
+          },
+          setInterval: () => undefined,
+          clearInterval() {},
         },
-        clearTimeout: (handle) => {
-          if (typeof handle === "symbol") timers.delete(handle);
-        },
-        setInterval: () => undefined,
-        clearInterval() {},
       },
-    };
+    );
     const watch = watchDeadline(host, { next: () => state.deadline, claim });
     const only = () => {
       expect(timers.size).toBe(1);

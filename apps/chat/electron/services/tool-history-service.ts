@@ -5,6 +5,7 @@ import type {
 import {
   conversationViewSchema,
   isToolExecution,
+  replaceEntry,
   persistedToolResultSchema,
   toolExecutionSchema,
   type ConversationEntry,
@@ -71,11 +72,15 @@ export class ToolHistoryService implements AgentToolHistory {
     { request, state }: AgentToolInputRequired,
   ): Promise<readonly ConversationEntry[]> {
     const { conversation } = await this.storage.update((draft) => {
-      startedExecution(draft.conversation, executionId).outcome = {
-        status: "input-required",
-        request,
-        ...(state === undefined ? {} : { state }),
-      };
+      const entry = startedExecution(draft.conversation, executionId);
+      replaceEntry(draft.conversation, entry, {
+        ...entry,
+        outcome: {
+          status: "input-required",
+          request,
+          ...(state === undefined ? {} : { state }),
+        },
+      });
     });
     return conversation;
   }
@@ -109,11 +114,14 @@ export class ToolHistoryService implements AgentToolHistory {
       }).data;
     const { conversation } = await this.storage.update((draft) => {
       const entry = startedExecution(draft.conversation, executionId);
-      entry.outcome = {
-        status: "completed",
-        completedAt: Date.now(),
-        result: persisted,
-      };
+      replaceEntry(draft.conversation, entry, {
+        ...entry,
+        outcome: {
+          status: "completed",
+          completedAt: Date.now(),
+          result: persisted,
+        },
+      });
       if (view) draft.conversation.push(view);
     });
     return conversation;

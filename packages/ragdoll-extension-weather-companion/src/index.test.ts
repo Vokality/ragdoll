@@ -1,5 +1,6 @@
 import { expect, it, setSystemTime } from "bun:test";
 import { companionHost } from "../../ragdoll-extensions/tests/companion-host.js";
+import { virtualTimers } from "../../ragdoll-extensions/tests/virtual-timers.js";
 import { createExtension } from "./index.js";
 
 function forecast() {
@@ -103,14 +104,63 @@ it("waits for a city, keeps the last good forecast offline, and respects power a
     });
     expect(requests).toHaveLength(4);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(host.notifications).toEqual(["Paris, France"]);
+    expect(host.notifications).toMatchObject([{ title: "Paris, France" }]);
     await restored
       .panel()
       .actions?.find((a) => a.id === "refresh")
       ?.onClick();
-    expect(host.notifications).toEqual(["Paris, France"]);
+    expect(host.notifications).toMatchObject([{ title: "Paris, France" }]);
     await restored.stop?.();
     expect(host.scheduled.size).toBe(0);
+  } finally {
+    setSystemTime();
+  }
+});
+
+it("keeps the saved forecast and explains a background update that fails", async () => {
+  setSystemTime(new Date(2026, 11, 1, 0));
+  try {
+    const clock = virtualTimers();
+    const host = companionHost({}, clock.timers);
+    let answer = () => Response.json(forecast());
+    const { panel, stop } = await host.start(
+      createExtension({
+        request: async (url) =>
+          url.includes("geocoding-api")
+            ? Response.json({
+                results: [
+                  {
+                    name: "Paris",
+                    country: "France",
+                    id: 1,
+                    latitude: 48.86,
+                    longitude: 2.35,
+                  },
+                ],
+              })
+            : answer(),
+      }),
+    );
+    host.context.update({
+      appWindow: { focused: true, visibility: "visible" },
+      connectivity: { link: "available", cost: "unmetered" },
+    });
+    await panel().onSubmit?.("Paris");
+    await panel().items?.[0]?.onClick?.();
+    for (const failed of [
+      () => new Response("<html>", { status: 200 }),
+      () => new Response("Busy", { status: 503 }),
+    ]) {
+      answer = failed;
+      await clock.advanceTo(new Date(Date.now() + 65 * 60_000).toISOString());
+      expect(panel().status?.label).toBe("Update failed · saved data");
+      const source = panel().items?.find(({ id }) => id === "source");
+      expect(source?.sublabel).toMatch(/Try again/);
+      expect(source?.sublabel).not.toMatch(/Error|token|JSON/);
+      expect(panel().scene?.caption?.label).toContain("20°C");
+    }
+    await stop?.();
+    expect(clock.pending.size).toBe(0);
   } finally {
     setSystemTime();
   }

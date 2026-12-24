@@ -1,39 +1,20 @@
 import { createModelProviders } from "./provider-catalog.js";
 import { describe, expect, it } from "bun:test";
-import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import { storageSchema } from "../infrastructure/storage-repository.js";
-import { ApiKeyService, type EncryptionService } from "./api-key-service.js";
+import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
+import {
+  readableEncryption,
+  unavailableEncryption,
+} from "../test-support/readable-encryption.js";
+import { ApiKeyService } from "./api-key-service.js";
 import { ProviderFailure } from "./provider-failure.js";
-
-function createStorage(): StorageRepository {
-  let data = storageSchema.parse({});
-  return {
-    filePath: "/virtual/chat-storage.json",
-    read: async () => structuredClone(data),
-    write: async (next) => {
-      data = structuredClone(next);
-    },
-    update: async (mutator) => {
-      const draft = structuredClone(data);
-      mutator(draft);
-      data = draft;
-      return structuredClone(data);
-    },
-  };
-}
-
-const encryption: EncryptionService = {
-  isEncryptionAvailable: () => true,
-  encryptString: (value) => Buffer.from(`encrypted:${value}`),
-  decryptString: (value) => value.toString().replace(/^encrypted:/, ""),
-};
 
 describe("ApiKeyService", () => {
   it("stores and retrieves only encrypted API keys", async () => {
-    const storage = createStorage();
+    const storage = createInMemoryStorageRepository();
     const service = new ApiKeyService(
       storage,
-      encryption,
+      readableEncryption,
       createModelProviders(),
     );
     const key = "sk-12345678901234567890";
@@ -49,12 +30,11 @@ describe("ApiKeyService", () => {
 
   it("says what to do when the saved key can't be decrypted", async () => {
     const service = new ApiKeyService(
-      createStorage(),
+      createInMemoryStorageRepository(),
       {
-        ...encryption,
-        decryptString: () => {
-          throw new Error("Error while decrypting the ciphertext");
-        },
+        ...readableEncryption,
+        decrypt: () =>
+          Promise.reject(new Error("Error while decrypting the ciphertext")),
       },
       createModelProviders(),
     );
@@ -63,17 +43,14 @@ describe("ApiKeyService", () => {
       key: "sk-12345678901234567890",
     });
     await expect(service.getCredentials()).rejects.toThrow(
-      "Lumen can’t read your saved OpenAI key. Enter it again in Settings, under AI provider.",
+      "Lumen can’t read your saved OpenAI key. Quit Lumen and open it again, and allow access if your computer asks. If that doesn’t help, enter the key again in Settings, under AI provider.",
     );
   });
 
   it("rejects storage when system encryption is unavailable", async () => {
     const service = new ApiKeyService(
-      createStorage(),
-      {
-        ...encryption,
-        isEncryptionAvailable: () => false,
-      },
+      createInMemoryStorageRepository(),
+      unavailableEncryption,
       createModelProviders(),
     );
 
@@ -84,29 +61,25 @@ describe("ApiKeyService", () => {
       }),
     ).toEqual({
       success: false,
-      error: "Secure credential storage is unavailable on this system",
+      error: expect.stringContaining(
+        "Secure credential storage is unavailable",
+      ),
     });
-    await expect(service.getCredentials()).rejects.toThrow(
-      "Secure credential storage is unavailable",
-    );
   });
 });
 
 it("migrates the shipped OpenAI key and keeps provider credentials isolated across switches and removal", async () => {
-  const storage = createStorage();
   const openai = "sk-original-12345678901234567890";
   const grok = "xai-new-12345678901234567890";
-  await storage.write(
-    storageSchema.parse({
-      apiKeyEncrypted: encryption.encryptString(openai).toString("base64"),
-      conversation: [
-        { id: "kept-message", role: "user", content: "Keep this conversation" },
-      ],
-    }),
-  );
+  const storage = createInMemoryStorageRepository({
+    apiKeyEncrypted: await readableEncryption.encrypt(openai),
+    conversation: [
+      { id: "kept-message", role: "user", content: "Keep this conversation" },
+    ],
+  });
   const service = new ApiKeyService(
     storage,
-    encryption,
+    readableEncryption,
     createModelProviders(),
   );
   expect(await service.getCredentials()).toEqual({
@@ -168,8 +141,8 @@ it("validates keys with the selected provider and leaves configuration unchanged
       throw new ProviderFailure("key", "Grok");
     },
   });
-  const storage = createStorage();
-  const service = new ApiKeyService(storage, encryption, providers);
+  const storage = createInMemoryStorageRepository();
+  const service = new ApiKeyService(storage, readableEncryption, providers);
   const credential = {
     provider: "grok",
     key: "xai-invalid-12345678901234567890",

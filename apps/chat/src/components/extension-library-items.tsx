@@ -140,11 +140,8 @@ function Manage({
           aria-label={
             (confirm.isArmed ? "Confirm removal of " : "Remove ") + item.name
           }
-          onClick={() => {
-            if (confirm.isArmed) {
-              confirm.disarm();
-              void extensions.uninstall(item.id);
-            } else confirm.arm();
+          onClick={(event) => {
+            if (confirm.press(event)) void extensions.uninstall(item.id);
           }}
         >
           {confirm.isArmed ? "Confirm removal" : "Remove"}
@@ -317,8 +314,9 @@ export function ExtensionDetails({
         <>
           <Access manifest={listing} />
           <p>
-            Requires Lumen {listing.minLumenVersion} or later. Extensions run
-            inside Lumen and can access more than the capabilities listed here.
+            Requires Lumen {listing.minLumenVersion} or later. Extensions can’t
+            read files on this computer, but they can send what you share with
+            them to any public server.
           </p>
           {!saved && (
             <Button

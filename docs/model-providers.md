@@ -19,6 +19,8 @@ OpenAI and Grok use the same Responses adapter through the OpenAI JavaScript SDK
 
 Both providers use `store: false`. OpenAI includes encrypted reasoning automatically and Lumen preserves assistant message phases. For Grok, Lumen explicitly requests encrypted reasoning and omits phases from saved history. Hosted search uses the same provider and credentials as the main turn. Numeric citation labels from xAI become source hostnames before reaching the renderer.
 
+A reply must start within 45 seconds, plus time to upload the chat’s pictures, with two more tries. It may pause for up to 90 seconds before Lumen reports that the connection dropped. The text received so far is kept. Checking a key takes at most 15 seconds.
+
 To add a provider, add its stable ID to `apps/chat/shared/model-provider.ts` and register a `ModelProvider` in `apps/chat/electron/services/provider-catalog.ts`. A provider with a different protocol implements the same session and search interfaces. The agent loop, extension packages, conversation persistence, and renderer do not need that provider's SDK. This boundary lives inside Lumen; it does not add dependencies to the character or extension frameworks.
 
 ## References and verification

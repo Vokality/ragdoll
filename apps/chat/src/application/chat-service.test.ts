@@ -37,9 +37,6 @@ function createGateway() {
     answerQuestion: async () => ({ success: true }),
     subscribeToStreaming: (handlers) => {
       streamingHandlers = handlers;
-      return () => {
-        streamingHandlers = null;
-      };
     },
     onFunctionCall: () => () => undefined,
   };
@@ -53,59 +50,6 @@ function createGateway() {
 }
 
 describe("ChatService", () => {
-  it("recovers a completed response after a subscription gap without sending it again", async () => {
-    const testGateway = createGateway();
-    const completion = Promise.withResolvers<ChatSendResult>();
-    let persisted = false;
-    let sends = 0;
-    testGateway.gateway.sendMessage = () => {
-      sends++;
-      return completion.promise;
-    };
-    testGateway.gateway.fetchConversation = async () =>
-      persisted
-        ? [
-            { id: "user-hi", role: "user", content: "Hi" },
-            {
-              id: "assistant-complete-answer",
-              role: "assistant",
-              content: "Complete answer",
-            },
-          ]
-        : [{ id: "user-hi", role: "user", content: "Hi" }];
-    const service = new ChatService(testGateway.gateway, {
-      theme: "default",
-      variant: "human",
-    });
-    await service.start();
-    const send = service.sendMessage(textDraft("Hi"));
-    const retiredHandlers = testGateway.getStreamingHandlers();
-    retiredHandlers?.onText("Complete", "assistant-complete-answer");
-    service.stop();
-    await service.start();
-    retiredHandlers?.onText(" stale", "assistant-complete-answer");
-    retiredHandlers?.onStreamEnd();
-    expect(service.getSnapshot().isLoading).toBe(true);
-    persisted = true;
-    completion.resolve({ success: true });
-    await send;
-    expect(sends).toBe(1);
-    expect(service.getSnapshot()).toMatchObject({
-      isLoading: false,
-      isStreaming: false,
-      error: null,
-      visibleItems: [
-        { id: "user-hi", role: "user", content: "Hi" },
-        {
-          id: "assistant-complete-answer",
-          role: "assistant",
-          content: "Complete answer",
-        },
-      ],
-    });
-    service.stop();
-  });
-
   it.each<ChatSendResult>([
     { success: true },
     { success: false, error: "Old failure" },
@@ -136,62 +80,68 @@ describe("ChatService", () => {
         isStreaming: true,
         error: null,
       });
-      expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({ content: "New answer" });
+      expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({
+        content: "New answer",
+      });
       current.resolve({ success: true });
       await second;
       expect(service.getSnapshot().isLoading).toBe(false);
-      service.stop();
     },
   );
 
-  it("conversation recovery does not overwrite a newer live projection", async () => {
+  it("shows a message at once, and once only when it is saved", async () => {
     const testGateway = createGateway();
     const completion = Promise.withResolvers<ChatSendResult>();
-    const recovery =
-      Promise.withResolvers<
-        Awaited<ReturnType<ChatGateway["fetchConversation"]>>
-      >();
-    const recoveryStarted = Promise.withResolvers<void>();
-    let reads = 0;
-    testGateway.gateway.sendMessage = () => completion.promise;
-    testGateway.gateway.fetchConversation = () => {
-      if (++reads < 3) return Promise.resolve([]);
-      recoveryStarted.resolve();
-      return recovery.promise;
+    let request: Parameters<ChatGateway["sendMessage"]>[0] | undefined;
+    testGateway.gateway.sendMessage = (message) => {
+      request = message;
+      return completion.promise;
     };
     const service = new ChatService(testGateway.gateway, {
       theme: "default",
       variant: "human",
     });
     await service.start();
-    const send = service.sendMessage(textDraft("Hi"));
-    service.stop();
-    await service.start();
+    const references = [
+      { title: "Groceries", label: "Notes", icon: "bookmark" as const },
+    ];
+    const shown = () => service.getSnapshot().visibleItems.slice(1);
+    const send = service.sendMessage(textDraft("Hi"), { references });
+    if (!request || !("content" in request)) throw new Error("Not sent");
+    const sent = {
+      id: request.id,
+      role: "user" as const,
+      content: "Hi",
+      references,
+    };
+    expect(shown()).toEqual([sent]);
+    // A background reply can finish first. The message stays below it.
+    const hello: ChatMessage = { id: "hello", role: "assistant", content: "" };
+    const update = { ...hello, id: "update", content: "Timer done" };
+    testGateway.getStreamingHandlers()?.onConversationChanged([hello, update]);
+    expect(shown()).toEqual([update, sent]);
+    testGateway
+      .getStreamingHandlers()
+      ?.onConversationChanged([hello, update, sent]);
+    expect(shown()).toEqual([update, sent]);
     completion.resolve({ success: true });
-    await recoveryStarted.promise;
-    testGateway.getStreamingHandlers()?.onConversationChanged([
-      {
-        id: "assistant-newer-event-reply",
-        role: "assistant",
-        content: "Newer event reply",
-      },
-    ]);
-    recovery.resolve([
-      {
-        id: "assistant-older-recovered-reply",
-        role: "assistant",
-        content: "Older recovered reply",
-      },
-    ]);
     await send;
-    expect(service.getSnapshot().visibleItems).toEqual([
-      {
-        id: "assistant-newer-event-reply",
-        role: "assistant",
-        content: "Newer event reply",
-      },
-    ]);
-    service.stop();
+    expect(shown()).toEqual([update, sent]);
+  });
+
+  it("takes a message off the screen when it was not sent", async () => {
+    const testGateway = createGateway();
+    testGateway.gateway.sendMessage = async () => ({
+      success: false,
+      error: "Stopped before the message was sent.",
+    });
+    const service = new ChatService(testGateway.gateway, {
+      theme: "default",
+      variant: "human",
+    });
+    await service.start();
+    await service.sendMessage(textDraft("Hi"));
+    expect(service.getSnapshot().visibleItems).toHaveLength(1);
   });
 
   it("late hydration preserves a saved theme while loading the untouched variant", async () => {
@@ -213,7 +163,6 @@ describe("ChatService", () => {
       theme: "alien",
       variant: "einstein",
     });
-    service.stop();
   });
 
   it("late hydration preserves a saved variant while loading the untouched theme", async () => {
@@ -235,7 +184,6 @@ describe("ChatService", () => {
       theme: "robot",
       variant: "human",
     });
-    service.stop();
   });
 
   it("owns hydration and the main-process conversation projection outside React", async () => {
@@ -261,7 +209,9 @@ describe("ChatService", () => {
     testGateway
       .getStreamingHandlers()
       ?.onText("Hello back", "assistant-hello-back");
-    expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({ content: "Hello back" });
+    expect(service.getSnapshot().visibleItems.at(-1)).toMatchObject({
+      content: "Hello back",
+    });
     testGateway.getStreamingHandlers()?.onStreamEnd();
     testGateway.getStreamingHandlers()?.onConversationChanged([
       { id: "assistant-hello", role: "assistant", content: "Hello" },
@@ -275,8 +225,6 @@ describe("ChatService", () => {
       role: "assistant",
       content: "Hello back",
     });
-    service.stop();
-    expect(testGateway.getStreamingHandlers()).toBeNull();
   });
 
   it("hands off the streamed reply without a blank frame or duplicate", async () => {
@@ -318,8 +266,6 @@ describe("ChatService", () => {
     expect(assistantMessages).toEqual([
       { id: "assistant-hello-back", role: "assistant", content: "Hello back" },
     ]);
-
-    service.stop();
   });
 
   it("hands off inline streamed citations to structured persisted sources without duplicating the response", async () => {
@@ -349,7 +295,6 @@ describe("ChatService", () => {
       { id: "user-search", role: "user", content: "Search" },
       response,
     ]);
-    service.stop();
   });
 
   it("forwards stopStreaming to the gateway only while a turn is in flight", async () => {
@@ -367,56 +312,35 @@ describe("ChatService", () => {
     expect(service.getSnapshot().isLoading).toBe(true);
     await service.stopStreaming();
     expect(testGateway.getCancelCount()).toBe(1);
-
-    service.stop();
   });
 });
 
-it("ignores hydration from a stopped React subscription after restart", async () => {
+it("can stop a reply that was running before the window reloaded", async () => {
   const testGateway = createGateway();
-  const oldSettings =
-    Promise.withResolvers<Awaited<ReturnType<ChatGateway["fetchSettings"]>>>();
-  let fetchCount = 0;
-  testGateway.gateway.fetchSettings = () =>
-    ++fetchCount === 1
-      ? oldSettings.promise
-      : Promise.resolve({ theme: "default", variant: "human" });
   const service = new ChatService(testGateway.gateway, {
     theme: "default",
     variant: "human",
   });
-  const firstStart = service.start();
-  service.stop();
   await service.start();
-  oldSettings.resolve({ theme: "robot", variant: "einstein" });
-  await firstStart;
-  expect(service.getSnapshot().settings).toEqual({
-    theme: "default",
-    variant: "human",
+  testGateway.getStreamingHandlers()?.onText("and the dragon", "running");
+  expect(service.getSnapshot().isLoading).toBe(true);
+  await service.stopStreaming();
+  expect(testGateway.getCancelCount()).toBe(1);
+  testGateway.getStreamingHandlers()?.onStreamEnd();
+  expect(service.getSnapshot()).toMatchObject({
+    isLoading: false,
+    isStreaming: false,
   });
-  service.stop();
-});
-
-it("ignores errors from hydration that completed after unmount", async () => {
-  const testGateway = createGateway();
-  const settings =
-    Promise.withResolvers<Awaited<ReturnType<ChatGateway["fetchSettings"]>>>();
-  testGateway.gateway.fetchSettings = () => settings.promise;
-  const service = new ChatService(testGateway.gateway, {
-    theme: "default",
-    variant: "human",
-  });
-  const started = service.start();
-  service.stop();
-  settings.reject(new Error("Late failure"));
-  await started;
-  expect(service.getSnapshot().error).toBeNull();
 });
 
 it("keeps loading during work after a completed acknowledgment and renders the answer separately", async () => {
   const testGateway = createGateway();
   const done = Promise.withResolvers<ChatSendResult>();
-  testGateway.gateway.sendMessage = () => done.promise;
+  const user: ChatMessage = { id: "", role: "user", content: "Check" };
+  testGateway.gateway.sendMessage = (message) => {
+    if ("content" in message) user.id = message.id;
+    return done.promise;
+  };
   const service = new ChatService(testGateway.gateway, {
     theme: "default",
     variant: "human",
@@ -424,11 +348,6 @@ it("keeps loading during work after a completed acknowledgment and renders the a
   await service.start();
   const sending = service.sendMessage(textDraft("Check"));
   const handlers = testGateway.getStreamingHandlers();
-  const user = {
-    id: "user-check",
-    role: "user",
-    content: "Check",
-  } satisfies ChatMessage;
   const ack = {
     id: "assistant-i-ll-check",
     role: "assistant",
@@ -460,7 +379,6 @@ it("keeps loading during work after a completed acknowledgment and renders the a
     isStreaming: false,
     visibleItems: [user, ack, final],
   });
-  service.stop();
 });
 
 it("uses message identity to preserve repeated replies and hand off normalized text", async () => {
@@ -489,7 +407,6 @@ it("uses message identity to preserve repeated replies and hand off normalized t
   ).toEqual([earlier.id, final.id]);
   handlers?.onConversationChanged([earlier, final]);
   expect(service.getSnapshot().visibleItems).toEqual([earlier, final]);
-  service.stop();
 });
 
 it("does not restore cleared messages from a slow initial snapshot", async () => {
@@ -505,7 +422,6 @@ it("does not restore cleared messages from a slow initial snapshot", async () =>
   history.resolve([{ id: "stale", role: "user", content: "Already cleared" }]);
   await starting;
   expect(service.getSnapshot().visibleItems).toEqual([]);
-  service.stop();
 });
 
 it("clears a failure for good, and still reports it if it happens again", async () => {
@@ -525,11 +441,35 @@ it("clears a failure for good, and still reports it if it happens again", async 
   expect(service.getSnapshot().error).toBe(failure);
 
   service.clearError();
-  service.stop();
-  await service.start();
   expect(service.getSnapshot().error).toBeNull();
 
   await service.sendMessage(textDraft("Hello again"));
   expect(service.getSnapshot().error).toBe(failure);
-  service.stop();
+});
+
+it("says when the conversation is in place, so that only new replies are announced", async () => {
+  const settings = { theme: "default", variant: "human" } as const;
+  const loaded = new ChatService(createGateway().gateway, settings);
+  expect(loaded.getSnapshot().isReady).toBe(false);
+  await loaded.start();
+  expect(loaded.getSnapshot().isReady).toBe(true);
+
+  const { gateway, getStreamingHandlers: handlers } = createGateway();
+  const failed = new ChatService(
+    {
+      ...gateway,
+      fetchConversation: () => Promise.reject(new Error("Unreadable")),
+    },
+    settings,
+  );
+  await failed.start();
+  expect(failed.getSnapshot()).toMatchObject({
+    isReady: false,
+    error: "Unreadable",
+  });
+  // Saving the next message brings the earlier ones. None of them is new.
+  handlers()?.onConversationChanged([
+    { id: "old", role: "assistant", content: "Earlier" },
+  ]);
+  expect(failed.getSnapshot().isReady).toBe(true);
 });
