@@ -81,13 +81,13 @@ Open **Cards** to use any companion directly. All four start enabled. Turning a 
 
 ### Weather
 
-Search for a city or postal code and select a match. Use **Places** to switch among five saved cities, remove a city or enable rain and storm notices. Open **7 days** or **Hourly** for the next week or 24 hours in the city’s time zone. Notices cover precipitation in the next four hours. Check official warnings for hazardous conditions.
+Search for a city or postal code and select a match, or ask Lumen in chat to save, switch, list or remove saved cities (up to five; Lumen asks before removing one). Use **Places** to switch among saved cities, remove a city or enable rain and storm notices. Open **7 days** or **Hourly** for the next week or 24 hours in the city’s time zone. Notices cover precipitation in the next four hours. Check official warnings for hazardous conditions.
 
 Search sends the text you enter to [Open-Meteo](https://open-meteo.com/). Forecast requests send the selected coordinates. The default service is for [non-commercial use](https://open-meteo.com/en/terms). Place names come from [GeoNames](https://www.geonames.org/). [Saved forecasts remain available offline](./troubleshooting.md#the-weather-looks-out-of-date).
 
 ### Habits
 
-Add a daily routine, then select it to choose weekdays or weekends. Tick the box to record today and select it again to undo. Rest days preserve your streak. You can also ask Lumen to rename a habit, change its days or remove it. Renaming keeps your streak, and Lumen asks before removing. The optional 9 am reminder only fires when something is due.
+Add a daily routine, then select it to choose weekdays, weekends or specific days of the week. Tick the box to record today and select it again to undo. Rest days preserve your streak. You can also ask Lumen to add a habit on specific days (such as Monday, Wednesday and Friday), rename a habit, change its days or remove it. Renaming keeps your streak, and Lumen asks before removing. The optional 9 am reminder only fires when something is due.
 
 ### Virtual garden
 

@@ -1,9 +1,13 @@
 import {
   getForecast,
+  findMatchingPlace,
   findPlaces,
+  NO_MATCHES_ERROR,
   outlook,
+  placeMatchesHint,
   placeSchema,
   forecastSchema,
+  SERVICE_UNAVAILABLE_ERROR,
   type Forecast,
   type Place,
   type WeatherRequest,
@@ -45,10 +49,11 @@ export function createExtension(config?: {
     createRuntime: (host) => createRuntime(host, config?.request ?? fetch),
   });
 }
+const MAX_CITIES = 5;
 const stateSchema = z.strictObject({
   cities: z
     .array(z.strictObject({ place: placeSchema, forecast: forecastSchema }))
-    .max(5),
+    .max(MAX_CITIES),
   unit: z.enum(["C", "F"]),
   alerts: z.boolean(),
   lastAlert: z.string().optional(),
@@ -62,8 +67,12 @@ const labels = {
   snow: "Snow",
 };
 const city = z.string().trim().min(2, "Enter at least two letters.").max(80);
+const region = z.string().trim().min(1).max(80);
+const savedCityName = z.string().trim().min(1).max(180);
+type SavedCity = z.infer<typeof stateSchema>["cities"][number];
 const hour = (time: string) => time.slice(11);
 const source = "Open-Meteo · GeoNames";
+
 /** Whether the message was written for people, unlike a parsing or network failure. */
 function isExplained(error: unknown): error is Error {
   return (
@@ -71,7 +80,17 @@ function isExplained(error: unknown): error is Error {
     !(error instanceof z.ZodError) &&
     !(error instanceof TypeError) &&
     !(error instanceof SyntaxError) &&
-    error.name !== "TimeoutError"
+    error.name !== "TimeoutError" &&
+    error.name !== "AbortError"
+  );
+}
+
+/** Back off background retries only when the remote service failed, not on user input errors. */
+function isServiceFailure(error: unknown): boolean {
+  return (
+    !isExplained(error) ||
+    error.message === SERVICE_UNAVAILABLE_ERROR ||
+    error.message === "Incomplete hourly forecast. Try again later."
   );
 }
 async function createRuntime(
@@ -123,41 +142,108 @@ async function createRuntime(
       .filter(Boolean)
       .join(" · ");
   }
-  function requireNetwork() {
+  function combinedSignal(signal?: AbortSignal) {
+    return signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
+  }
+  function requireNetwork(signal?: AbortSignal) {
     if (offline()) throw new Error("You’re offline. Try again when connected.");
     lifetime.signal.throwIfAborted();
+    if (signal?.aborted) throw new Error("Weather request cancelled.");
+  }
+  function savedCitiesSummary() {
+    return store.get().cities.map(({ place }, index) => ({
+      name: place.name,
+      current: index === 0,
+    }));
+  }
+  async function resolvePlace(
+    query: string,
+    regionHint: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ place: Place; otherMatches: string[] }> {
+    const comma = query.indexOf(",");
+    let searchQuery = query;
+    let filter = regionHint;
+    if (!regionHint && comma > 0) {
+      const cityPart = query.slice(0, comma).trim();
+      const restPart = query.slice(comma + 1).trim();
+      if (cityPart.length >= 2 && restPart.length > 0) {
+        searchQuery = cityPart;
+        filter = restPart;
+      }
+    }
+    let places: Place[];
+    try {
+      places = await findPlaces(request, searchQuery, signal);
+    } catch (error) {
+      if (
+        searchQuery !== query &&
+        error instanceof Error &&
+        error.message === NO_MATCHES_ERROR
+      ) {
+        places = await findPlaces(request, query, signal);
+        filter = undefined;
+      } else {
+        throw error;
+      }
+    }
+    const candidates = filter
+      ? places.filter((place) => placeMatchesHint(place.name, filter))
+      : places;
+    const [place] = candidates;
+    if (!place) {
+      throw new Error(
+        `No match for “${searchQuery}” in “${filter}”. Matches: ${places.map(({ name }) => name).join("; ")}.`,
+      );
+    }
+    return {
+      place,
+      otherMatches: places
+        .filter((candidate) => candidate.id !== place.id)
+        .map(({ name }) => name),
+    };
   }
   /** Forecast for a city that isn't saved, for the assistant only. */
-  async function lookUp(query: string) {
-    requireNetwork();
+  async function lookUp(
+    query: string,
+    regionHint: string | undefined,
+    signal?: AbortSignal,
+  ) {
+    requireNetwork(signal);
+    const activeSignal = combinedSignal(signal);
     try {
-      const [place, ...others] = await findPlaces(
-        request,
+      const { place, otherMatches } = await resolvePlace(
         query,
-        lifetime.signal,
+        regionHint,
+        activeSignal,
       );
       return {
         location: place.name,
-        otherMatches: others.map(({ name }) => name),
+        otherMatches,
         cached: false,
-        ...(await getForecast(request, place, lifetime.signal)),
+        ...(await getForecast(request, place, activeSignal)),
         source,
       };
     } catch (error) {
+      if (signal?.aborted) throw new Error("Weather request cancelled.");
       if (isExplained(error)) throw error;
       throw new Error("The weather service didn’t answer. Try again.");
     }
   }
-  async function run(operation: () => Promise<void>) {
+  async function run<T>(
+    operation: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (busy) throw new Error("Please wait for the current weather update.");
-    requireNetwork();
+    requireNetwork(signal);
     busy = true;
     problem = "";
     render();
     try {
-      await operation();
+      return await operation();
     } catch (error) {
-      retryAt = Date.now() + 300000;
+      if (signal?.aborted) throw new Error("Weather request cancelled.");
+      if (isServiceFailure(error)) retryAt = Date.now() + 300000;
       if (isExplained(error)) throw error;
       throw new Error(
         "Weather unavailable. Your saved forecast is unchanged. Try again.",
@@ -167,35 +253,140 @@ async function createRuntime(
       if (!lifetime.signal.aborted) render();
     }
   }
+  async function commitPlace(
+    place: Place,
+    forecast: Forecast,
+    background: boolean,
+  ) {
+    const { rain } = outlook(forecast);
+    const key = place.id + ":" + forecast.time.slice(0, 10) + ":" + rain?.sky;
+    let notify = false;
+    await store.update((old) => {
+      const other = old.cities.filter((c) => c.place.id !== place.id);
+      if (other.length >= MAX_CITIES)
+        throw new Error("Remove a saved city before adding another.");
+      notify = !!rain && old.alerts && old.lastAlert !== key;
+      return {
+        ...old,
+        cities: [{ place, forecast }, ...other],
+        lastAlert: notify ? key : old.lastAlert,
+      };
+    });
+    if (!background) {
+      view = "today";
+      search = undefined;
+    }
+    retryAt = 0;
+    if (notify && !lifetime.signal.aborted)
+      host.notifications?.({
+        title: place.name,
+        body: describe(forecast) + " local time.",
+      });
+  }
   async function select(place: Place, background = false) {
     await run(async () => {
       const forecast = await getForecast(request, place, lifetime.signal);
       lifetime.signal.throwIfAborted();
-      const { rain } = outlook(forecast);
-      const key = place.id + ":" + forecast.time.slice(0, 10) + ":" + rain?.sky;
-      let notify = false;
-      await store.update((old) => {
-        const other = old.cities.filter((c) => c.place.id !== place.id);
-        if (other.length >= 5)
-          throw new Error("Remove a saved city before adding another.");
-        notify = !!rain && old.alerts && old.lastAlert !== key;
-        return {
-          ...old,
-          cities: [{ place, forecast }, ...other],
-          lastAlert: notify ? key : old.lastAlert,
-        };
-      });
-      if (!background) {
-        view = "today";
-        search = undefined;
-      }
-      retryAt = 0;
-      if (notify && !lifetime.signal.aborted)
-        host.notifications?.({
-          title: place.name,
-          body: describe(forecast) + " local time.",
-        });
+      await commitPlace(place, forecast, background);
     });
+  }
+  async function activateSavedCity(placeId: number): Promise<SavedCity> {
+    if (busy) throw new Error("Wait for the current update to finish.");
+    let activated: SavedCity | undefined;
+    await store.update((old) => {
+      const target = old.cities.find((c) => c.place.id === placeId);
+      if (!target) throw new Error("That city is no longer saved.");
+      activated = target;
+      return {
+        ...old,
+        cities: [target, ...old.cities.filter((c) => c.place.id !== placeId)],
+      };
+    });
+    problem = "";
+    retryAt = 0;
+    navigate("today");
+    if (!activated) throw new Error("That city is no longer saved.");
+    return activated;
+  }
+  async function saveCity(
+    query: string,
+    regionHint: string | undefined,
+    signal?: AbortSignal,
+  ) {
+    if (signal?.aborted) throw new Error("Weather request cancelled.");
+    if (offline()) {
+      const match = findMatchingPlace(store.get().cities, query, regionHint);
+      if (match.status === "found") {
+        const target = await activateSavedCity(match.entry.place.id);
+        return {
+          location: target.place.name,
+          otherMatches: [],
+          savedCities: savedCitiesSummary(),
+          cached: true,
+          ...target.forecast,
+          source,
+        };
+      }
+      if (match.status === "ambiguous")
+        throw new Error(
+          `Multiple saved cities match “${query}”: ${match.matches.join("; ")}. Pass the full saved name.`,
+        );
+      throw new Error("You’re offline. Try again when connected.");
+    }
+    return run(async () => {
+      const activeSignal = combinedSignal(signal);
+      const { place, otherMatches } = await resolvePlace(
+        query,
+        regionHint,
+        activeSignal,
+      );
+      if (
+        store.get().cities.filter((c) => c.place.id !== place.id).length >=
+        MAX_CITIES
+      ) {
+        throw new Error("Remove a saved city before adding another.");
+      }
+      const forecast = await getForecast(request, place, activeSignal);
+      activeSignal.throwIfAborted();
+      await commitPlace(place, forecast, false);
+      return {
+        location: place.name,
+        otherMatches,
+        savedCities: savedCitiesSummary(),
+        cached: false,
+        ...forecast,
+        source,
+      };
+    }, signal);
+  }
+  async function removeCity(query: string) {
+    if (busy) throw new Error("Wait for the current weather update to finish.");
+    let removed = "";
+    let removedCurrent = false;
+    await store.update((old) => {
+      const match = findMatchingPlace(old.cities, query);
+      if (match.status === "missing")
+        throw new Error(`No saved city matches “${query}”.`);
+      if (match.status === "ambiguous")
+        throw new Error(
+          `Multiple saved cities match “${query}”: ${match.matches.join("; ")}. Pass the full saved name.`,
+        );
+      removed = match.entry.place.name;
+      removedCurrent = old.cities[0]?.place.id === match.entry.place.id;
+      return {
+        ...old,
+        cities: old.cities.filter((c) => c.place.id !== match.entry.place.id),
+      };
+    });
+    if (!store.get().cities.length) navigate("places");
+    else {
+      if (removedCurrent && view !== "places") navigate("today");
+      refresh();
+    }
+    return {
+      removed,
+      cities: savedCitiesSummary(),
+    };
   }
   function navigate(next: typeof view) {
     view = next;
@@ -236,17 +427,7 @@ async function createRuntime(
           label: place.name,
           actionLabel: current?.place.id === place.id ? "Current" : "Show",
           onClick: async () => {
-            if (busy) throw new Error("Wait for the current update to finish.");
-            problem = "";
-            retryAt = 0;
-            await store.update((old) => ({
-              ...old,
-              cities: [
-                ...old.cities.filter((c) => c.place.id === place.id),
-                ...old.cities.filter((c) => c.place.id !== place.id),
-              ],
-            }));
-            navigate("today");
+            await activateSavedCity(place.id);
             refresh();
           },
         });
@@ -516,7 +697,7 @@ async function createRuntime(
     tools: [
       validatedTool(
         "get_weather",
-        "Return a live forecast for a city, or the city saved on the Weather card when none is given. Includes the local observation time, Celsius temperatures and precipitation percentages for 24 hours, and the next 7 days. Prefer this to a web search for weather. Looking up a city does not save it.",
+        "Return a live forecast for a city, or the city saved on the Weather card when none is given. Includes the local observation time, Celsius temperatures and precipitation percentages for 24 hours, and the next 7 days. Prefer this to a web search for weather. Looking up a city does not save it; use save_weather_city when the user asks to save or switch their city.",
         {
           type: "object",
           properties: {
@@ -526,12 +707,26 @@ async function createRuntime(
               description:
                 "City name or postal code alone, such as “Lisbon”. Leave it out for the saved city.",
             },
+            region: {
+              type: "string",
+              maxLength: 80,
+              description:
+                "Optional full state, region or country name when multiple cities share a name, such as “Texas” or “Portugal”.",
+            },
           },
           additionalProperties: false,
         },
-        z.strictObject({ city: city.optional() }),
-        async ({ city: query }) => {
-          if (query) return lookUp(query);
+        z
+          .strictObject({
+            city: city.optional(),
+            region: region.optional(),
+          })
+          .refine(
+            (args) => args.region === undefined || args.city !== undefined,
+            "Pass a city along with the region.",
+          ),
+        async ({ city: query, region: regionHint }, { signal }) => {
+          if (query) return lookUp(query, regionHint, signal);
           const current = store.get().cities[0];
           if (!current)
             throw new Error("No city is saved. Pass the city to look up.");
@@ -542,6 +737,76 @@ async function createRuntime(
             ...forecast,
             source,
           };
+        },
+        { effect: "read" },
+      ),
+      validatedTool(
+        "save_weather_city",
+        "Save a city or postal code to the Weather card and make it the current city, returning its live forecast and saved cities. Up to five cities can be saved. If the city is already saved, switches the Weather card to it.",
+        {
+          type: "object",
+          properties: {
+            city: {
+              type: "string",
+              maxLength: 80,
+              description: "City name or postal code alone, such as “Lisbon”.",
+            },
+            region: {
+              type: "string",
+              maxLength: 80,
+              description:
+                "Optional full state, region or country name when multiple cities share a name, such as “Texas” or “Portugal”.",
+            },
+          },
+          required: ["city"],
+          additionalProperties: false,
+        },
+        z.strictObject({ city, region: region.optional() }),
+        ({ city: query, region: regionHint }, { signal }) =>
+          saveCity(query, regionHint, signal),
+        { effect: "write" },
+      ),
+      validatedTool(
+        "list_weather_cities",
+        "List the cities saved on the Weather card, which one is current, the temperature unit, and whether rain alerts are enabled.",
+        { type: "object", properties: {}, additionalProperties: false },
+        z.strictObject({}),
+        () => {
+          const { unit, alerts } = store.get();
+          return {
+            cities: savedCitiesSummary(),
+            unit,
+            alerts,
+          };
+        },
+        { effect: "read" },
+      ),
+      validatedTool(
+        "remove_weather_city",
+        "Remove a saved city from the Weather card by its saved name.",
+        {
+          type: "object",
+          properties: {
+            city: {
+              type: "string",
+              maxLength: 180,
+              description:
+                "Saved city name to remove, such as “Paris, France”.",
+            },
+          },
+          required: ["city"],
+          additionalProperties: false,
+        },
+        z.strictObject({ city: savedCityName }),
+        ({ city: query }) => removeCity(query),
+        {
+          effect: "destructive",
+          confirmation: ({ city: name }) => {
+            const match = findMatchingPlace(store.get().cities, name);
+            return match.status === "found"
+              ? `Remove “${match.entry.place.name}” from your saved cities?`
+              : `Remove “${name}” from your saved cities?`;
+          },
         },
       ),
     ],

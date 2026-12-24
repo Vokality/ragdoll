@@ -78,22 +78,33 @@ export function companionHost(
       if (panel.type !== "scene") throw new Error("Missing scene");
       return panel;
     };
+    const formPanel = () => {
+      const panel = readPanel();
+      if (panel.type !== "form") throw new Error("Missing form");
+      return panel;
+    };
     const panel = () => {
       const panel = readPanel();
       if (panel.type !== "list") throw new Error("Missing list");
       return panel;
     };
-    const runTool = (name: string, args: Record<string, unknown>) => {
+    const runTool = (
+      name: string,
+      args: Record<string, unknown>,
+      options?: Parameters<typeof toolContext>[1],
+    ) => {
       const tool = runtime.tools?.find(
         ({ definition }) => definition.function.name === name,
       );
       if (!tool) throw new Error(`Missing tool ${name}`);
-      return tool.handler(args, toolContext(extension.manifest.id));
+      return tool.handler(args, toolContext(extension.manifest.id, options));
     };
     return {
       panel,
+      formPanel,
       scenePanel,
       runTool,
+      tools: runtime.tools ?? [],
       subscribe: state.subscribe,
       stop: runtime.dispose,
     };

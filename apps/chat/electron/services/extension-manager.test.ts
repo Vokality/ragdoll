@@ -1434,6 +1434,9 @@ it("removes disabled companions, drops their summaries and restores only durable
     for (const name of [
       "get_daily_briefing",
       "get_weather",
+      "save_weather_city",
+      "list_weather_cities",
+      "remove_weather_city",
       "get_garden",
       "list_habits",
     ])
@@ -1450,6 +1453,32 @@ it("removes disabled companions, drops their summaries and restores only durable
     });
     expect(await manager.executeTool("list_habits", {})).toMatchObject({
       data: { habits: [{ name: "Read a page", checked: true }] },
+    });
+    expect(
+      await manager.executeTool("add_habit", {
+        name: "Gym",
+        schedule: ["monday", "wednesday", "friday"],
+      }),
+    ).toMatchObject({
+      success: true,
+      data: { name: "Gym", schedule: ["monday", "wednesday", "friday"] },
+    });
+    expect(await manager.executeTool("list_weather_cities", {})).toMatchObject({
+      success: true,
+      data: { cities: [], unit: "C", alerts: false },
+    });
+    expect(
+      await manager.executeTool(
+        "remove_weather_city",
+        { city: "Paris" },
+        { background: true },
+      ),
+    ).toMatchObject({
+      status: "input-required",
+      request: {
+        kind: "approval",
+        message: "Remove “Paris” from your saved cities?",
+      },
     });
     expect(
       (
