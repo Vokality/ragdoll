@@ -1,11 +1,25 @@
 import { listingSchema, type CatalogEntry } from "./marketplace.js";
 import { z } from "zod";
-import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
+import type {
+  ConfigValues,
+  SerializedSlotState,
+} from "@vokality/ragdoll-extensions";
 import type {
   DraftSuggestion,
   PanelProgress,
   PresetIconName,
 } from "@vokality/ragdoll-extensions/slots";
+
+export const configValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+]);
+
+export const configValuesSchema: z.ZodType<ConfigValues> = z.record(
+  z.string(),
+  configValueSchema,
+);
 
 /** Foreground presentation only. Tool arguments and results stay with the agent. */
 export interface ToolActivity {

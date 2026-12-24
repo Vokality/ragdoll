@@ -11,13 +11,14 @@ import {
   inputResponseSchema,
   type ConversationInputItem,
 } from "../../shared/tool-input.js";
+import { conversationEventInputSchema } from "../../shared/conversation-event.js";
 import {
-  CONVERSATION_EVENT_TYPE_PATTERN,
   presetIconSchema,
-  REQUIRED_TOOL_NAME_PATTERN,
   scheduleSchema,
 } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
+
+export { conversationEventInputSchema };
 
 // Assign IDs once when loading history written before message identities existed.
 export const conversationMessageSchema = chatMessageSchema.extend({
@@ -27,32 +28,6 @@ export const conversationMessageSchema = chatMessageSchema.extend({
     .array(messageReferenceSchema.extend({ text: z.string() }))
     .optional(),
 });
-
-/** An event stays in the chat and goes to the model with every later message. */
-const EVENT_PAYLOAD_LIMIT = 64_000;
-
-export const conversationEventInputSchema = z
-  .strictObject({
-    type: z.string().min(1).max(100).regex(CONVERSATION_EVENT_TYPE_PATTERN),
-    payload: z.record(z.string(), z.json()),
-    turnPolicy: z.enum(["record-only", "start-turn"]),
-    requiredToolName: z
-      .string()
-      .min(1)
-      .max(100)
-      .regex(REQUIRED_TOOL_NAME_PATTERN)
-      .optional(),
-    deduplicationKey: z.string().min(1).max(200).optional(),
-    replacesPending: z.boolean().optional(),
-  })
-  // Checked when an event is published. One that is already saved stays readable.
-  .refine(
-    ({ payload }) => JSON.stringify(payload).length <= EVENT_PAYLOAD_LIMIT,
-    {
-      path: ["payload"],
-      message: `An event's payload can hold ${EVENT_PAYLOAD_LIMIT.toLocaleString("en-US")} characters of JSON.`,
-    },
-  );
 
 export const extensionConversationEventSchema = z.strictObject({
   kind: z.literal("extension-event"),

@@ -24,7 +24,6 @@ async function pass(ms: number): Promise<void> {
 
 const NOTHING = {
   tools: [],
-  services: [],
   stateChannels: [],
   slots: [],
   views: [],

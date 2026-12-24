@@ -1,6 +1,9 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { HostStorageCapability } from "@vokality/ragdoll-extensions";
+import {
+  createOperationQueue,
+  type HostStorageCapability,
+} from "@vokality/ragdoll-extensions";
 import { writePrivateFile } from "./write-private-file.js";
 
 function isMissingFile(error: unknown): boolean {
@@ -9,6 +12,18 @@ function isMissingFile(error: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const MISSING = "missing";
+const NO_ROOM =
+  "This extension has no room left for saved data. Remove something first.";
+
+function entrySize(key: string, json: string | undefined): number {
+  return json === undefined ? 0 : JSON.stringify(key).length + 1 + json.length;
+}
+
+function documentSize(entriesSize: number, count: number): number {
+  return 2 + entriesSize + Math.max(0, count - 1);
 }
 
 export class ExtensionStorage {
@@ -70,22 +85,19 @@ export class ExtensionStorage {
   }
 }
 
-/** The JSON text of each saved value, so reading one does not parse the others. */
-type Values = ReadonlyMap<string, string>;
-
 interface Change {
   key: string;
-  /** Missing when the value is removed. */
   json: string | undefined;
   resolve(): void;
   reject(reason: unknown): void;
 }
 
-/** What one extension saved. One thing happens at a time. */
 class StoredDocument {
-  private loaded: { version: string; values: Values } | undefined;
+  private loaded:
+    | { version: string; values: ReadonlyMap<string, string>; entriesSize: number }
+    | undefined;
   private waiting: Change[] = [];
-  private last: Promise<unknown> = Promise.resolve();
+  private readonly enqueue = createOperationQueue().enqueue;
 
   constructor(
     private readonly path: string,
@@ -94,16 +106,16 @@ class StoredDocument {
 
   read(key: string): Promise<unknown> {
     return this.enqueue(async () => {
-      const json = (await this.load()).get(key);
+      const json = (await this.load()).values.get(key);
       return json === undefined ? undefined : JSON.parse(json);
     });
   }
 
   list(): Promise<string[]> {
-    return this.enqueue(async () => [...(await this.load()).keys()]);
+    return this.enqueue(async () => [...(await this.load()).values.keys()]);
   }
 
-  /** Changes that wait for the same save are written together. */
+  /** Changes queued together share one disk flush. */
   change(key: string, json: string | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
       this.waiting.push({ key, json, resolve, reject });
@@ -111,36 +123,37 @@ class StoredDocument {
     });
   }
 
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.last.then(operation);
-    this.last = result.catch(() => undefined);
-    return result;
-  }
-
   private async save(): Promise<void> {
     const changes = this.waiting.splice(0);
     try {
-      const values = new Map(await this.load());
-      let size = 0;
-      for (const [key, json] of values) size += sizeOf(key, json);
+      const current = await this.load();
+      const values = new Map(current.values);
+      let entriesSize = current.entriesSize;
       let changed = false;
       for (const { key, json, reject } of changes) {
         const previous = values.get(key);
         if (json === previous) continue;
-        const next = size - sizeOf(key, previous) + sizeOf(key, json);
-        // A smaller value always fits, also in a document that is already too large.
-        if (next > this.maxCharacters && next > size) {
+        const nextCount =
+          values.size + (previous === undefined ? 1 : json === undefined ? -1 : 0);
+        const nextEntriesSize =
+          entriesSize - entrySize(key, previous) + entrySize(key, json);
+        const currentTotal = documentSize(entriesSize, values.size);
+        const nextTotal = documentSize(nextEntriesSize, nextCount);
+        if (nextTotal > this.maxCharacters && nextTotal > currentTotal) {
           reject(new Error(NO_ROOM));
           continue;
         }
         if (json === undefined) values.delete(key);
         else values.set(key, json);
-        size = next;
+        entriesSize = nextEntriesSize;
         changed = true;
       }
       if (changed) {
-        await writePrivateFile(this.path, serialize(values));
-        this.loaded = { version: await this.readVersion(), values };
+        const object = Object.fromEntries(
+          [...values].map(([key, json]) => [key, JSON.parse(json)]),
+        );
+        await writePrivateFile(this.path, JSON.stringify(object));
+        this.loaded = { version: await this.readVersion(), values, entriesSize };
       }
       for (const { resolve } of changes) resolve();
     } catch (error) {
@@ -148,21 +161,24 @@ class StoredDocument {
     }
   }
 
-  /** Reads the file only if something else replaced it, such as an update. */
-  private async load(): Promise<Values> {
+  private async load() {
     const version = await this.readVersion();
-    if (this.loaded?.version === version) return this.loaded.values;
+    if (this.loaded?.version === version) return this.loaded;
     this.loaded = undefined;
     const values = new Map<string, string>();
+    let entriesSize = 0;
     if (version !== MISSING) {
       const parsed: unknown = JSON.parse(await readFile(this.path, "utf8"));
       if (!isRecord(parsed))
         throw new Error(`Invalid storage document at ${this.path}`);
-      for (const [key, value] of Object.entries(parsed))
-        values.set(key, JSON.stringify(value));
+      for (const [key, value] of Object.entries(parsed)) {
+        const json = JSON.stringify(value);
+        values.set(key, json);
+        entriesSize += entrySize(key, json);
+      }
     }
-    this.loaded = { version, values };
-    return values;
+    this.loaded = { version, values, entriesSize };
+    return this.loaded;
   }
 
   private async readVersion(): Promise<string> {
@@ -174,18 +190,4 @@ class StoredDocument {
       throw error;
     }
   }
-}
-const MISSING = "missing";
-const NO_ROOM =
-  "This extension has no room left for saved data. Remove something first.";
-
-function sizeOf(key: string, json: string | undefined): number {
-  return json === undefined ? 0 : key.length + json.length;
-}
-
-function serialize(values: Values): string {
-  const entries = [...values].map(
-    ([key, json]) => `${JSON.stringify(key)}:${json}`,
-  );
-  return `{${entries.join(",\n")}}`;
 }

@@ -9,6 +9,7 @@
  */
 
 import {
+  createOperationQueue,
   validateConfigValues,
   type ConfigSchema,
   type ConfigValues,
@@ -45,7 +46,7 @@ export class ConfigManager implements HostConfigCapability {
   private values: ConfigValues = {};
   private listeners: Set<ConfigChangeListener> = new Set();
   private initialized = false;
-  private updates = Promise.resolve();
+  private readonly enqueue = createOperationQueue().enqueue;
 
   constructor(config: ConfigManagerConfig) {
     this.config = config;
@@ -199,15 +200,6 @@ export class ConfigManager implements HostConfigCapability {
       this.values = nextValues;
       this.emitChange();
     });
-  }
-
-  private enqueue(operation: () => Promise<void>): Promise<void> {
-    const result = this.updates.then(operation);
-    this.updates = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
   }
 
   private validateValues(values: ConfigValues): void {

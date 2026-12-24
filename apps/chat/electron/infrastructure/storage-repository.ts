@@ -1,3 +1,5 @@
+import { createOperationQueue } from "@vokality/ragdoll-extensions";
+import { configValuesSchema } from "../../shared/extensions.js";
 import { modelProviderIdSchema } from "../../shared/model-provider.js";
 import { connectionRecordSchema } from "../../shared/connections.js";
 import { userProfileSchema } from "../../shared/profile.js";
@@ -16,11 +18,6 @@ import {
   pendingAgentTurnSchema,
 } from "../domain/conversation.js";
 import { scheduledActionSchema } from "../domain/scheduled-action.js";
-
-const configValuesSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.number(), z.boolean()]),
-);
 
 const extensionHostDataSchema = z.strictObject({
   configValues: configValuesSchema.optional(),
@@ -62,7 +59,6 @@ export const storageSchema = z
     connections: z.array(connectionRecordSchema).default([]),
     connectionCredentials: z.record(z.uuid(), z.string()).default({}),
     extensionHost: z.record(z.string(), extensionHostDataSchema).default({}),
-    // Last, as `changeStorage` returns it. Otherwise each start would save the file again.
     conversation: z.array(conversationEntrySchema).default([]),
   })
   .transform(({ apiKeyEncrypted, ...data }) => ({
@@ -76,7 +72,6 @@ export const storageSchema = z
 export type StorageData = z.infer<typeof storageSchema>;
 export type StorageInput = z.input<typeof storageSchema>;
 
-/** Shared between callers and deeply frozen. Change saved data with `update`. */
 export type StorageSnapshot = {
   readonly [Key in keyof StorageData]: Readonly<StorageData[Key]>;
 };
@@ -101,48 +96,11 @@ function isMissingFile(error: unknown): boolean {
   return error instanceof Error && Reflect.get(error, "code") === "ENOENT";
 }
 
-/** Everything inside these is frozen too, so nobody needs to look again. */
-const frozen = new WeakSet<object>();
-
-export function freezeSnapshot<T>(value: T): T {
-  if (value === null || typeof value !== "object" || frozen.has(value))
-    return value;
-  frozen.add(value);
-  Object.freeze(value);
-  for (const nested of Object.values(value)) freezeSnapshot(nested);
-  return value;
-}
-
-/**
- * Applies one change. Only what it touches is copied and checked again: a chat
- * can hold thousands of entries, and most changes add one.
- */
-export function changeStorage(
-  { conversation: saved, ...settings }: StorageSnapshot,
-  mutator: (draft: StorageData) => void,
-): StorageData {
-  const draft: StorageData = {
-    ...storageSchema.parse(structuredClone(settings)),
-    conversation: [...saved],
-  };
-  mutator(draft);
-  const { conversation, ...changed } = draft;
-  const unchanged = new Set(saved);
-  return freezeSnapshot({
-    ...storageSchema.parse(changed),
-    conversation: conversation.map((entry) =>
-      unchanged.has(entry)
-        ? entry
-        : conversationEntrySchema.parse(structuredClone(entry)),
-    ),
-  });
-}
-
 export function createStorageRepository(
   userDataPath: string,
 ): RecoverableStorageRepository {
   const storageFile = join(userDataPath, "chat-storage.json");
-  let updateQueue = Promise.resolve();
+  const { enqueue } = createOperationQueue();
   // This process is the only writer, so the file is read once.
   let current: StorageData | undefined;
 
@@ -167,7 +125,7 @@ export function createStorageRepository(
   const readSnapshot = async (): Promise<StorageData> => {
     if (current) return current;
     const { data, migrated } = await load();
-    current = freezeSnapshot(data);
+    current = data;
     // Persist schema migrations once, so legacy message IDs survive later reads and restarts.
     // A full disk must not make good data look damaged: the next change saves it too.
     if (migrated) await persist(data).catch(() => undefined);
@@ -176,26 +134,21 @@ export function createStorageRepository(
 
   const persist = async (data: StorageData): Promise<void> => {
     await writePrivateFile(storageFile, JSON.stringify(data));
-    current = freezeSnapshot(data);
+    current = data;
   };
 
-  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const operation = updateQueue.then(task);
-    updateQueue = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation;
-  };
-  const read = (): Promise<StorageData> => enqueue(readSnapshot);
+  const read = (): Promise<StorageSnapshot> =>
+    enqueue(async () => structuredClone(await readSnapshot()));
 
   const update = (
     mutator: (draft: StorageData) => void,
-  ): Promise<StorageData> => {
+  ): Promise<StorageSnapshot> => {
     return enqueue(async () => {
-      const next = changeStorage(await readSnapshot(), mutator);
+      const draft = structuredClone(await readSnapshot());
+      mutator(draft);
+      const next = storageSchema.parse(draft);
       await persist(next);
-      return next;
+      return structuredClone(next);
     });
   };
 

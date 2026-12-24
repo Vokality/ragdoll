@@ -57,7 +57,11 @@ export interface ExtensionSandboxOptions {
 export class ExtensionSandbox {
   private readonly packages = new Map<string, PackageSession>();
   private readonly running = new Set<SandboxedProcess>();
+  private readonly busy = new Set<SandboxedProcess>();
   private measuring: ReturnType<typeof setInterval> | undefined;
+  private cachedMetrics:
+    | { at: number; metrics: readonly ProcessMetric[] }
+    | undefined;
   private runtime: Promise<Uint8Array<ArrayBuffer>> | undefined;
 
   constructor(private readonly options: ExtensionSandboxOptions) {
@@ -70,22 +74,46 @@ export class ExtensionSandbox {
       this.packages.get(packagePath) ??
       new PackageSession(packagePath, () => this.readRuntime());
     this.packages.set(packagePath, owner);
-    const started = new SandboxedProcess(code, owner.session, this.options);
+    const started = new SandboxedProcess(
+      code,
+      owner.session,
+      this.options,
+      (isBusy) => this.updateBusy(started, isBusy),
+      () => started.checkMemoryWith(this.getMetrics()),
+    );
     this.running.add(started);
-    this.measuring ??= setInterval(() => this.measure(), MEASURE_MS);
     void started.ended.then(() => {
       this.running.delete(started);
-      if (this.running.size > 0) return;
-      clearInterval(this.measuring);
-      this.measuring = undefined;
+      this.updateBusy(started, false);
     });
     return started;
   };
 
-  /** Works even during an endless loop, which can fill memory quickly. */
-  private measure(): void {
-    const metrics = app.getAppMetrics();
-    for (const process of this.running) process.checkMemory(metrics);
+  private updateBusy(process: SandboxedProcess, isBusy: boolean): void {
+    if (isBusy && this.running.has(process)) {
+      this.busy.add(process);
+      this.measuring ??= setInterval(() => this.measureBusy(), MEASURE_MS);
+      return;
+    }
+    this.busy.delete(process);
+    if (this.busy.size === 0 && this.measuring) {
+      clearInterval(this.measuring);
+      this.measuring = undefined;
+    }
+  }
+
+  private getMetrics(): readonly ProcessMetric[] {
+    const now = performance.now();
+    if (!this.cachedMetrics || now - this.cachedMetrics.at >= MEASURE_MS / 2) {
+      this.cachedMetrics = { at: now, metrics: app.getAppMetrics() };
+    }
+    return this.cachedMetrics.metrics;
+  }
+
+  /** Samples active processes even during an endless loop that fills buffers. */
+  private measureBusy(): void {
+    const metrics = this.getMetrics();
+    for (const process of this.busy) process.checkMemoryWith(metrics);
   }
 
   private readRuntime(): Promise<Uint8Array<ArrayBuffer>> {
@@ -111,6 +139,11 @@ export class ExtensionSandbox {
 
   destroy(): void {
     app.off("select-client-certificate", this.withholdCertificate);
+    if (this.measuring) {
+      clearInterval(this.measuring);
+      this.measuring = undefined;
+    }
+    this.busy.clear();
     for (const started of this.running) started.end();
     for (const { session: used } of this.packages.values())
       used.protocol.unhandle(EXTENSION_SCHEME);
@@ -199,6 +232,8 @@ class SandboxedProcess implements ExtensionProcess {
     code: ExtensionCode,
     extensionSession: Session,
     { preloadPath, reportError }: ExtensionSandboxOptions,
+    readonly setBusy: (busy: boolean) => void,
+    readonly checkMemory: () => void,
   ) {
     this.moduleUrl = packageUrl(code);
     this.view = new WebContentsView({
@@ -267,7 +302,7 @@ class SandboxedProcess implements ExtensionProcess {
     });
   }
 
-  checkMemory(metrics: readonly ProcessMetric[]): void {
+  checkMemoryWith(metrics: readonly ProcessMetric[]): void {
     if (this.contents.isDestroyed()) return;
     const pid = this.contents.getOSProcessId();
     const memory = metrics.find((entry) => entry.pid === pid)?.memory;

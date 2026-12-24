@@ -24,6 +24,12 @@ export interface RpcCallOptions {
 const REPORTED_MISTAKES = 5;
 /** How long a stopped call may take to answer before nobody waits for it. */
 const STOPPED_CALL_MS = 2_000;
+/** Enough for everything an extension may save in one call. */
+export const MAX_MESSAGE_LENGTH = 12_000_000;
+/** How many unanswered calls one side may keep open at once. */
+export const MAX_INBOUND_CALLS = 1_024;
+/** Keeps an error frame well under `MAX_MESSAGE_LENGTH` so a failed call always settles. */
+const MAX_ERROR_LENGTH = 32_000;
 
 const messageSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -125,11 +131,17 @@ export class RpcPeer {
         fail,
       });
       try {
-        this.port.send(
-          encode({ kind: "call", id, method: method.name, params }),
-        );
+        const encoded = encode({
+          kind: "call",
+          id,
+          method: method.name,
+          params,
+        });
+        if (encoded.length > MAX_MESSAGE_LENGTH)
+          throw new Error("This is too large to send to Lumen.");
+        this.port.send(encoded);
       } catch (error) {
-        // The parameters hold something that cannot leave this process.
+        // The parameters hold something too large or that cannot leave this process.
         fail(new Error(errorMessage(error)));
       }
     }).then((value) => this.read(method.name, method.result, value));
@@ -158,6 +170,14 @@ export class RpcPeer {
 
   private receive(text: string): void {
     if (this.closed) return;
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      this.reportUnreadable(
+        new Error(
+          `Message of ${text.length} characters exceeds limit of ${MAX_MESSAGE_LENGTH}.`,
+        ),
+      );
+      return;
+    }
     let message: RpcMessage;
     try {
       message = messageSchema.parse(JSON.parse(text));
@@ -167,6 +187,14 @@ export class RpcPeer {
     }
     switch (message.kind) {
       case "call":
+        if (this.running.size >= MAX_INBOUND_CALLS) {
+          this.send({
+            kind: "error",
+            id: message.id,
+            message: "Too many calls are already running.",
+          });
+          return;
+        }
         void this.run(message.id, message.method, message.params);
         return;
       case "cancel":
@@ -188,9 +216,17 @@ export class RpcPeer {
       const method = this.methods.get(name);
       if (!method) throw new Error(`Unknown call '${name}'`);
       const value = await method(params, abort.signal);
-      this.port.send(encode({ kind: "result", id, value }));
+      if (this.closed) return;
+      const encoded = encode({ kind: "result", id, value });
+      if (encoded.length > MAX_MESSAGE_LENGTH)
+        throw new Error("This is too large to send to Lumen.");
+      this.port.send(encoded);
     } catch (error) {
-      this.send({ kind: "error", id, message: errorMessage(error) });
+      this.send({
+        kind: "error",
+        id,
+        message: errorMessage(error).slice(0, MAX_ERROR_LENGTH),
+      });
     } finally {
       this.running.delete(id);
     }

@@ -6,25 +6,14 @@ import type {
   OAuthState,
 } from "@vokality/ragdoll-extensions";
 import { createHostTimersCapability } from "../services/host-timers-capability.js";
+import { connectRpcPorts } from "../test-support/rpc-ports.js";
 import { bridgeHost } from "./host-bridge.js";
 import { hostMethods } from "./protocol.js";
-import { RpcPeer, type RpcPort } from "./rpc.js";
+import { RpcPeer } from "./rpc.js";
 import { createRuntimeHost } from "./runtime-host.js";
 
-/** Two ports that deliver to each other. */
-function connect(): [RpcPort, RpcPort] {
-  const listeners: ((text: string) => void)[] = [];
-  const port = (own: number, other: number): RpcPort => ({
-    send: (text) => queueMicrotask(() => listeners[other]?.(text)),
-    receive: (listener) => {
-      listeners[own] = listener;
-    },
-  });
-  return [port(0, 1), port(1, 0)];
-}
-
 it("limits how often an extension can open the browser or change its settings", async () => {
-  const [appPort, extensionPort] = connect();
+  const [appPort, extensionPort] = connectRpcPorts();
   const app = new RpcPeer(appPort, () => {});
   const extension = new RpcPeer(extensionPort, () => {});
   const used = { signIns: 0, signOuts: 0, settings: 0 };
@@ -89,21 +78,20 @@ function createSource<T>(value: T) {
   };
 }
 
-it("keeps settings, sign-in, topics and summaries current until the extension ends", async () => {
-  const [appPort, extensionPort] = connect();
+it("keeps settings, sign-in and summaries current until the extension ends", async () => {
+  const [appPort, extensionPort] = connectRpcPorts();
   const values = createSource<ConfigValues>({ units: "metric" });
   const signIn = createSource<OAuthState>({
     status: "disconnected",
     isAuthenticated: false,
   });
   const summaries = createSource<readonly DailySummary[]>([]);
-  const news = createSource<unknown>(undefined);
   const resumed = createSource<undefined>(undefined);
   const bridge = bridgeHost(
     new RpcPeer(appPort, () => {}),
     "reader",
     {
-      capabilities: new Set(["config", "oauth", "ipc", "timers"]),
+      capabilities: new Set(["config", "oauth", "timers"]),
       config: {
         getSchema: () => ({}),
         getValues: values.get,
@@ -123,10 +111,6 @@ it("keeps settings, sign-in, topics and summaries current until the extension en
         startFlow: async () => "",
         getAccessToken: async () => null,
         disconnect: async () => {},
-      },
-      ipc: {
-        publish: async () => {},
-        subscribe: (_topic, listener) => news.subscribe(listener),
       },
       dailyActivity: {
         summaries: {
@@ -153,7 +137,6 @@ it("keeps settings, sign-in, topics and summaries current until the extension en
   );
   const heard: unknown[] = [];
   host.config?.subscribe((next) => heard.push(next));
-  host.ipc?.subscribe("news", (payload) => heard.push(payload));
   host.timers?.onResume?.(() => heard.push("resumed"));
   await Bun.sleep(0);
 
@@ -161,18 +144,15 @@ it("keeps settings, sign-in, topics and summaries current until the extension en
   values.set({ units: "imperial" });
   signIn.set({ status: "connected", isAuthenticated: true });
   summaries.set([summary]);
-  news.set("hello");
   resumed.set(undefined);
   await Bun.sleep(0);
   expect(host.config?.getValues()).toEqual({ units: "imperial" });
   expect(host.oauth?.isAuthenticated()).toBe(true);
   expect(host.dailyActivity?.summaries?.getSnapshot()).toEqual([summary]);
-  expect(heard).toEqual([{ units: "imperial" }, "hello", "resumed"]);
+  expect(heard).toEqual([{ units: "imperial" }, "resumed"]);
 
   bridge.close();
   expect(
-    [values, signIn, summaries, news, resumed].map((source) =>
-      source.listeners(),
-    ),
-  ).toEqual([0, 0, 0, 0, 0]);
+    [values, signIn, summaries, resumed].map((source) => source.listeners()),
+  ).toEqual([0, 0, 0, 0]);
 });

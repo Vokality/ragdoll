@@ -13,6 +13,10 @@ export interface ExtensionProcess extends RpcPort {
   readonly moduleUrl: string;
   /** Settles once it has ended, with the reason if one is known. */
   readonly ended: Promise<Error | undefined>;
+  /** Marks whether the app is actively waiting on a call in this process. */
+  setBusy?(busy: boolean): void;
+  /** Ends the process if its total memory has grown past its limit. */
+  checkMemory?(): void;
   /** Ends it at once, even in an endless loop. */
   end(): void;
 }

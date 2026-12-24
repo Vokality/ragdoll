@@ -131,7 +131,6 @@ export function createRuntimeHost(
           error: (message, metadata) => write("error", message, metadata),
         }
       : undefined,
-    ipc: capabilities.has("ipc") ? createTopics() : undefined,
     config: config ? createConfig(config) : undefined,
     oauth: oauth ? createOAuth(oauth) : undefined,
     dailyActivity: daily ? createDailyActivity(daily) : undefined,
@@ -153,34 +152,6 @@ export function createRuntimeHost(
     } catch {
       return { details: describeValue(metadata).slice(0, 8_000) };
     }
-  }
-
-  function createTopics(): ExtensionHostEnvironment["ipc"] {
-    const topics = new Map<string, Set<(payload: unknown) => void>>();
-    peer.serve(extensionMethods.topicMessage, ({ topic, payload }) => {
-      for (const listener of [...(topics.get(topic) ?? [])]) {
-        try {
-          listener(payload);
-        } catch (error) {
-          reportError(error);
-        }
-      }
-    });
-    return {
-      publish: (topic, payload) =>
-        peer.call(hostMethods.publishTopic, { topic, payload }),
-      subscribe(topic, listener) {
-        const listeners = topics.get(topic) ?? new Set();
-        if (listeners.size === 0) tell(hostMethods.subscribeTopic, topic);
-        listeners.add(listener);
-        topics.set(topic, listeners);
-        return () => {
-          if (!listeners.delete(listener) || listeners.size > 0) return;
-          topics.delete(topic);
-          tell(hostMethods.unsubscribeTopic, topic);
-        };
-      },
-    };
   }
 
   function createConfig(

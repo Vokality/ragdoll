@@ -68,11 +68,13 @@ export async function isPublicUrl(
   const isPublic = (address: string) => !isLocalAddress(address);
   if (isIP(host)) return isPublic(host);
   try {
-    return (await route.addresses(host)).every(isPublic);
+    const addresses = await route.addresses(host);
+    if (addresses.length > 0) return addresses.every(isPublic);
   } catch {
-    // Behind a proxy, often only the proxy can look names up.
-    return route.usesProxy(url);
+    // Fall through to the proxy check below when this host cannot resolve the name.
   }
+  // Behind a proxy, often only the proxy can look names up.
+  return route.usesProxy(url);
 }
 
 /** What only a web page says about itself. A socket cannot open without its own. */

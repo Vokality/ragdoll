@@ -21,14 +21,14 @@ import {
   slotActionRequestSchema,
 } from "@vokality/ragdoll-extensions/slots";
 import { z } from "zod";
-import { conversationEventInputSchema } from "../domain/conversation.js";
+import { conversationEventInputSchema } from "../../shared/conversation-event.js";
+import { configValueSchema } from "../../shared/extensions.js";
 import type { RpcMethod } from "./rpc.js";
 
 /** Data the app itself sends to an extension. Its type is already known. */
 const own = <T>() => z.custom<T>();
 const done = z.undefined();
 const id = z.string().min(1);
-const topic = z.string().min(1).max(200);
 const args = z.record(z.string(), z.unknown());
 const metadata = z.record(z.string(), z.unknown()).optional();
 const slotState = serializedSlotStateSchema.nullable();
@@ -90,7 +90,6 @@ const contributionSchema = z.object({
       confirms: z.boolean(),
     }),
   ),
-  services: z.array(z.object({ name: id, description: z.string().optional() })),
   stateChannels: z.array(z.object({ id, description: z.string().optional() })),
   slots: z.array(
     z.object({
@@ -135,13 +134,7 @@ export const extensionMethods = {
     }),
     toolResultSchema,
   ),
-  callService: method(
-    "callService",
-    z.object({ name: id, payload: z.unknown().optional(), metadata }),
-    z.unknown(),
-  ),
   readChannel: method("readChannel", id, z.unknown()),
-  watchChannel: method("watchChannel", id, done),
   runSlotAction: method(
     "runSlotAction",
     z.object({ slotId: id, request: slotActionRequestSchema }),
@@ -179,11 +172,6 @@ export const extensionMethods = {
   ),
   dailySkyChanged: method("dailySkyChanged", own<DailySky>(), done),
   milestoneReached: method("milestoneReached", milestoneSchema, done),
-  topicMessage: method(
-    "topicMessage",
-    z.object({ topic, payload: z.unknown().optional() }),
-    done,
-  ),
 };
 
 const stored = { extensionId: z.string(), key: z.string() };
@@ -204,11 +192,6 @@ export const hostMethods = {
   viewChanged: method(
     "viewChanged",
     z.object({ key: id, state: slotState }),
-    done,
-  ),
-  channelChanged: method(
-    "channelChanged",
-    z.object({ channelId: id, state: z.unknown().optional() }),
     done,
   ),
   toolProgress: method(
@@ -245,20 +228,13 @@ export const hostMethods = {
     "setConfigValue",
     z.object({
       key: z.string(),
-      value: z.union([z.string(), z.number(), z.boolean()]),
+      value: configValueSchema,
     }),
     done,
   ),
   startSignIn: method("startSignIn", done, z.string()),
   getAccessToken: method("getAccessToken", done, z.string().nullable()),
   signOut: method("signOut", done, done),
-  publishTopic: method(
-    "publishTopic",
-    z.object({ topic, payload: z.unknown().optional() }),
-    done,
-  ),
-  subscribeTopic: method("subscribeTopic", topic, done),
-  unsubscribeTopic: method("unsubscribeTopic", topic, done),
   publishDailySummary: method(
     "publishDailySummary",
     dailySummarySchema.nullable(),

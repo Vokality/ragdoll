@@ -84,8 +84,7 @@ Extension code runs in a browser process, with the web features that JavaScript 
 | What | Limit |
 | --- | --- |
 | Memory | 256 MB for objects, 640 MB for the whole process |
-| Messages to Lumen | 3,750 at once, then 750 every second |
-| Size of those messages | 24 MB of JSON at once, then 6 MB every second, each up to 12 MB |
+| A message to Lumen | 12,000,000 characters of JSON, up to 1,024 unanswered calls at once |
 | Saved data | 10,000,000 characters of JSON |
 | Lines in the log | 100 at once, then 10 every second |
 | Changes to its settings and signing out | 60 at once, then one every second |
@@ -106,7 +105,7 @@ Extension code runs in a browser process, with the web features that JavaScript 
 
 Lumen shortens text and lists that go over their limit and shows the rest of the card. Put what matters most first.
 
-An extension that sends a lot doesn’t have to slow down by itself. Its messages wait and arrive in order. Log lines over the limit are left out, and calls to the host over their limit fail with a message that says why. Saved data over its limit stays as it was, and can still be made smaller.
+Log lines over the limit are left out, and calls to the host over their limit fail with a message that says why. Saved data over its limit stays as it was, and can still be made smaller.
 
 If your extension crashes, runs out of memory or stops responding, Lumen starts it again from its saved data. After three restarts in five minutes it stays off until the user chooses **Retry**. Save state as it changes, because `dispose` doesn’t run after a crash. In a long calculation, pause every second or so with `await new Promise((resolve) => setTimeout(resolve))` so the extension can answer. Awaiting a value that is already there isn’t a pause. Lumen logs an error thrown outside a call, such as in a timer, and the extension keeps running.
 

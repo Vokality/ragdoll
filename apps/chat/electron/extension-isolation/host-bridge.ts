@@ -36,7 +36,6 @@ export function bridgeHost(
 ): HostBridge {
   const label = `[${extensionId}]`;
   const stops = new Set<() => void>();
-  const topics = new Map<string, () => void>();
   const tell = <Params>(method: RpcMethod<Params, unknown>, params: Params) =>
     void peer.call(method, params).catch((error: unknown) => {
       logger.warn(label, `Could not deliver '${method.name}'`, error);
@@ -110,24 +109,6 @@ export function bridgeHost(
     const oauth = granted(host.oauth, "oauth");
     limitSettings();
     return oauth.disconnect();
-  });
-
-  peer.serve(hostMethods.publishTopic, async ({ topic, payload }) => {
-    await granted(host.ipc, "ipc").publish(topic, payload);
-  });
-  peer.serve(hostMethods.subscribeTopic, (topic) => {
-    const ipc = granted(host.ipc, "ipc");
-    if (topics.has(topic)) return;
-    topics.set(
-      topic,
-      ipc.subscribe(topic, (payload) =>
-        tell(extensionMethods.topicMessage, { topic, payload }),
-      ),
-    );
-  });
-  peer.serve(hostMethods.unsubscribeTopic, (topic) => {
-    topics.get(topic)?.();
-    topics.delete(topic);
   });
 
   const daily = host.dailyActivity;
@@ -214,7 +195,7 @@ export function bridgeHost(
       },
     },
     close() {
-      for (const stop of [...stops, ...topics.values()]) {
+      for (const stop of stops) {
         try {
           stop();
         } catch (error) {
@@ -222,7 +203,6 @@ export function bridgeHost(
         }
       }
       stops.clear();
-      topics.clear();
     },
   };
 }

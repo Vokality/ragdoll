@@ -14,7 +14,6 @@ import {
 import { dispatchSlotAction } from "@vokality/ragdoll-extensions/slots";
 import { createRateLimit } from "../rate-limit.js";
 import { describeValue } from "./describe-value.js";
-import { paceMessages } from "./flow-control.js";
 import {
   extensionMethods,
   hostMethods,
@@ -46,7 +45,7 @@ const CONSOLE_LEVELS = {
  * Returns where to report what goes wrong outside any call.
  */
 export function runExtension(port: RpcPort): (error: unknown) => void {
-  const peer = new RpcPeer(paceMessages(port), reportError);
+  const peer = new RpcPeer(port, reportError);
   const updates = new UpdatePublisher();
   // Lines over this are left out.
   const mayLog = createRateLimit(100, 100);
@@ -56,7 +55,6 @@ export function runExtension(port: RpcPort): (error: unknown) => void {
   let host: ExtensionHostEnvironment | undefined;
   let contribution: ExtensionRuntimeContribution = {};
   const openViews = new Map<string, { store: SlotStateStore; stop(): void }>();
-  const watchedChannels = new Set<string>();
 
   for (const [name, level] of Object.entries(CONSOLE_LEVELS))
     Reflect.set(console, name, (...values: unknown[]) =>
@@ -153,6 +151,8 @@ export function runExtension(port: RpcPort): (error: unknown) => void {
       request.manifest,
     );
     contribution = await extension.activate(host, request.context);
+    if (contribution.services?.length)
+      throw new Error("Installed extensions cannot provide services.");
 
     for (const { id, state } of contribution.slots ?? [])
       state.subscribe(() =>
@@ -170,10 +170,6 @@ export function runExtension(port: RpcPort): (error: unknown) => void {
         effect: tool.effect,
         validates: tool.validate !== undefined,
         confirms: tool.confirmation !== undefined,
-      })),
-      services: (contribution.services ?? []).map(({ name, description }) => ({
-        name,
-        description,
       })),
       stateChannels: (contribution.stateChannels ?? []).map(
         ({ id, description }) => ({ id, description }),
@@ -235,19 +231,6 @@ export function runExtension(port: RpcPort): (error: unknown) => void {
           ),
       }),
   );
-  serve(extensionMethods.callService, async ({ name, payload, metadata }) => {
-    const service = find(
-      contribution.services,
-      (candidate) => candidate.name === name,
-      name,
-    );
-    if (!extension || !host) throw new Error("The extension has not started.");
-    return service.handler(payload, {
-      extensionId: extension.manifest.id,
-      host,
-      metadata,
-    });
-  });
   serve(extensionMethods.runSlotAction, ({ slotId, request }) =>
     dispatchSlotAction(findSlot(slotId).state.getState(), request),
   );
@@ -286,19 +269,6 @@ export function runExtension(port: RpcPort): (error: unknown) => void {
     extensionMethods.readChannel,
     async (id) => await findChannel(id).getState(),
   );
-  serve(extensionMethods.watchChannel, (id) => {
-    const channel = findChannel(id);
-    if (watchedChannels.has(id)) return;
-    watchedChannels.add(id);
-    channel.subscribe((state) =>
-      updates.changed(`channel:${id}`, () =>
-        tell(hostMethods.channelChanged, {
-          channelId: id,
-          state,
-        }),
-      ),
-    );
-  });
   serve(
     extensionMethods.searchReferences,
     async ({ providerId, query }, signal) =>

@@ -25,7 +25,6 @@ import type {
   ExtensionProcess,
   StartExtensionProcess,
 } from "./extension-process.js";
-import { limitMessages } from "./flow-control.js";
 import { bridgeHost, type HostBridge } from "./host-bridge.js";
 import {
   extensionMethods,
@@ -129,13 +128,11 @@ const HIDDEN: SlotState = {
 /** One process, from start to end. */
 class RunningExtension {
   private readonly process: ExtensionProcess;
-  private readonly port: ReturnType<typeof limitMessages>;
   private readonly peer: RpcPeer;
   private readonly bridge: HostBridge;
   private readonly timing: IsolationTiming;
   private readonly slots = new Map<string, RemotePanel>();
   private readonly views = new Map<string, RemotePanel>();
-  private readonly channels = new Map<string, Set<(state: unknown) => void>>();
   private readonly calls = new Map<
     string,
     ToolExecutionContext["reportProgress"]
@@ -163,20 +160,22 @@ class RunningExtension {
       this.end(reason);
     });
 
-    this.port = limitMessages({
-      send: (text) => this.process.send(text),
-      receive: (listener) =>
-        this.process.receive((text) => {
-          this.heardAt = performance.now();
-          listener(text);
-        }),
-    });
     // A wrong number in a progress report can repeat thirty times a second.
     const mayWarn = createRateLimit(10, 10_000);
-    this.peer = new RpcPeer(this.port, (error) => {
-      if (mayWarn())
-        logger.warn(`[${manifest.id}]`, "Unreadable message", error);
-    });
+    this.peer = new RpcPeer(
+      {
+        send: (text) => this.process.send(text),
+        receive: (listener) =>
+          this.process.receive((text) => {
+            this.heardAt = performance.now();
+            listener(text);
+          }),
+      },
+      (error) => {
+        if (mayWarn())
+          logger.warn(`[${manifest.id}]`, "Unreadable message", error);
+      },
+    );
     this.bridge = bridgeHost(this.peer, manifest.id, host, logger);
     this.peer.serve(hostMethods.slotChanged, ({ slotId, state }) =>
       this.slots.get(slotId)?.update(state),
@@ -184,10 +183,6 @@ class RunningExtension {
     this.peer.serve(hostMethods.viewChanged, ({ key, state }) =>
       this.views.get(key)?.update(state),
     );
-    this.peer.serve(hostMethods.channelChanged, ({ channelId, state }) => {
-      for (const listener of [...(this.channels.get(channelId) ?? [])])
-        listener(state);
-    });
     this.peer.serve(hostMethods.toolProgress, ({ callId, progress }) =>
       this.calls.get(callId)?.(progress),
     );
@@ -229,7 +224,6 @@ class RunningExtension {
 
   private contribution({
     tools,
-    services,
     stateChannels,
     slots,
     views,
@@ -237,16 +231,6 @@ class RunningExtension {
   }: ContributionDescription): ExtensionRuntimeContribution {
     return {
       tools: tools.map((tool) => this.tool(tool)),
-      services: services.map(({ name, description }) => ({
-        name,
-        description,
-        handler: (payload, { metadata }) =>
-          this.ask(
-            extensionMethods.callService,
-            { name, payload, metadata },
-            { timeoutMs: ACTION_MS },
-          ),
-      })),
       stateChannels: stateChannels.map((channel) => this.channel(channel)),
       slots: slots.map(({ state, ...slot }) => {
         const panel = new RemotePanel(state, (request) =>
@@ -319,26 +303,12 @@ class RunningExtension {
     id,
     description,
   }: ContributionDescription["stateChannels"][number]): ExtensionStateChannel {
-    const listeners = new Set<(state: unknown) => void>();
-    this.channels.set(id, listeners);
     return {
       id,
       description,
       getState: () =>
         this.ask(extensionMethods.readChannel, id, { timeoutMs: STATE_MS }),
-      subscribe: (listener) => {
-        listeners.add(listener);
-        this.ask(extensionMethods.watchChannel, id).catch((error: unknown) =>
-          this.options.logger.warn(
-            `[${this.options.manifest.id}]`,
-            `Could not follow '${id}'`,
-            error,
-          ),
-        );
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: () => () => {},
     };
   }
 
@@ -399,11 +369,15 @@ class RunningExtension {
     options?: RpcCallOptions,
   ): Promise<Result> {
     this.waiting += 1;
-    if (this.waiting === 1) this.checkIn(this.timing.busyCheckMs);
+    if (this.waiting === 1) {
+      this.process.setBusy?.(true);
+      this.checkIn(this.timing.busyCheckMs);
+    }
     try {
       return await this.peer.call(method, params, options);
     } finally {
       this.waiting -= 1;
+      if (this.waiting === 0) this.process.setBusy?.(false);
     }
   }
 
@@ -420,6 +394,7 @@ class RunningExtension {
 
   /** An endless loop never answers. After sleep one late answer is normal. */
   private async check(): Promise<void> {
+    this.process.checkMemory?.();
     for (const lastChance of [false, true]) {
       const askedAt = performance.now();
       try {
@@ -460,7 +435,6 @@ class RunningExtension {
       this.failure ??
       cause ??
       new Error(`${this.options.manifest.name} stopped unexpectedly.`);
-    this.port.close();
     this.peer.close(reason);
     this.bridge.close();
     if (wasRunning) this.options.stopped(reason);

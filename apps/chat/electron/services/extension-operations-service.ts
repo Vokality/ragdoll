@@ -1,3 +1,4 @@
+import { createOperationQueue } from "@vokality/ragdoll-extensions";
 import type { MarketplaceSelection } from "../../shared/extensions.js";
 import type {
   InstallResult,
@@ -9,7 +10,8 @@ import type { ExtensionManager } from "./extension-manager.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 
 export class ExtensionOperationsService {
-  private operations: Promise<unknown> = Promise.resolve();
+  /** One at a time, so that removing an extension waits for its update to end. */
+  private readonly enqueue = createOperationQueue().enqueue;
 
   constructor(
     private readonly manager: Pick<
@@ -35,13 +37,6 @@ export class ExtensionOperationsService {
     >,
     private readonly storage: Pick<StorageRepository, "update">,
   ) {}
-
-  /** One at a time, so that removing an extension waits for its update to end. */
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operations.then(operation, operation);
-    this.operations = result;
-    return result;
-  }
 
   install(repoUrl: string): Promise<InstallResult> {
     return this.enqueue(async () =>

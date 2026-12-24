@@ -27,6 +27,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { valid as validSemver, compare as compareSemver } from "semver";
+import { createOperationQueue } from "@vokality/ragdoll-extensions";
 import { parseExtensionPackageJson } from "@vokality/ragdoll-extensions/loader";
 import { InstalledExtensionRepository } from "../infrastructure/installed-extension-repository.js";
 import { ExtensionArchiveService } from "./extension-archive-service.js";
@@ -91,7 +92,7 @@ type InstallSource =
 export class ExtensionInstaller {
   // Installs and uninstalls check, move, and register in several steps; two at
   // once can each pass the checks and then destroy the other's directory.
-  private operations = Promise.resolve();
+  private readonly enqueue = createOperationQueue().enqueue;
 
   constructor(private readonly config: ExtensionInstallerConfig) {}
 
@@ -174,15 +175,6 @@ export class ExtensionInstaller {
     target: InstallTarget,
   ): Promise<InstallResult> {
     return this.enqueue(() => this.installPackageNow(source, target));
-  }
-
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operations.then(operation, operation);
-    this.operations = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
   }
 
   // Resolve again at install time. The renderer can select a reviewed

@@ -72,6 +72,16 @@ it.each([
     `const field = <input name="a" />;`,
     "Use a shared control",
   ],
+  [
+    "apps/chat/electron/extension-isolation/protocol.ts",
+    `import { conversationEventInputSchema } from "../domain/conversation.js";`,
+    "sandboxed extension runtime cannot depend on",
+  ],
+  [
+    "apps/chat/electron/extension-isolation/extension-preload.ts",
+    `import { readFile } from "node:fs/promises";`,
+    "preload imports only Electron and the IPC contract",
+  ],
 ])("rejects %s with %s", async (path, contents, rule) => {
   await write(path, contents);
   const { exitCode, report } = await check();

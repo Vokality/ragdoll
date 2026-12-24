@@ -1,17 +1,12 @@
 import {
   OAuthTokensSchema,
-  z,
   type ConfigSchema,
   type ConfigValues,
   type OAuthTokens,
 } from "@vokality/ragdoll-extensions";
+import { configValuesSchema } from "../../shared/extensions.js";
 import type { EncryptionService } from "./encryption-service.js";
 import type { StorageRepository } from "./storage-repository.js";
-
-const configValuesSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.number(), z.boolean()]),
-);
 
 export interface ExtensionHostDataStore {
   loadConfig(

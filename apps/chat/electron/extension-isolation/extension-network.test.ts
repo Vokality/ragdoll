@@ -73,6 +73,18 @@ it("lets an extension reach the public internet only", async () => {
   expect(await isPublicUrl(unknown, route(true))).toBe(true);
   expect(await isPublicUrl(unknown, route(false))).toBe(false);
   expect(await isPublicUrl("https://localhost/", route(true))).toBe(false);
+
+  // Empty DNS results never pass as public without a proxy.
+  const emptyRoute = (proxied: boolean) => ({
+    addresses: async () => [],
+    usesProxy: async () => proxied,
+  });
+  expect(await isPublicUrl("https://empty.example.com/", emptyRoute(false))).toBe(
+    false,
+  );
+  expect(await isPublicUrl("https://empty.example.com/", emptyRoute(true))).toBe(
+    true,
+  );
 });
 
 it("leaves out what a page says about itself, but not what opens a socket", () => {
