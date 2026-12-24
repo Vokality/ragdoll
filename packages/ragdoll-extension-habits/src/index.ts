@@ -7,9 +7,11 @@ import {
   reminderSchema,
   scheduleReminder,
   z,
+  type ConfigSchema,
   type ExtensionHostEnvironment,
   type ExtensionRuntimeContribution,
   type RagdollExtension,
+  type ToolPropertySchema,
 } from "@vokality/ragdoll-extensions";
 import {
   createSlotState,
@@ -32,12 +34,91 @@ export function createExtension(): RagdollExtension {
   });
 }
 
+const WEEKDAYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+const weekday = z.enum(WEEKDAYS);
+export type Weekday = z.infer<typeof weekday>;
 const frequency = z.enum(["daily", "weekdays", "weekends"]);
+export type HabitSchedule = z.infer<typeof frequency> | Weekday[];
+
+const DAY_BY_INDEX: readonly Weekday[] = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+];
+const DAY_LABELS: Record<Weekday, { short: string; full: string }> = {
+  monday: { short: "Mon", full: "Monday" },
+  tuesday: { short: "Tue", full: "Tuesday" },
+  wednesday: { short: "Wed", full: "Wednesday" },
+  thursday: { short: "Thu", full: "Thursday" },
+  friday: { short: "Fri", full: "Friday" },
+  saturday: { short: "Sat", full: "Saturday" },
+  sunday: { short: "Sun", full: "Sunday" },
+};
+const PRESET_DAYS: Record<z.infer<typeof frequency>, readonly Weekday[]> = {
+  daily: WEEKDAYS,
+  weekdays: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  weekends: ["saturday", "sunday"],
+};
+
+function normalizeSchedule(schedule: HabitSchedule): HabitSchedule {
+  if (!Array.isArray(schedule)) return schedule;
+  const chosen = new Set(schedule);
+  const ordered = WEEKDAYS.filter((day) => chosen.has(day));
+  if (ordered.length === 7) return "daily";
+  if (ordered.length === 5 && !chosen.has("saturday") && !chosen.has("sunday"))
+    return "weekdays";
+  if (ordered.length === 2 && chosen.has("saturday") && chosen.has("sunday"))
+    return "weekends";
+  return ordered;
+}
+
+function scheduleDays(schedule: HabitSchedule): readonly Weekday[] {
+  return Array.isArray(schedule) ? schedule : PRESET_DAYS[schedule];
+}
+
+function formatSchedule(schedule: HabitSchedule): string {
+  return Array.isArray(schedule)
+    ? schedule.map((day) => DAY_LABELS[day].short).join(", ")
+    : schedule;
+}
+
+function scheduleKey(schedule: HabitSchedule): string {
+  return Array.isArray(schedule) ? schedule.join(",") : schedule;
+}
+
+const habitScheduleSchema: z.ZodType<HabitSchedule> = z
+  .union([frequency, z.array(weekday).min(1).max(7)])
+  .transform(normalizeSchedule);
+const scheduleProperty: ToolPropertySchema = {
+  anyOf: [
+    { type: "string", enum: frequency.options },
+    {
+      type: "array",
+      items: { type: "string", enum: WEEKDAYS },
+      minItems: 1,
+      maxItems: 7,
+    },
+  ],
+  description:
+    'Either "daily", "weekdays", "weekends", or specific days such as ["monday", "wednesday", "friday"].',
+};
 const title = z.string().trim().min(1).max(72);
 const habitSchema = z.strictObject({
   id: z.uuid(),
   name: title,
-  schedule: frequency,
+  schedule: habitScheduleSchema,
   started: z.iso.date(),
   days: z.array(z.iso.date()),
 });
@@ -46,11 +127,9 @@ const stateSchema = z.strictObject({
   habits: z.array(habitSchema).max(100),
   reminder: reminderSchema,
 });
-function due(habit: Habit, date: Date) {
-  const weekend = date.getDay() === 0 || date.getDay() === 6;
-  return (
-    habit.schedule === "daily" || (habit.schedule === "weekends") === weekend
-  );
+function due(habit: Pick<Habit, "schedule">, date: Date): boolean {
+  const day = DAY_BY_INDEX[date.getDay()];
+  return day !== undefined && scheduleDays(habit.schedule).includes(day);
 }
 export function progress(habit: Habit, date = new Date()) {
   const today = localDay(date);
@@ -87,8 +166,8 @@ async function createRuntime(
     habits: [],
     reminder: { enabled: false },
   });
-  /** The habit that is open on the card, and whether it is being removed. */
-  let open: { id: string; removing: boolean } | undefined;
+  /** The habit that is open on the card, and which sub-view is shown. */
+  let open: { id: string; mode: "schedule" | "days" | "removing" } | undefined;
   function show(next: typeof open) {
     open = next;
     render();
@@ -110,7 +189,7 @@ async function createRuntime(
     const habit: Habit = {
       id: crypto.randomUUID(),
       name: title.parse(name),
-      schedule,
+      schedule: normalizeSchedule(schedule),
       days: [],
       started: localDay(),
     };
@@ -150,7 +229,7 @@ async function createRuntime(
       return {
         ...h,
         name: name ?? h.name,
-        schedule: schedule ?? h.schedule,
+        schedule: schedule ? normalizeSchedule(schedule) : h.schedule,
       };
     });
     return report();
@@ -178,7 +257,7 @@ async function createRuntime(
     const { habits, label, remaining } = report();
     const complete = habits.some((h) => h.due) && !remaining.length;
     const detail = habits.find((h) => h.id === open?.id);
-    if (detail && open?.removing) {
+    if (detail && open?.mode === "removing") {
       return {
         visible: true,
         badge: null,
@@ -196,7 +275,7 @@ async function createRuntime(
             {
               id: "cancel",
               label: "Keep habit",
-              onClick: () => show({ id: detail.id, removing: false }),
+              onClick: () => show({ id: detail.id, mode: "schedule" }),
             },
             {
               id: "delete-" + detail.id,
@@ -211,8 +290,48 @@ async function createRuntime(
         },
       };
     }
+    if (detail && open?.mode === "days") {
+      const active = new Set(scheduleDays(detail.schedule));
+      const fields: ConfigSchema = Object.fromEntries(
+        WEEKDAYS.map((day) => [
+          day,
+          {
+            type: "boolean" as const,
+            label: DAY_LABELS[day].full,
+            default: active.has(day),
+          },
+        ]),
+      );
+      return {
+        badge: null,
+        visible: true,
+        panel: {
+          type: "form",
+          title: "Habit days",
+          status: { label: detail.name },
+          formId: "days:" + detail.id + ":" + scheduleKey(detail.schedule),
+          fields,
+          submitLabel: "Save",
+          onSubmit: async (values) => {
+            const selected = WEEKDAYS.filter((day) => values[day] === true);
+            if (!selected.length) throw new Error("Choose at least one day.");
+            const schedule = normalizeSchedule(selected);
+            await change(detail.id, (h) => ({ ...h, schedule }));
+            show(undefined);
+          },
+          actions: [
+            {
+              id: "back",
+              label: "Back",
+              onClick: () => show({ id: detail.id, mode: "schedule" }),
+            },
+          ],
+        },
+      };
+    }
     if (detail) {
-      const items: ListPanelItem[] = frequency.options.map((schedule) => ({
+      const custom = Array.isArray(detail.schedule);
+      const presetItems: ListPanelItem[] = frequency.options.map((schedule) => ({
         id: detail.id + "-" + schedule,
         label: schedule.charAt(0).toUpperCase() + schedule.slice(1),
         status: detail.schedule === schedule ? "success" : "default",
@@ -221,6 +340,42 @@ async function createRuntime(
           await change(detail.id, (h) => ({ ...h, schedule }));
         },
       }));
+      const items: ListPanelItem[] = custom
+        ? [
+            {
+              id: detail.id + "-custom",
+              label: "Specific days",
+              sublabel: formatSchedule(detail.schedule),
+              status: "success",
+              actionLabel: "Edit days",
+              onClick: () => show({ id: detail.id, mode: "days" }),
+            },
+            ...presetItems,
+          ]
+        : presetItems;
+      const scheduleActions: PanelAction[] = [
+        {
+          id: "back",
+          label: "Done",
+          variant: "primary",
+          onClick: () => show(undefined),
+        },
+        ...(custom
+          ? []
+          : [
+              {
+                id: "days-" + detail.id,
+                label: "Pick days",
+                onClick: () => show({ id: detail.id, mode: "days" }),
+              },
+            ]),
+        {
+          id: "remove-" + detail.id,
+          label: "Remove",
+          variant: "danger",
+          onClick: () => show({ id: detail.id, mode: "removing" }),
+        },
+      ];
       return {
         badge: null,
         visible: true,
@@ -229,20 +384,7 @@ async function createRuntime(
           title: "Habit schedule",
           status: { label: detail.name },
           items,
-          actions: [
-            {
-              id: "back",
-              label: "Done",
-              variant: "primary",
-              onClick: () => show(undefined),
-            },
-            {
-              id: "remove-" + detail.id,
-              label: "Remove",
-              variant: "danger",
-              onClick: () => show({ id: detail.id, removing: true }),
-            },
-          ],
+          actions: scheduleActions,
         },
       };
     }
@@ -291,7 +433,7 @@ async function createRuntime(
           checkable: h.due,
           checked: h.checked && h.due,
           sublabel: [
-            h.schedule,
+            formatSchedule(h.schedule),
             h.due
               ? h.streak
                 ? h.streak + " in a row"
@@ -300,7 +442,7 @@ async function createRuntime(
             h.week + " in 7 days",
           ].join(" · "),
           actionLabel: "Schedule",
-          onClick: () => show({ id: h.id, removing: false }),
+          onClick: () => show({ id: h.id, mode: "schedule" }),
           onToggle: h.due ? () => check(h.id, !h.checked) : undefined,
         })),
         actions,
@@ -363,20 +505,21 @@ async function createRuntime(
         { type: "object", properties: {}, additionalProperties: false },
         z.strictObject({}),
         report,
+        { effect: "read" },
       ),
       validatedTool(
         "add_habit",
-        "Add a habit when requested. Use daily unless specified.",
+        "Add a habit when requested. Use daily unless specified. Supports daily, weekdays, weekends, or specific days of the week.",
         {
           type: "object",
           properties: {
             name: { type: "string", maxLength: 72 },
-            schedule: { type: "string", enum: frequency.options },
+            schedule: scheduleProperty,
           },
           required: ["name", "schedule"],
           additionalProperties: false,
         },
-        z.strictObject({ name: title, schedule: frequency }),
+        z.strictObject({ name: title, schedule: habitScheduleSchema }),
         (args) => add(args.name, args.schedule),
       ),
       validatedTool(
@@ -396,13 +539,13 @@ async function createRuntime(
       ),
       validatedTool(
         "update_habit",
-        "Rename a habit or change its schedule by id. Its check-ins are kept.",
+        "Rename a habit or change its schedule (daily, weekdays, weekends, or specific days) by id. Its check-ins are kept.",
         {
           type: "object",
           properties: {
             id: { type: "string" },
             name: { type: "string", maxLength: 72 },
-            schedule: { type: "string", enum: frequency.options },
+            schedule: scheduleProperty,
           },
           required: ["id"],
           additionalProperties: false,
@@ -410,7 +553,7 @@ async function createRuntime(
         z.strictObject({
           id: z.uuid(),
           name: title.optional(),
-          schedule: frequency.optional(),
+          schedule: habitScheduleSchema.optional(),
         }),
         ({ id: key, ...changes }) => edit(key, changes),
       ),

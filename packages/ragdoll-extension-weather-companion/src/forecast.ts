@@ -47,6 +47,9 @@ function sky(value: number): Sky {
     return "snow";
   return "rain";
 }
+export const SERVICE_UNAVAILABLE_ERROR =
+  "Weather service unavailable. Try again later.";
+
 async function load(
   request: WeatherRequest,
   url: URL,
@@ -56,8 +59,7 @@ async function load(
     signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
     redirect: "error",
   });
-  if (!response.ok)
-    throw new Error("Weather service unavailable. Try again later.");
+  if (!response.ok) throw new Error(SERVICE_UNAVAILABLE_ERROR);
   return response.json();
 }
 const locations = z.object({
@@ -73,6 +75,9 @@ const locations = z.object({
     .max(5)
     .optional(),
 });
+export const NO_MATCHES_ERROR =
+  "No matches. Try the city name or postal code.";
+
 export async function findPlaces(
   request: WeatherRequest,
   query: string,
@@ -86,8 +91,7 @@ export async function findPlaces(
     format: "json",
   }).toString();
   const { results } = locations.parse(await load(request, url, signal));
-  if (!results?.length)
-    throw new Error("No matches. Try the city name or postal code.");
+  if (!results?.length) throw new Error(NO_MATCHES_ERROR);
   return results.map(({ name, admin1, country, ...coordinates }) =>
     placeSchema.parse({
       ...coordinates,
@@ -183,4 +187,62 @@ export function outlook(forecast: Forecast) {
       (a, b) => Math.abs(a.temperature - 21) - Math.abs(b.temperature - 21),
     )[0];
   return { rain, outside };
+}
+
+function words(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+function segmentMatches(segment: string, query: string): boolean {
+  const target = words(segment);
+  const needle = words(query);
+  if (!needle.length || needle.length > target.length) return false;
+  return target.some((_, start) =>
+    needle.every((word, i) => target[start + i] === word),
+  );
+}
+
+export function placeMatchesHint(placeName: string, hint: string): boolean {
+  const segments = placeName.split(",");
+  const parts = hint
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return true;
+  return parts.every((part) =>
+    segments.some((segment) => segmentMatches(segment, part)),
+  );
+}
+
+export function findMatchingPlace<T extends { place: Place }>(
+  entries: readonly T[],
+  query: string,
+  hint?: string,
+):
+  | { status: "found"; entry: T }
+  | { status: "missing" }
+  | { status: "ambiguous"; matches: string[] } {
+  const combined = hint ? `${query}, ${hint}` : query;
+  const normalized = words(combined).join(" ");
+  const exact = entries.filter(
+    ({ place }) => words(place.name).join(" ") === normalized,
+  );
+  if (exact.length === 1 && exact[0])
+    return { status: "found", entry: exact[0] };
+  const matches = entries.filter(({ place }) =>
+    placeMatchesHint(place.name, combined),
+  );
+  if (matches.length === 1 && matches[0])
+    return { status: "found", entry: matches[0] };
+  if (matches.length > 1)
+    return {
+      status: "ambiguous",
+      matches: matches.map(({ place }) => place.name),
+    };
+  return { status: "missing" };
 }
