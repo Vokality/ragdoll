@@ -143,23 +143,24 @@ export class CharacterScene {
 
   setSize(width: number, height: number): void {
     this.size = { width, height };
-    this.fitDisplay();
+    this.syncDisplay();
   }
 
   /** The pixel ratio changes when the window moves to another display. */
-  private fitDisplay() {
-    if (!this.size) return;
+  syncDisplay(): boolean {
+    if (!this.size) return false;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.ceil(this.size.width * ratio);
     const h = Math.ceil(this.size.height * ratio);
-    if (this.canvas.width === w && this.canvas.height === h) return;
+    if (this.canvas.width === w && this.canvas.height === h) return false;
     this.canvas.width = w;
     this.canvas.height = h;
     this.drawn = null;
+    return true;
   }
 
   draw(data: RenderData): void {
-    this.fitDisplay();
+    this.syncDisplay();
     if (isSameFrame(this.drawn, data)) return;
     this.drawn = data;
     const { paint, canvas } = this;

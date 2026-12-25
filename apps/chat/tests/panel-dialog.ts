@@ -46,7 +46,9 @@ try {
     dialog.contains(document.activeElement),
     "Opening must move focus into panel",
   );
-  background.focus();
+  await act(async () => {
+    background.focus();
+  });
   check(
     dialog.contains(document.activeElement),
     "Background must remain inert",

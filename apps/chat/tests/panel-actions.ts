@@ -70,8 +70,8 @@ try {
     ],
   });
   const button = mustQuery<HTMLButtonElement>(".slot-panel-action");
-  button.focus();
   await act(async () => {
+    button.focus();
     button.click();
     button.click();
   });
@@ -172,9 +172,11 @@ try {
     ".slot-panel-item-clickable",
   ]) {
     const control = mustQuery<HTMLButtonElement>(selector);
-    control.focus();
     runs = 0;
-    await act(async () => control.click());
+    await act(async () => {
+      control.focus();
+      control.click();
+    });
     await act(async () => control.click());
     check(
       runs <= 1 &&
@@ -185,14 +187,18 @@ try {
   }
   // Saving an entry must not pull focus back from where the user went next.
   const entry = mustQuery<HTMLInputElement>(".slot-entry input");
-  entry.focus();
-  await act(async () => setInputValue(entry, "Oats"));
+  await act(async () => {
+    entry.focus();
+    setInputValue(entry, "Oats");
+  });
   const entryForm = entry.form;
   if (!entryForm) throw new Error("Entry input is missing its form");
   await act(async () => entryForm.requestSubmit());
   const elsewhere = mustQuery<HTMLElement>(".slot-panel-close");
-  elsewhere.focus();
-  await act(async () => slow.resolve());
+  await act(async () => {
+    elsewhere.focus();
+    slow.resolve();
+  });
   check(
     entry.value === "" && document.activeElement === elsewhere,
     "Saving an entry took focus back",
@@ -213,8 +219,8 @@ try {
   // A control that its own action switches off keeps focus until it moves on.
   // The test window is hidden, so the browser moves focus without an event.
   const focus = async (control: HTMLElement) => {
-    control.focus();
     await act(async () => {
+      control.focus();
       control.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     });
   };
@@ -356,10 +362,12 @@ try {
     ),
   );
   const field = mustQuery<HTMLInputElement>(".slot-panel-answer-input");
-  field.focus();
-  // The test window is hidden, so the browser moves focus without an event.
-  field.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-  await act(async () => setInputValue(field, "hello"));
+  // The test window is hidden on macOS, so the browser moves focus without an event.
+  await act(async () => {
+    field.focus();
+    field.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    setInputValue(field, "hello");
+  });
   const fieldForm = field.form;
   if (!fieldForm) throw new Error("Answer input is missing its form");
   await act(async () => fieldForm.requestSubmit());

@@ -146,7 +146,9 @@ try {
     );
   await renderBusy(true);
   const cardAnswer = mustElement<HTMLInputElement>("card-answer");
-  cardAnswer.focus();
+  await act(async () => {
+    cardAnswer.focus();
+  });
   await renderBusy(false);
   check(
     document.activeElement === cardAnswer,
@@ -154,8 +156,10 @@ try {
   );
   await renderBusy(true);
   const stop = mustQuery<HTMLButtonElement>('[aria-label="Stop generating"]');
-  stop.focus();
-  await act(async () => stop.click());
+  await act(async () => {
+    stop.focus();
+    stop.click();
+  });
   await renderBusy(false);
   check(
     document.activeElement === mustQuery<HTMLTextAreaElement>("textarea"),

@@ -48,7 +48,7 @@ try {
       }),
     ),
   );
-  await settle();
+  await act(settle);
   const scroller = mustQuery<HTMLElement>(".conversation-scroller");
   check(scroller.scrollHeight > scroller.clientHeight, "Fixture must overflow");
   check(
@@ -83,7 +83,7 @@ try {
       }),
     ),
   );
-  await settle();
+  await act(settle);
   check(
     !scroller.classList.contains("is-scrolling"),
     "Following a new message reveals the scrollbar",
@@ -240,9 +240,11 @@ try {
   );
   // Its height settles later, also after a click in one of its fields. The
   // first line stays where it is.
-  form.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-  form.style.paddingBottom = "60px";
-  await act(settle);
+  await act(async () => {
+    form.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    form.style.paddingBottom = "60px";
+    await settle();
+  });
   check(fromTop() >= 0 && fromTop() < 40, "A growing question lost its place");
   // Once the reader is at the buttons, an error below them stays in view.
   await act(async () => {

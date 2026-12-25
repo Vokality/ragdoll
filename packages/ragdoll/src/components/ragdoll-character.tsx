@@ -141,7 +141,13 @@ function CharacterInstance({
       if (deltaTime === null) return;
       lastTime = now;
       controller.update(deltaTime);
-      if (controller.getRenderVersion() === drawnVersionRef.current) return;
+      const displayChanged = scene.syncDisplay();
+      if (
+        !displayChanged &&
+        controller.getRenderVersion() === drawnVersionRef.current
+      ) {
+        return;
+      }
       drawCurrent();
     };
     if (!still) frame = requestAnimationFrame(tick);

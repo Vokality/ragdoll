@@ -68,8 +68,10 @@ try {
     const secondButton = buttons[1];
     if (!secondButton)
       throw new Error("Missing second city unit switch button");
-    secondButton.focus();
-    await act(async () => secondButton.click());
+    await act(async () => {
+      secondButton.focus();
+      secondButton.click();
+    });
     if (document.activeElement !== secondButton)
       throw new Error("Unit switch lost keyboard focus");
     const readings =

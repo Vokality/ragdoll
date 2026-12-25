@@ -162,7 +162,9 @@ try {
     "Opening replaced character canvas",
   );
   const composer = mustQuery<HTMLTextAreaElement>("textarea");
-  composer.focus();
+  await act(async () => {
+    composer.focus();
+  });
   check(document.activeElement === composer, "Card blocks chat");
   await act(async () =>
     mustQuery<HTMLButtonElement>('[aria-label="Timer"]').click(),
