@@ -13,18 +13,21 @@ import {
   z,
 } from "@vokality/ragdoll-extensions";
 
+export type TemperatureUnits = "celsius" | "fahrenheit";
 const unitsSchema = z.enum(["celsius", "fahrenheit"]);
-export type TemperatureUnits = z.infer<typeof unitsSchema>;
 
 export interface WeatherExtensionConfig {
   defaultUnits?: TemperatureUnits;
 }
 
+export interface GetWeatherArgs {
+  location: string;
+  units?: TemperatureUnits;
+}
 const weatherArgs = z.strictObject({
   location: z.string().trim().min(1),
   units: unitsSchema.optional(),
 });
-export type GetWeatherArgs = z.infer<typeof weatherArgs>;
 
 export interface WeatherData {
   location: string;

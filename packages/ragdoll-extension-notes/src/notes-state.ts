@@ -1,7 +1,4 @@
-import {
-  z,
-  type ToolParameterSchema,
-} from "@vokality/ragdoll-extensions";
+import { z, type ToolParameterSchema } from "@vokality/ragdoll-extensions";
 
 export const MAX_NOTES = 40;
 export const MAX_NOTE_TITLE = 80;
@@ -19,7 +16,19 @@ const bodySchema = z
     message: "body cannot be empty",
   });
 
-export const noteSchema = z.strictObject({
+export interface Note {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NotesState {
+  notes: Note[];
+}
+
+export const noteSchema: z.ZodType<Note> = z.strictObject({
   id: noteIdSchema,
   title: titleSchema,
   body: bodySchema,
@@ -45,7 +54,7 @@ const notesArraySchema = z
     }
   });
 
-export const notesStateSchema = z.strictObject({
+export const notesStateSchema: z.ZodType<NotesState> = z.strictObject({
   notes: notesArraySchema,
 });
 
@@ -56,20 +65,23 @@ const storedNotesStateSchema = z
   })
   .transform(({ notes }): NotesState => ({ notes }));
 
-export const writeNoteArgsSchema = z.strictObject({
+export const writeNoteArgsSchema: z.ZodType<{
+  id?: string;
+  title: string;
+  body: string;
+}> = z.strictObject({
   id: noteIdSchema.optional(),
   title: titleSchema,
   body: bodySchema,
 });
 
-export const noteIdArgsSchema = z.strictObject({
+export const noteIdArgsSchema: z.ZodType<{ noteId: string }> = z.strictObject({
   noteId: noteIdSchema,
 });
 
-export const emptyArgsSchema = z.strictObject({});
-
-export type Note = z.infer<typeof noteSchema>;
-export type NotesState = z.infer<typeof notesStateSchema>;
+export const emptyArgsSchema: z.ZodType<Record<string, never>> = z.strictObject(
+  {},
+);
 
 export function emptyNotesState(): NotesState {
   return { notes: [] };

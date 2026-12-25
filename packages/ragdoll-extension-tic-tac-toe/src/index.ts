@@ -10,6 +10,7 @@
 
 import {
   createExtension as defineExtension,
+  createOperationQueue,
   type ExtensionHostEnvironment,
   type ExtensionRuntimeContribution,
   type ExtensionTool,
@@ -66,7 +67,7 @@ export interface PlaceMarkArgs {
 export type GetBoardArgs = Record<string, never>;
 
 export interface TicTacToeToolHandler {
-  start(args: StartGameArgs): ToolResult;
+  start(args: StartGameArgs): ToolResult | Promise<ToolResult>;
   place(args: PlaceMarkArgs): ToolResult | Promise<ToolResult>;
   placeForUser(args: PlaceMarkArgs): ToolResult | Promise<ToolResult>;
   getBoard(args: GetBoardArgs): ToolResult;
@@ -108,19 +109,32 @@ function validationResult<T>(result: ParsedArguments<T>): ValidationResult {
 function parseStartArgs(
   args: Record<string, unknown>,
 ): ParsedArguments<StartGameArgs> {
+  for (const key of Object.keys(args)) {
+    if (key !== "userMark" && key !== "firstPlayer") {
+      return {
+        valid: false,
+        error: `Unexpected argument: ${key}`,
+        retryable: true,
+      };
+    }
+  }
   if (
     args.userMark !== undefined &&
     args.userMark !== "X" &&
     args.userMark !== "O"
   ) {
-    return { valid: false, error: "userMark must be X or O" };
+    return { valid: false, error: "userMark must be X or O", retryable: true };
   }
   if (
     args.firstPlayer !== undefined &&
     args.firstPlayer !== "user" &&
     args.firstPlayer !== "agent"
   ) {
-    return { valid: false, error: "firstPlayer must be user or agent" };
+    return {
+      valid: false,
+      error: "firstPlayer must be user or agent",
+      retryable: true,
+    };
   }
   return {
     valid: true,
@@ -261,7 +275,11 @@ export function createTicTacToeTools(
         const parsed = parseStartArgs(args);
         return parsed.valid
           ? handler.start(parsed.args)
-          : { success: false, error: parsed.error };
+          : {
+              success: false,
+              error: parsed.error,
+              retryable: parsed.retryable,
+            };
       },
     },
     placeTool(
@@ -275,6 +293,7 @@ export function createTicTacToeTools(
       (args) => handler.placeForUser(args),
     ),
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -333,12 +352,11 @@ function panelResult(snapshot: GameSnapshot): GridPanelResult | undefined {
 
 function deriveSlotState(
   snapshot: GameSnapshot,
-  manager: GameManager,
-  publishUserOutcome: (state: GameSnapshot) => Promise<void>,
-  publish: (
-    type: ConversationGameEventType,
-    state: GameSnapshot,
-  ) => Promise<void>,
+  actionsHandler: {
+    clickCell(snapshot: GameSnapshot, row: number, col: number): Promise<void>;
+    newGame(): Promise<void>;
+    resetGame(): Promise<void>;
+  },
 ): SlotState {
   const gameKey = snapshot.gameId || "idle";
   const cells: GridPanelCell[] = [];
@@ -366,20 +384,7 @@ function deriveSlotState(
             : "default",
         disabled: !canUserClick,
         onClick: canUserClick
-          ? async () => {
-              const checkpoint = manager.getState();
-              if (
-                checkpoint.gameId !== snapshot.gameId ||
-                checkpoint.moveIndex !== snapshot.moveIndex
-              )
-                return;
-              const result = manager.placeUserMark(row, col);
-              if (result.ok) {
-                await publishOrRollback(manager, checkpoint, result.state, () =>
-                  publishUserOutcome(result.state),
-                );
-              }
-            }
+          ? () => actionsHandler.clickCell(snapshot, row, col)
           : undefined,
       });
     }
@@ -390,16 +395,7 @@ function deriveSlotState(
       id: "new-game",
       label: "New game",
       variant: "primary",
-      onClick: async () => {
-        const checkpoint = manager.getState();
-        const nextState = manager.start({
-          userMark: "X",
-          firstPlayer: "user",
-        });
-        await publishOrRollback(manager, checkpoint, nextState, () =>
-          publish("game.started", nextState),
-        );
-      },
+      onClick: () => actionsHandler.newGame(),
     },
   ];
   actions.push({
@@ -407,13 +403,7 @@ function deriveSlotState(
     label: "Clear",
     variant: "secondary",
     disabled: snapshot.status === "idle",
-    onClick: async () => {
-      const checkpoint = manager.getState();
-      const nextState = manager.reset();
-      await publishOrRollback(manager, checkpoint, nextState, () =>
-        publish("game.reset", nextState),
-      );
-    },
+    onClick: () => actionsHandler.resetGame(),
   });
 
   return {
@@ -457,20 +447,6 @@ function isFinished(snapshot: GameSnapshot): boolean {
   return snapshot.status === "won" || snapshot.status === "draw";
 }
 
-async function publishOrRollback(
-  manager: GameManager,
-  checkpoint: GameSnapshot,
-  nextState: GameSnapshot,
-  publishEvent: () => Promise<void>,
-): Promise<void> {
-  try {
-    await publishEvent();
-  } catch (error) {
-    manager.rollback(checkpoint, nextState);
-    throw error;
-  }
-}
-
 function eventDeduplicationKey(
   type: ConversationGameEventType,
   snapshot: GameSnapshot,
@@ -500,14 +476,17 @@ function createRuntime(
   }
 
   const createId = () => globalThis.crypto.randomUUID();
-  const manager = new GameManager({
+  const operations = createOperationQueue();
+  const managerDeps = {
     createId,
-    onListenerError: (error) => {
+    onListenerError: (error: unknown) => {
       logger.error("Game event listener failed", {
         error: error instanceof Error ? error.message : String(error),
       });
     },
-  });
+  };
+  const manager = new GameManager(managerDeps);
+  const stageManager = () => new GameManager(managerDeps, manager.getState());
 
   const publish = async (
     type: ConversationGameEventType,
@@ -540,8 +519,46 @@ function createRuntime(
     await publish("game.move", snapshot, "start-turn", "tic_tac_toe_place");
   };
 
+  const slotActions = {
+    clickCell: (expected: GameSnapshot, row: number, col: number) =>
+      operations.enqueue(async () => {
+        const current = manager.getState();
+        if (
+          current.gameId !== expected.gameId ||
+          current.moveIndex !== expected.moveIndex
+        ) {
+          return;
+        }
+        const staged = stageManager();
+        const result = staged.placeUserMark(row, col);
+        if (!result.ok) return;
+        await publishUserOutcome(result.state);
+        manager.commit(
+          result.state,
+          isFinished(result.state) ? "game:finished" : "game:move",
+        );
+      }),
+    newGame: () =>
+      operations.enqueue(async () => {
+        const staged = stageManager();
+        const nextState = staged.start({
+          userMark: "X",
+          firstPlayer: "user",
+        });
+        await publish("game.started", nextState);
+        manager.commit(nextState, "game:started");
+      }),
+    resetGame: () =>
+      operations.enqueue(async () => {
+        const staged = stageManager();
+        const nextState = staged.reset();
+        await publish("game.reset", nextState);
+        manager.commit(nextState, "game:reset");
+      }),
+  };
+
   const slotState = createSlotState(
-    deriveSlotState(manager.getState(), manager, publishUserOutcome, publish),
+    deriveSlotState(manager.getState(), slotActions),
     (error) => {
       logger.error("Tic-tac-toe slot listener failed", {
         error: error instanceof Error ? error.message : String(error),
@@ -549,64 +566,67 @@ function createRuntime(
     },
   );
   const unsubscribeSlot = manager.onStateChange((event) => {
-    slotState.replaceState(
-      deriveSlotState(event.state, manager, publishUserOutcome, publish),
-    );
+    slotState.replaceState(deriveSlotState(event.state, slotActions));
   });
 
-  const placeMark = async (
+  const placeMark = (
     player: Player,
     { row, col, gameId, moveIndex }: PlaceMarkArgs,
-  ): Promise<ToolResult> => {
-    const checkpoint = manager.getState();
-    if (checkpoint.gameId !== gameId || checkpoint.moveIndex !== moveIndex) {
-      return {
-        success: false,
-        error: "That turn has ended. Do not replay the move.",
-        retryable: false,
-        data: checkpoint,
-      };
-    }
-    const result =
-      player === "agent"
-        ? manager.placeAgentMark(row, col)
-        : manager.placeUserMark(row, col);
-    if (!result.ok) {
-      return {
-        success: false,
-        error: result.error,
-        retryable:
-          result.code === "illegal-move" ||
-          result.code === "invalid-coordinate",
-        data: manager.getState(),
-      };
-    }
-    // Durable end mark for later turns; no start-turn — agent is already mid-turn.
-    if (isFinished(result.state)) {
-      try {
-        await publishOrRollback(manager, checkpoint, result.state, () =>
-          publish("game.ended", result.state, "record-only"),
-        );
-      } catch (error) {
+  ): Promise<ToolResult> =>
+    operations.enqueue(async () => {
+      const checkpoint = manager.getState();
+      if (checkpoint.gameId !== gameId || checkpoint.moveIndex !== moveIndex) {
         return {
           success: false,
-          error: error instanceof Error ? error.message : String(error),
-          retryable: true,
+          error: "That turn has ended. Do not replay the move.",
+          retryable: false,
+          data: checkpoint,
+        };
+      }
+      const staged = stageManager();
+      const result =
+        player === "agent"
+          ? staged.placeAgentMark(row, col)
+          : staged.placeUserMark(row, col);
+      if (!result.ok) {
+        return {
+          success: false,
+          error: result.error,
+          retryable:
+            result.code === "illegal-move" ||
+            result.code === "invalid-coordinate",
           data: manager.getState(),
         };
       }
-    }
-    return { success: true, data: result.state };
-  };
+      // Durable end mark for later turns; no start-turn — agent is already mid-turn.
+      if (isFinished(result.state)) {
+        try {
+          await publish("game.ended", result.state, "record-only");
+        } catch (error) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : String(error),
+            retryable: true,
+            data: manager.getState(),
+          };
+        }
+      }
+      const committed = manager.commit(
+        result.state,
+        isFinished(result.state) ? "game:finished" : "game:move",
+      );
+      return { success: true, data: committed };
+    });
 
   const handler: TicTacToeToolHandler = {
-    start: ({ userMark, firstPlayer }) => ({
-      success: true,
-      data: manager.start({
-        userMark: userMark ?? "X",
-        firstPlayer: firstPlayer ?? "user",
-      }),
-    }),
+    start: ({ userMark, firstPlayer }) =>
+      operations.enqueue(() => ({
+        success: true,
+        data: manager.start({
+          userMark: userMark ?? "X",
+          firstPlayer: firstPlayer ?? "user",
+        }),
+      })),
     place: (args) => placeMark("agent", args),
     placeForUser: (args) => placeMark("user", args),
     getBoard: () => ({ success: true, data: manager.getState() }),
@@ -626,6 +646,7 @@ function createRuntime(
     dispose: () => {
       unsubscribeSlot();
       manager.destroy();
+      return operations.close();
     },
   };
 }

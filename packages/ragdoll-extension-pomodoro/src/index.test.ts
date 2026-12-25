@@ -207,3 +207,60 @@ it("preserves pauses and reconciles delayed ticks and wake without duplicate eve
   }
   expect(detached).toBe(true);
 });
+
+it("rejects non-number start durations and isolates throwing state channel listeners", async () => {
+  const { host } = createTestHost(["conversationEvents", "logger", "timers"]);
+  const runtime = await createExtension().activate(host, {
+    instanceId: "pomodoro-boundary",
+    createdAt: 0,
+  });
+  try {
+    const start = runtime.tools?.find(
+      (t) => t.definition.function.name === "startPomodoro",
+    );
+    const getState = runtime.tools?.find(
+      (t) => t.definition.function.name === "getPomodoroState",
+    );
+    if (!start || !getState) throw new Error("Missing pomodoro tools");
+    expect(getState.effect).toBe("read");
+    expect(await start.validate?.({ sessionDuration: true })).toMatchObject({
+      valid: false,
+      retryable: true,
+    });
+    expect(
+      await start.handler({ sessionDuration: true }, toolContext("pomodoro")),
+    ).toMatchObject({
+      success: false,
+      retryable: true,
+    });
+    expect(
+      await start.handler(
+        { sessionDuration: "25", extra: 1 },
+        toolContext("pomodoro"),
+      ),
+    ).toMatchObject({
+      success: false,
+      retryable: true,
+    });
+
+    const channel = runtime.stateChannels?.[0];
+    if (!channel) throw new Error("Missing state channel");
+    let throwCount = 0;
+    const observed: string[] = [];
+    channel.subscribe(() => {
+      throwCount++;
+      if (throwCount > 1) throw new Error("subscriber boom");
+    });
+    channel.subscribe((state) => {
+      if (state && typeof state === "object" && "state" in state) {
+        observed.push(String(state.state));
+      }
+    });
+    expect(
+      await start.handler({ sessionDuration: 10 }, toolContext("pomodoro")),
+    ).toMatchObject({ success: true });
+    expect(observed).toContain("running");
+  } finally {
+    await runtime.dispose?.();
+  }
+});

@@ -45,3 +45,38 @@ it("works alone, starts quiet, and sends one opted-in reminder across repeated w
     setSystemTime();
   }
 });
+
+it("exposes get_daily_briefing as read-only and projects weather sky into the card scene", async () => {
+  setSystemTime(new Date("2026-12-03T10:00"));
+  const host = companionHost({
+    summaries: {
+      getSnapshot: () => [
+        {
+          extensionId: "weather-companion",
+          title: "Lisbon",
+          detail: "18°C · Clear",
+          sky: "clear",
+          night: false,
+          updatedAt: Date.now(),
+        },
+      ],
+      subscribe: () => () => undefined,
+    },
+  });
+  const started = await host.start(createExtension());
+  const tool = started.tools.find(
+    (t) => t.definition.function.name === "get_daily_briefing",
+  );
+  expect(tool?.effect).toBe("read");
+  expect(started.panel().scene).toMatchObject({
+    sky: "clear",
+    night: false,
+    caption: { label: "Lisbon", detail: "18°C · Clear" },
+  });
+  const result = await started.runTool("get_daily_briefing", {});
+  expect(result.success).toBe(true);
+  expect(result.data).toMatchObject({
+    entries: [{ extensionId: "weather-companion", title: "Lisbon" }],
+  });
+  await started.stop?.();
+});

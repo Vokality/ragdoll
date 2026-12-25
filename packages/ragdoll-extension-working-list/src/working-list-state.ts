@@ -10,15 +10,31 @@ export const DEFAULT_WORKING_LIST_TITLE = "To handle";
 const titleSchema = z.string().trim().min(1).max(80);
 const itemIdSchema = z.string().trim().min(1).max(200);
 
-export const workingListItemSchema = z.strictObject({
-  id: itemIdSchema,
-  label: z.string().trim().min(1).max(120),
-  sublabel: z.string().trim().min(1).max(160).optional(),
-  ref: z.string().trim().min(1).max(500).optional(),
-  done: z.boolean().optional(),
-});
+export interface WorkingListItem {
+  id: string;
+  label: string;
+  sublabel?: string;
+  ref?: string;
+  done?: boolean;
+}
 
-export const workingListItemsSchema = z
+export interface WorkingListState {
+  title: string;
+  items: WorkingListItem[];
+  updatedAt: number;
+}
+
+export const workingListItemSchema: z.ZodType<WorkingListItem> = z.strictObject(
+  {
+    id: itemIdSchema,
+    label: z.string().trim().min(1).max(120),
+    sublabel: z.string().trim().min(1).max(160).optional(),
+    ref: z.string().trim().min(1).max(500).optional(),
+    done: z.boolean().optional(),
+  },
+);
+
+export const workingListItemsSchema: z.ZodType<WorkingListItem[]> = z
   .array(workingListItemSchema)
   .max(MAX_WORKING_LIST_ITEMS)
   .superRefine((items, context) => {
@@ -36,30 +52,35 @@ export const workingListItemsSchema = z
     }
   });
 
-export const setItemsArgsSchema = z.strictObject({
+export const setItemsArgsSchema: z.ZodType<{
+  title: string;
+  items: WorkingListItem[];
+}> = z.strictObject({
   title: titleSchema,
   items: workingListItemsSchema,
 });
 
-export const workingListStateSchema = z.strictObject({
-  title: titleSchema,
-  items: workingListItemsSchema,
-  updatedAt: z.number().int().nonnegative(),
-});
+export const workingListStateSchema: z.ZodType<WorkingListState> =
+  z.strictObject({
+    title: titleSchema,
+    items: workingListItemsSchema,
+    updatedAt: z.number().int().nonnegative(),
+  });
 
-export const removeItemArgsSchema = z.strictObject({
-  itemId: itemIdSchema,
-});
+export const removeItemArgsSchema: z.ZodType<{ itemId: string }> =
+  z.strictObject({
+    itemId: itemIdSchema,
+  });
 
-export const checkItemArgsSchema = z.strictObject({
-  itemId: itemIdSchema,
-  done: z.boolean(),
-});
+export const checkItemArgsSchema: z.ZodType<{ itemId: string; done: boolean }> =
+  z.strictObject({
+    itemId: itemIdSchema,
+    done: z.boolean(),
+  });
 
-export const emptyArgsSchema = z.strictObject({});
-
-export type WorkingListItem = z.infer<typeof workingListItemSchema>;
-export type WorkingListState = z.infer<typeof workingListStateSchema>;
+export const emptyArgsSchema: z.ZodType<Record<string, never>> = z.strictObject(
+  {},
+);
 
 export function emptyWorkingListState(now: number): WorkingListState {
   return {

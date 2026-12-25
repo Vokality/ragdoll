@@ -143,7 +143,9 @@ async function createRuntime(
       .join(" · ");
   }
   function combinedSignal(signal?: AbortSignal) {
-    return signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
+    return signal
+      ? AbortSignal.any([lifetime.signal, signal])
+      : lifetime.signal;
   }
   function requireNetwork(signal?: AbortSignal) {
     if (offline()) throw new Error("You’re offline. Try again when connected.");
@@ -233,6 +235,7 @@ async function createRuntime(
   async function run<T>(
     operation: () => Promise<T>,
     signal?: AbortSignal,
+    background = false,
   ): Promise<T> {
     if (busy) throw new Error("Please wait for the current weather update.");
     requireNetwork(signal);
@@ -242,12 +245,21 @@ async function createRuntime(
     try {
       return await operation();
     } catch (error) {
-      if (signal?.aborted) throw new Error("Weather request cancelled.");
-      if (isServiceFailure(error)) retryAt = Date.now() + 300000;
-      if (isExplained(error)) throw error;
-      throw new Error(
-        "Weather unavailable. Your saved forecast is unchanged. Try again.",
-      );
+      let wrapped: Error;
+      if (signal?.aborted) {
+        wrapped = new Error("Weather request cancelled.");
+      } else {
+        if (isServiceFailure(error)) retryAt = Date.now() + 300000;
+        wrapped = isExplained(error)
+          ? error
+          : new Error(
+              "Weather unavailable. Your saved forecast is unchanged. Try again.",
+            );
+      }
+      if (background && !lifetime.signal.aborted) {
+        problem = wrapped.message;
+      }
+      throw wrapped;
     } finally {
       busy = false;
       if (!lifetime.signal.aborted) render();
@@ -284,11 +296,15 @@ async function createRuntime(
       });
   }
   async function select(place: Place, background = false) {
-    await run(async () => {
-      const forecast = await getForecast(request, place, lifetime.signal);
-      lifetime.signal.throwIfAborted();
-      await commitPlace(place, forecast, background);
-    });
+    await run(
+      async () => {
+        const forecast = await getForecast(request, place, lifetime.signal);
+        lifetime.signal.throwIfAborted();
+        await commitPlace(place, forecast, background);
+      },
+      undefined,
+      background,
+    );
   }
   async function activateSavedCity(placeId: number): Promise<SavedCity> {
     if (busy) throw new Error("Wait for the current update to finish.");
@@ -667,11 +683,8 @@ async function createRuntime(
       (power?.source === "battery" ? 60 : 30) * 60000
     )
       return;
-    void select(current.place, true).catch((error) => {
-      if (!lifetime.signal.aborted) {
-        problem = error instanceof Error ? error.message : String(error);
-        render();
-      }
+    void select(current.place, true).catch(() => {
+      // Background errors set `problem` inside `run()` before its single render.
     });
   }
   store.subscribe(render);

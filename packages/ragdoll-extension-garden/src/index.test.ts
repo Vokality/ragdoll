@@ -89,6 +89,26 @@ it("allows a new seedling at zero progress and carries flower totals into the ne
     ?.onClick();
   expect(full.scenePanel().status?.label).toBe("Meadow 2");
   expect(full.scenePanel().scene.counter.value).toBe(5);
-  expect(full.scenePanel().scene.subjects[0].art).toBe("sprout");
+  expect(full.scenePanel().scene.subjects[0]?.art).toBe("sprout");
   await full.stop?.();
+});
+
+it("exposes get_garden as read-only, waters via water_garden, and rejects corrupt state", async () => {
+  const host = companionHost();
+  const started = await host.start(createExtension());
+  const getGarden = started.tools.find(
+    (t) => t.definition.function.name === "get_garden",
+  );
+  expect(getGarden?.effect).toBe("read");
+  expect((await started.runTool("get_garden", {})).data).toMatchObject({
+    wateredToday: false,
+  });
+  expect((await started.runTool("water_garden", {})).data).toMatchObject({
+    wateredToday: true,
+  });
+  await started.stop?.();
+
+  const corrupt = companionHost();
+  corrupt.saved.set("state", { growth: -5, recent: "bad" });
+  await expect(corrupt.start(createExtension())).rejects.toThrow();
 });

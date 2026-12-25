@@ -138,7 +138,9 @@ function emptyCells(board: (Mark | null)[][]): LegalMove[] {
   return moves;
 }
 
-export function winningLine(board: GameSnapshot["board"]) {
+export function winningLine(
+  board: GameSnapshot["board"],
+): readonly (readonly [number, number])[] | undefined {
   return WIN_LINES.find((line) => {
     const [r, c] = line[0]!;
     const mark = board[r]?.[c];
@@ -164,8 +166,24 @@ function idleSnapshot(): GameSnapshot {
 export class GameManager {
   private state: GameSnapshot = idleSnapshot();
   private readonly listeners = new Set<GameEventCallback>();
+  private readonly dependencies: GameManagerDependencies;
 
-  constructor(private readonly dependencies: GameManagerDependencies) {}
+  constructor(
+    dependencies: GameManagerDependencies,
+    initialState?: GameSnapshot,
+  ) {
+    this.dependencies = dependencies;
+    if (initialState) {
+      this.state = cloneSnapshot(initialState);
+    }
+  }
+
+  /** Commit a staged snapshot and notify subscribers once persistence succeeds. */
+  commit(snapshot: GameSnapshot, eventType: GameEventType): GameSnapshot {
+    this.state = cloneSnapshot(snapshot);
+    this.emit(eventType);
+    return this.getState();
+  }
 
   getState(): GameSnapshot {
     return cloneSnapshot(this.state);

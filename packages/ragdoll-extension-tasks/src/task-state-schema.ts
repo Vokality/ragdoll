@@ -2,7 +2,7 @@ import { z } from "@vokality/ragdoll-extensions";
 import { TASK_STATUSES, type TaskState } from "./task-manager.js";
 import { taskReminderSchema } from "./task-reminder.js";
 
-export const storedTaskSchema = z.object({
+export const storedTaskSchema: z.ZodType<TaskState> = z.object({
   tasks: z.array(
     z.object({
       id: z.string().min(1),
@@ -16,7 +16,7 @@ export const storedTaskSchema = z.object({
   activeTaskId: z.string().min(1).nullable(),
   isExpanded: z.boolean(),
 });
-export function validFocus(state: TaskState) {
+export function validFocus(state: TaskState): boolean {
   return (
     state.activeTaskId === null ||
     state.tasks.some(
@@ -25,8 +25,8 @@ export function validFocus(state: TaskState) {
   );
 }
 
-export const taskStateSchema = storedTaskSchema.superRefine(
-  (state, context) => {
+export const taskStateSchema: z.ZodType<TaskState> =
+  storedTaskSchema.superRefine((state, context) => {
     const ids = new Set(state.tasks.map((task) => task.id));
     if (ids.size !== state.tasks.length) {
       context.addIssue({
@@ -42,5 +42,4 @@ export const taskStateSchema = storedTaskSchema.superRefine(
         path: ["activeTaskId"],
       });
     }
-  },
-) satisfies z.ZodType<TaskState>;
+  });

@@ -71,7 +71,7 @@ export type GetPomodoroStateArgs = Record<string, never>;
 // =============================================================================
 
 export interface PomodoroStateData {
-  state: "idle" | "running" | "paused" | "break";
+  state: PomodoroPhase;
   remainingTime: number;
   sessionDuration: number;
   breakDuration: number;
@@ -100,11 +100,14 @@ export interface PomodoroToolHandler {
 // Validators
 // =============================================================================
 
-const minutes = (max: number) => z.coerce.number().int().min(1).max(max);
-const startArgsSchema = z.object({
+const minutes = (max: number) => z.number().int().min(1).max(max);
+const startArgsSchema = z.strictObject({
   sessionDuration: minutes(MAX_SESSION_MINUTES).optional(),
   breakDuration: minutes(MAX_BREAK_MINUTES).optional(),
 });
+const noArgsSchema = z.strictObject({});
+
+const START_ARGS_ERROR = `Use whole minutes: 1–${MAX_SESSION_MINUTES} for a session and 1–${MAX_BREAK_MINUTES} for a break.`;
 
 function validateStartPomodoro(
   args: Record<string, unknown>,
@@ -114,13 +117,20 @@ function validateStartPomodoro(
     ? { valid: true }
     : {
         valid: false,
-        error: `Use whole minutes: 1–${MAX_SESSION_MINUTES} for a session and 1–${MAX_BREAK_MINUTES} for a break.`,
+        error: START_ARGS_ERROR,
+        retryable: true,
       };
 }
 
-// No validation needed for no-arg tools
-function validateNoArgs(): ValidationResult {
-  return { valid: true };
+function validateNoArgs(args: Record<string, unknown>): ValidationResult {
+  const result = noArgsSchema.safeParse(args);
+  return result.success
+    ? { valid: true }
+    : {
+        valid: false,
+        error: result.error.message,
+        retryable: true,
+      };
 }
 
 // =============================================================================
@@ -152,11 +162,21 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
                 description: "Break length in whole minutes",
               },
             },
+            additionalProperties: false,
           },
         },
       },
-      handler: (args, _ctx) =>
-        handler.startPomodoro(startArgsSchema.parse(args)),
+      handler: (args, _ctx) => {
+        const parsed = startArgsSchema.safeParse(args);
+        if (!parsed.success) {
+          return {
+            success: false,
+            error: START_ARGS_ERROR,
+            retryable: true,
+          };
+        }
+        return handler.startPomodoro(parsed.data);
+      },
       validate: validateStartPomodoro,
     },
     {
@@ -168,10 +188,21 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
           parameters: {
             type: "object",
             properties: {},
+            additionalProperties: false,
           },
         },
       },
-      handler: (_args, _ctx) => handler.pausePomodoro({}),
+      handler: (args, _ctx) => {
+        const parsed = noArgsSchema.safeParse(args);
+        if (!parsed.success) {
+          return {
+            success: false,
+            error: parsed.error.message,
+            retryable: true,
+          };
+        }
+        return handler.pausePomodoro({});
+      },
       validate: validateNoArgs,
     },
     {
@@ -183,13 +214,25 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
           parameters: {
             type: "object",
             properties: {},
+            additionalProperties: false,
           },
         },
       },
-      handler: (_args, _ctx) => handler.resetPomodoro({}),
+      handler: (args, _ctx) => {
+        const parsed = noArgsSchema.safeParse(args);
+        if (!parsed.success) {
+          return {
+            success: false,
+            error: parsed.error.message,
+            retryable: true,
+          };
+        }
+        return handler.resetPomodoro({});
+      },
       validate: validateNoArgs,
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -198,10 +241,21 @@ function createPomodoroTools(handler: PomodoroToolHandler): ExtensionTool[] {
           parameters: {
             type: "object",
             properties: {},
+            additionalProperties: false,
           },
         },
       },
-      handler: (_args, _ctx) => handler.getPomodoroState({}),
+      handler: (args, _ctx) => {
+        const parsed = noArgsSchema.safeParse(args);
+        if (!parsed.success) {
+          return {
+            success: false,
+            error: parsed.error.message,
+            retryable: true,
+          };
+        }
+        return handler.getPomodoroState({});
+      },
       validate: validateNoArgs,
     },
   ];
@@ -255,8 +309,14 @@ function createRuntime(
   const stateListeners = new Set<(state: PomodoroStateData) => void>();
 
   const notify = (state: PomodoroStateData): void => {
-    for (const listener of stateListeners) {
-      listener(state);
+    for (const listener of [...stateListeners]) {
+      try {
+        listener(state);
+      } catch (error) {
+        logger.warn("Pomodoro state channel listener failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   };
 

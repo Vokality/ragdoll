@@ -72,7 +72,7 @@ import {
 // Constants
 // =============================================================================
 
-export const VALID_TASK_STATUSES = TASK_STATUSES;
+export const VALID_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES;
 
 // Re-export types from task-manager
 export type { Task, TaskState, TaskStatus, TaskEvent, TaskEventCallback };
@@ -224,8 +224,27 @@ function validateArguments<T>(
     return {
       valid: false,
       error: error instanceof Error ? error.message : String(error),
+      retryable: true,
     };
   }
+}
+
+function runParsed<T>(
+  parse: (args: Record<string, unknown>) => T,
+  args: Record<string, unknown>,
+  execute: (parsed: T) => Promise<ToolResult> | ToolResult,
+): Promise<ToolResult> | ToolResult {
+  let parsed: T;
+  try {
+    parsed = parse(args);
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+      retryable: true,
+    };
+  }
+  return execute(parsed);
 }
 
 function validateNoArgs(): ValidationResult {
@@ -269,7 +288,8 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.addTask(parseAddTask(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseAddTask, args, (parsed) => handler.addTask(parsed)),
       validate: (args) => validateArguments(parseAddTask, args),
     },
     {
@@ -293,7 +313,9 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
         },
       },
       handler: (args, { input }) =>
-        handler.setTaskReminder(parseSetTaskReminder(args), input),
+        runParsed(parseSetTaskReminder, args, (parsed) =>
+          handler.setTaskReminder(parsed, input),
+        ),
       validate: (args) => validateArguments(parseSetTaskReminder, args),
     },
     {
@@ -315,7 +337,10 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.removeTaskReminder(parseTaskId(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseTaskId, args, (parsed) =>
+          handler.removeTaskReminder(parsed),
+        ),
       validate: (args) => validateArguments(parseTaskId, args),
     },
     {
@@ -348,7 +373,9 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
         },
       },
       handler: (args, _ctx) =>
-        handler.updateTaskStatus(parseUpdateTaskStatus(args)),
+        runParsed(parseUpdateTaskStatus, args, (parsed) =>
+          handler.updateTaskStatus(parsed),
+        ),
       validate: (args) => validateArguments(parseUpdateTaskStatus, args),
     },
     {
@@ -369,7 +396,8 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.setActiveTask(parseTaskId(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseTaskId, args, (parsed) => handler.setActiveTask(parsed)),
       validate: (args) => validateArguments(parseTaskId, args),
     },
     {
@@ -395,7 +423,8 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.removeTask(parseTaskId(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseTaskId, args, (parsed) => handler.removeTask(parsed)),
       validate: (args) => validateArguments(parseTaskId, args),
     },
     {
@@ -448,6 +477,7 @@ function createTaskTools(handler: TaskToolHandler): ExtensionTool[] {
       validate: validateNoArgs,
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {

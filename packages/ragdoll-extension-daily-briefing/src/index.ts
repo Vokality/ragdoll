@@ -119,8 +119,8 @@ async function createRuntime(
   function render() {
     slot.replaceState(card());
   }
-  reminder.subscribe(render);
   const stops = [
+    reminder.subscribe(render),
     source?.subscribe(render),
     ...[0, 6, 12, 18].map((hour) => watchLocalTime(host, hour, render)),
     scheduleReminder(
@@ -155,6 +155,7 @@ async function createRuntime(
         { type: "object", properties: {}, additionalProperties: false },
         z.strictObject({}),
         briefing,
+        { effect: "read" },
       ),
     ],
     dispose() {

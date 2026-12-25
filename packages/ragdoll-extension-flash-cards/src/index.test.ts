@@ -13,6 +13,7 @@ import packageJson from "../package.json" with { type: "json" };
 import {
   createExtension,
   FlashCardManager,
+  isDurableFlashCardState,
   SRS_INTERVALS_MS,
 } from "./index.js";
 import {
@@ -109,9 +110,12 @@ describe("Flash cards package boundaries", () => {
       throw new Error("Flash card tools were not registered");
     }
 
-    await expect(
-      addDeck.handler({ name: "Spanish" }, toolContext("flash-cards")),
-    ).rejects.toThrow("storage unavailable");
+    expect(
+      await addDeck.handler({ name: "Spanish" }, toolContext("flash-cards")),
+    ).toEqual({
+      success: false,
+      error: "storage unavailable",
+    });
     expect(
       await listDecks.handler({}, toolContext("flash-cards")),
     ).toMatchObject({
@@ -830,5 +834,64 @@ describe("Flash cards in chat", () => {
     });
     expect((await run("getReviewState")).data).toEqual({ reviewing: false });
     await stop();
+  });
+
+  it("rejects corrupt durable payloads with NaN, Infinity, null, or duplicate IDs", async () => {
+    const baseCard = {
+      id: "c1",
+      front: "Q",
+      back: "A",
+      dueAt: 1000,
+      intervalMs: 60000,
+      ease: 2.5,
+    };
+    const baseDeck = {
+      id: "d1",
+      name: "Deck",
+      createdAt: 0,
+      cards: [baseCard],
+    };
+    expect(isDurableFlashCardState({ version: 1, decks: [baseDeck] })).toBe(
+      true,
+    );
+    for (const invalid of [
+      null,
+      {
+        version: 1,
+        decks: [{ ...baseDeck, cards: [{ ...baseCard, dueAt: Number.NaN }] }],
+      },
+      {
+        version: 1,
+        decks: [
+          {
+            ...baseDeck,
+            cards: [{ ...baseCard, intervalMs: Number.POSITIVE_INFINITY }],
+          },
+        ],
+      },
+      {
+        version: 1,
+        decks: [{ ...baseDeck, cards: [{ ...baseCard, ease: 1.0 }] }],
+      },
+      {
+        version: 1,
+        decks: [{ ...baseDeck, cards: [baseCard, { ...baseCard }] }],
+      },
+      {
+        version: 1,
+        decks: [baseDeck, { ...baseDeck, cards: [] }],
+      },
+    ]) {
+      expect(isDurableFlashCardState(invalid)).toBe(false);
+    }
+
+    const { host, saved } = createHost();
+    saved.set("state", null);
+    await expect(
+      createExtension().activate(host, {
+        instanceId: "corrupt-null",
+        createdAt: 0,
+      }),
+    ).rejects.toThrow("Unsupported or corrupt flash card storage payload");
   });
 });

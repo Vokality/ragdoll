@@ -334,7 +334,7 @@ describe("Character package boundaries", () => {
   });
 
   it("reports that the character is off screen when no reply arrives", async () => {
-    let expire: () => void = () => undefined;
+    const scheduled = Promise.withResolvers<() => void>();
     const registry = createRegistry({
       now: Date.now,
       onListenerError: () => undefined,
@@ -346,7 +346,7 @@ describe("Character package boundaries", () => {
         {
           ...systemTimers,
           setTimeout: (callback) => {
-            expire = callback;
+            scheduled.resolve(callback);
             return 1;
           },
         },
@@ -354,8 +354,7 @@ describe("Character package boundaries", () => {
     });
     try {
       const read = registry.executeTool("getCharacterState", {});
-      await Promise.resolve();
-      expire();
+      (await scheduled.promise)();
       expect(await read).toMatchObject({ success: false, retryable: false });
     } finally {
       await registry.destroy();
@@ -432,5 +431,74 @@ it("rejects non-finite and out-of-range character parameters before IPC", async 
     expect(published).toHaveLength(2);
   } finally {
     await registry.destroy();
+  }
+});
+
+it("aborts pending getCharacterState reads on signal abort and handles async IPC rejection", async () => {
+  const cleared: unknown[] = [];
+  const pendingTimers = new Set<number>();
+  let nextTimer = 1;
+  const timers: HostTimersCapability = {
+    setTimeout: () => {
+      const id = nextTimer++;
+      pendingTimers.add(id);
+      return id;
+    },
+    clearTimeout: (handle) => {
+      pendingTimers.delete(handle as number);
+      cleared.push(handle);
+    },
+    setInterval: () => 0,
+    clearInterval: () => undefined,
+  };
+  const registry = createRegistry({
+    now: Date.now,
+    onListenerError: () => undefined,
+  });
+  await registry.register(createExtension(), {
+    host: hostWithIpc(() => undefined, undefined, timers),
+  });
+  try {
+    expect(registry.getToolOwner("getCharacterState")?.effect).toBe("read");
+    const abort = new AbortController();
+    const pending = registry.executeTool(
+      "getCharacterState",
+      {},
+      { signal: abort.signal },
+    );
+    await Bun.sleep(0);
+    expect(pendingTimers.size).toBe(1);
+    abort.abort();
+    expect(await pending).toMatchObject({
+      success: false,
+      retryable: false,
+    });
+    expect(pendingTimers.size).toBe(0);
+    expect(cleared).toHaveLength(1);
+  } finally {
+    await registry.destroy();
+  }
+
+  const failingRegistry = createRegistry({
+    now: Date.now,
+    onListenerError: () => undefined,
+  });
+  await failingRegistry.register(createExtension(), {
+    host: hostWithIpc(
+      () => Promise.reject(new Error("ipc offline")),
+      undefined,
+      timers,
+    ),
+  });
+  try {
+    expect(
+      await failingRegistry.executeTool("getCharacterState", {}),
+    ).toMatchObject({
+      success: false,
+      error: "ipc offline",
+    });
+    expect(pendingTimers.size).toBe(0);
+  } finally {
+    await failingRegistry.destroy();
   }
 });
