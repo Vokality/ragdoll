@@ -101,7 +101,7 @@ export class ExpressionController {
     this.poseIndex = 0;
     this.poseHeld = 0;
     this.headStart = this.headOffset;
-    this.headTarget = this.moodSequence?.[0].head ?? NO_HEAD_OFFSET;
+    this.headTarget = this.moodSequence?.[0]?.head ?? NO_HEAD_OFFSET;
   }
 
   public setExpression(patch: ExpressionPatch, duration: number = 0.35): void {
@@ -191,17 +191,30 @@ export class ExpressionController {
   private advancePose(deltaTime: number): void {
     const poses = this.moodSequence;
     if (!poses || poses.length < 2) return;
+    const currentPose = poses[this.poseIndex];
+    if (!currentPose) return;
     this.poseHeld += deltaTime;
-    if (this.poseHeld < poses[this.poseIndex].hold) return;
+    if (this.poseHeld < currentPose.hold) return;
     this.poseIndex = (this.poseIndex + 1) % poses.length;
+    const nextPose = poses[this.poseIndex];
+    if (!nextPose) return;
     this.poseHeld = 0;
     this.poseChanged = true;
     this.transitionStartExpression = this.currentExpression;
-    this.targetExpression = poses[this.poseIndex].expression;
+    this.targetExpression = nextPose.expression;
     this.headStart = this.headOffset;
-    this.headTarget = poses[this.poseIndex].head;
+    this.headTarget = nextPose.head;
     this.transitionProgress = 0;
     this.transitionDuration = POSE_TRANSITION_SECONDS;
+  }
+
+  /** Whether transitions, axis overlays, and multi-pose moods are stationary. */
+  public isSettled(): boolean {
+    return (
+      this.transitionProgress >= 1 &&
+      this.overlayProgress >= 1 &&
+      (this.moodSequence === null || this.moodSequence.length < 2)
+    );
   }
 
   public getCurrentMood(): FacialMood {

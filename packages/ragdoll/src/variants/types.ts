@@ -58,7 +58,4 @@ export interface CharacterVariant {
   // Facial feature variations
   hairStyle?: HairStyle;
   mustacheStyle?: MustacheStyle;
-
-  // Age and feature modifiers
-  ageModifier?: number; // 0 = child, 0.5 = adult, 1 = elderly
 }

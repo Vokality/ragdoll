@@ -11,7 +11,7 @@ const wardrobe = {
 
 const HIP_Y = 234;
 
-export function tipFromHips({ ctx }: Paint, { lean, dip }: BodyPose) {
+export function tipFromHips({ ctx }: Paint, { lean, dip }: BodyPose): void {
   ctx.translate(0, HIP_Y + dip);
   ctx.rotate(lean);
   ctx.translate(0, -HIP_Y);
@@ -37,7 +37,7 @@ function drawArms(
 }
 
 /** The shadow and the parts that stay on the ground: legs, shoes and tail. */
-export function drawStance(p: Paint, data: RenderData) {
+export function drawStance(p: Paint, data: RenderData): void {
   const { kind, outfit } = data.appearance;
   const { ctx } = p;
   p.oval(0, 259, 69, 8, "#10112b36");
@@ -75,7 +75,7 @@ export function drawStance(p: Paint, data: RenderData) {
 }
 
 /** Everything above the hips except the head. */
-export function drawTorso(p: Paint, data: RenderData) {
+export function drawTorso(p: Paint, data: RenderData): void {
   const { ctx } = p;
   ctx.save();
   // A hovering robot bobs twice as far as a chest rises.

@@ -1,15 +1,24 @@
 import type { CharacterVariant } from "./types";
 
-export const humanVariant = {
+export type BuiltInVariantId =
+  "robot" | "human" | "woman" | "einstein" | "red-panda";
+
+export interface BuiltInCharacterVariant<
+  Id extends BuiltInVariantId = BuiltInVariantId,
+> extends CharacterVariant {
+  readonly id: Id;
+}
+
+export const humanVariant: BuiltInCharacterVariant<"human"> = {
   id: "human",
   name: "Milo",
   description: "Man in a sunshine yellow hoodie",
   hairStyle: "default",
   mustacheStyle: "none",
-} as const satisfies CharacterVariant;
+};
 
 // The storage key predates the illustrated cast. Keep existing selections.
-export const einsteinVariant = {
+export const einsteinVariant: BuiltInCharacterVariant<"einstein"> = {
   id: "einstein",
   name: "Dr. Pip",
   description: "Scientist with round glasses and a violet quiff",
@@ -22,9 +31,15 @@ export const einsteinVariant = {
     hair: { light: "#c6aaff", mid: "#9176dc", dark: "#544398" },
     skin: { light: "#ffcf9c", mid: "#ee986f" },
   },
-} as const satisfies CharacterVariant;
+};
 
-export const builtInVariants = [
+export const builtInVariants: readonly [
+  BuiltInCharacterVariant<"robot">,
+  BuiltInCharacterVariant<"human">,
+  BuiltInCharacterVariant<"woman">,
+  BuiltInCharacterVariant<"einstein">,
+  BuiltInCharacterVariant<"red-panda">,
+] = [
   {
     id: "robot",
     name: "Pixel",
@@ -51,4 +66,4 @@ export const builtInVariants = [
     description: "Red panda with a striped tail",
     kind: "red-panda",
   },
-] as const satisfies readonly CharacterVariant[];
+];

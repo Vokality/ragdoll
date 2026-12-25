@@ -432,4 +432,82 @@ describe("CharacterController", () => {
       expect(controller.getIdleState().blinkAmount).toBe(0);
     });
   });
+
+  describe("settled-frame tracking", () => {
+    it("stops bumping renderVersion once idle motion is disabled and settled", () => {
+      expect(controller.isSettled()).toBe(false);
+      controller.setIdleEnabled(false);
+      expect(controller.isSettled()).toBe(true);
+
+      const settledVersion = controller.getRenderVersion();
+      controller.update(1 / 60);
+      controller.update(1 / 60);
+      expect(controller.getRenderVersion()).toBe(settledVersion);
+    });
+
+    it("unsets settled state during transitions and returns to rest after completion", () => {
+      controller.setIdleEnabled(false);
+      controller.setMood("smile", 0.1);
+      expect(controller.isSettled()).toBe(false);
+
+      for (let i = 0; i < 12; i++) controller.update(1 / 60);
+      expect(controller.isSettled()).toBe(true);
+      const afterMood = controller.getRenderVersion();
+      controller.update(1 / 60);
+      expect(controller.getRenderVersion()).toBe(afterMood);
+
+      controller.triggerAction("wink", 0.2);
+      expect(controller.isSettled()).toBe(false);
+      for (let i = 0; i < 120; i++) controller.update(1 / 60);
+      expect(controller.isSettled()).toBe(true);
+      const afterAction = controller.getRenderVersion();
+      controller.update(1 / 60);
+      expect(controller.getRenderVersion()).toBe(afterAction);
+
+      controller.setHeadPose({ yaw: 0.25 }, 0.1);
+      expect(controller.isSettled()).toBe(false);
+      for (let i = 0; i < 180; i++) controller.update(1 / 60);
+      expect(controller.isSettled()).toBe(true);
+      const afterPose = controller.getRenderVersion();
+      controller.update(1 / 60);
+      expect(controller.getRenderVersion()).toBe(afterPose);
+    });
+
+    it("bumps renderVersion on instant expression or theme changes while staying settled", () => {
+      controller.setIdleEnabled(false);
+      const beforeExpression = controller.getRenderVersion();
+      controller.setExpression({ smile: 0.6 }, 0);
+      expect(controller.isSettled()).toBe(true);
+      expect(controller.getRenderVersion()).toBeGreaterThan(beforeExpression);
+
+      const beforeTheme = controller.getRenderVersion();
+      controller.setTheme("robot");
+      expect(controller.isSettled()).toBe(true);
+      expect(controller.getRenderVersion()).toBeGreaterThan(beforeTheme);
+    });
+
+    it("stays unsettled for multi-pose moods and active plugins", () => {
+      controller.setIdleEnabled(false);
+      controller.setMood("thinking", 0);
+      expect(controller.isSettled()).toBe(false);
+
+      controller.setMood("neutral", 0.05);
+      for (let i = 0; i < 10; i++) controller.update(1 / 60);
+      expect(controller.isSettled()).toBe(true);
+
+      let ticks = 0;
+      controller.registerPlugin({
+        name: "ticker",
+        initialize: () => undefined,
+        update: () => {
+          ticks += 1;
+        },
+      });
+      expect(controller.isSettled()).toBe(false);
+      controller.update(1 / 60);
+      expect(ticks).toBe(1);
+      controller.unregisterPlugin("ticker");
+      expect(controller.isSettled()).toBe(true);
+    });
+  });
 });

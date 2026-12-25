@@ -40,16 +40,18 @@ export class CharacterController {
   private stateManager: StateManager;
   private eventBus: EventBus;
   private plugins: Map<string, FeaturePlugin> = new Map();
+  private renderVersion = 0;
 
   constructor(config: {
     themeId: string;
+    theme?: RagdollTheme;
     variantId: string;
     onEventSubscriberError: (error: unknown) => void;
   }) {
     this.skeleton = new RagdollSkeleton();
     this.variant = getVariant(config.variantId);
     this.geometry = new RagdollGeometry(this.variant);
-    this.theme = getTheme(config.themeId);
+    this.theme = config.theme ?? getTheme(config.themeId);
     this.resolvedTheme = this.resolveTheme(this.theme);
     this.headPoseController = new HeadPoseController(this.skeleton);
     this.actionController = new ActionController(this.headPoseController);
@@ -108,10 +110,12 @@ export class CharacterController {
     const previousMood = this.expressionController.getCurrentMood();
     this.expressionController.setMood(mood, duration);
     this.stateManager.setMood(mood, previousMood);
+    this.renderVersion += 1;
   }
 
   public setExpression(patch: ExpressionPatch, duration?: number): void {
     this.expressionController.setExpression(patch, duration);
+    this.renderVersion += 1;
   }
 
   public resetExpression(
@@ -119,6 +123,7 @@ export class CharacterController {
     duration?: number,
   ): void {
     this.expressionController.resetExpression(axes, duration);
+    this.renderVersion += 1;
   }
 
   public triggerAction(
@@ -127,22 +132,48 @@ export class CharacterController {
   ): void {
     this.actionController.triggerAction(action, duration);
     this.stateManager.setAction(action, duration);
+    this.renderVersion += 1;
   }
 
   public clearAction(): void {
     this.actionController.clearAction();
     this.stateManager.setAction(null);
+    this.renderVersion += 1;
   }
 
   public setHeadPose(pose: Partial<HeadPose>, duration?: number): void {
     // The state manager picks up the pose as it moves in the update loop.
     this.headPoseController.setTargetPose(pose, duration);
+    this.renderVersion += 1;
   }
 
   public nudgeHead(delta: Partial<HeadPose>, duration?: number): void {
     this.headPoseController.nudge(delta, duration);
+    this.renderVersion += 1;
   }
+
+  /** Whether every animation controller is at rest and no plugins are ticking. */
+  public isSettled(): boolean {
+    return (
+      this.plugins.size === 0 &&
+      this.actionController.isSettled() &&
+      this.expressionController.isSettled() &&
+      this.headPoseController.isSettled() &&
+      this.idleController.isSettled()
+    );
+  }
+
+  /** Monotonic revision bumped whenever visual render state may have changed. */
+  public getRenderVersion(): number {
+    return this.renderVersion;
+  }
+
   public update(deltaTime: number): void {
+    if (this.isSettled()) {
+      this.skeleton.update(deltaTime);
+      return;
+    }
+
     // Update action controller (handles shake and other actions)
     this.actionController.update(deltaTime);
     this.expressionController.update(deltaTime);
@@ -175,6 +206,7 @@ export class CharacterController {
       this.actionController.getActionProgress(),
     );
     this.stateManager.setIsTalking(this.actionController.isTalking());
+    this.renderVersion += 1;
   }
 
   public getState(): CharacterState {
@@ -243,10 +275,12 @@ export class CharacterController {
 
   public triggerBlink(): void {
     this.idleController.triggerBlink();
+    this.renderVersion += 1;
   }
 
   public setIdleEnabled(enabled: boolean): void {
     this.idleController.setEnabled(enabled);
+    this.renderVersion += 1;
   }
 
   public getTheme(): RagdollTheme {
@@ -274,11 +308,13 @@ export class CharacterController {
     };
   }
 
-  public setTheme(themeId: string): void {
-    const theme = getTheme(themeId);
+  public setTheme(themeOrId: string | RagdollTheme): void {
+    const theme =
+      typeof themeOrId === "string" ? getTheme(themeOrId) : themeOrId;
     if (theme === this.theme) return;
     this.theme = theme;
     this.resolvedTheme = this.resolveTheme(theme);
+    this.renderVersion += 1;
     this.eventBus.emit({ type: "themeChanged", themeId: theme.id });
   }
 
@@ -295,6 +331,7 @@ export class CharacterController {
     }
     this.plugins.set(plugin.name, plugin);
     plugin.initialize(this);
+    this.renderVersion += 1;
   }
 
   /**
@@ -307,6 +344,7 @@ export class CharacterController {
         plugin.destroy();
       }
       this.plugins.delete(pluginName);
+      this.renderVersion += 1;
     }
   }
 

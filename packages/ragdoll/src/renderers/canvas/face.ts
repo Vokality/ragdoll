@@ -115,7 +115,7 @@ function mouth(p: Paint, state: MouthState, data: RenderData) {
   ctx.restore();
 }
 
-export function drawFace(p: Paint, data: RenderData) {
+export function drawFace(p: Paint, data: RenderData): void {
   const { expression: e, appearance } = data;
   const robot = appearance.kind === "robot";
   const blush = robot ? "#ff809d" : "#ff777f99";
@@ -145,12 +145,13 @@ export function drawFace(p: Paint, data: RenderData) {
     p.oval(0, 16 - e.noseScrunch * 6, 5, 3, "#a43d3f66");
   }
   if (appearance.mustacheStyle !== "none") {
-    p.path(
-      "M0 23 Q-10 16 -23 24 Q-11 29 0 23 Q11 29 23 24 Q10 16 0 23Z",
-      data.currentTheme.colors.hair.dark,
-      ink,
-      1.5,
-    );
+    const mustachePath =
+      appearance.mustacheStyle === "thin"
+        ? "M0 24 Q-11 20 -22 25 Q-11 26 0 24 Q11 26 22 25 Q11 20 0 24Z"
+        : appearance.mustacheStyle === "handlebar"
+          ? "M0 23 Q-11 17 -22 23 Q-27 25 -26 19 Q-22 28 -11 27 Q-4 27 0 23 Q4 27 11 27 Q22 28 26 19 Q27 25 22 23 Q11 17 0 23Z"
+          : "M0 23 Q-10 16 -23 24 Q-11 29 0 23 Q11 29 23 24 Q10 16 0 23Z";
+    p.path(mustachePath, data.currentTheme.colors.hair.dark, ink, 1.5);
   }
   mouth(p, e.mouth, data);
 }

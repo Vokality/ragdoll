@@ -410,7 +410,7 @@ export class RagdollGeometry {
         };
 
       case "thinking":
-        return this.getThinkingPoses()[0].expression;
+        return this.getThinkingPoses()[0]?.expression ?? base;
 
       default:
         return base;

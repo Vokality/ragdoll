@@ -5,8 +5,11 @@ import type { StateEvent, EventSubscriber, StateEventEmitter } from "./types";
  */
 export class EventBus implements StateEventEmitter {
   private subscribers: Set<EventSubscriber> = new Set();
+  private readonly onSubscriberError: (error: unknown) => void;
 
-  constructor(private readonly onSubscriberError: (error: unknown) => void) {}
+  constructor(onSubscriberError: (error: unknown) => void) {
+    this.onSubscriberError = onSubscriberError;
+  }
 
   /**
    * Subscribe to state change events

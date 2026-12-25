@@ -100,9 +100,19 @@ describe("Variant Registry", () => {
     });
 
     it("should have valid hair styles", () => {
-      const variant = getVariant("human");
-      const validHairStyles = ["default", "wild", "short", "bald"];
-      expect(validHairStyles).toContain(variant.hairStyle);
+      const validHairStyles = [
+        "default",
+        "wild",
+        "short",
+        "bald",
+        "puffs",
+        "swept",
+      ];
+      for (const variant of getAllVariants()) {
+        if (variant.hairStyle !== undefined) {
+          expect(validHairStyles).toContain(variant.hairStyle);
+        }
+      }
     });
 
     it("should have valid mustache styles", () => {

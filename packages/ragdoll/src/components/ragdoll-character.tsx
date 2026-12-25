@@ -1,8 +1,9 @@
 import {
+  useEffectEvent,
   useLayoutEffect,
   useRef,
-  useState,
   type CSSProperties,
+  type ReactElement,
   type RefObject,
 } from "react";
 import { getVariant } from "../variants";
@@ -31,7 +32,7 @@ const canvasStyle: CSSProperties = {
   maxHeight: "380px",
 };
 
-export function RagdollCharacter(props: RagdollCharacterProps) {
+export function RagdollCharacter(props: RagdollCharacterProps): ReactElement {
   // Keep the backing surface through a variant change. Only the controller
   // and its animation loop have a per-variant lifetime.
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -57,21 +58,45 @@ function CharacterInstance({
   still = false,
   idle = true,
 }: RagdollCharacterProps & { canvasRef: RefObject<HTMLCanvasElement | null> }) {
-  const [controller] = useState(
-    () =>
-      new CharacterController({
-        themeId: theme.id,
-        variantId: variant,
-        onEventSubscriberError,
-      }),
-  );
+  const controllerRef = useRef<CharacterController | null>(null);
   const sceneRef = useRef<CharacterScene | null>(null);
+  const drawnVersionRef = useRef(-1);
+  const themeRef = useRef(theme);
+  const reportSubscriberError = useEffectEvent(onEventSubscriberError);
+
+  // Create and destroy the controller symmetrically inside a layout effect so
+  // React 19 Strict Mode simulated unmounts never leave a destroyed instance
+  // retained in state.
   useLayoutEffect(() => {
-    controller.setTheme(theme.id);
-    sceneRef.current?.draw(computeRenderData(controller));
-  }, [controller, theme.id]);
+    const controller = new CharacterController({
+      themeId: themeRef.current.id,
+      theme: themeRef.current,
+      variantId: variant,
+      onEventSubscriberError: (error) => reportSubscriberError(error),
+    });
+    controllerRef.current = controller;
+    return () => {
+      controller.destroy();
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
+    };
+  }, [variant]);
 
   useLayoutEffect(() => {
+    themeRef.current = theme;
+    const controller = controllerRef.current;
+    if (!controller) return;
+    controller.setTheme(theme);
+    const scene = sceneRef.current;
+    if (!scene) return;
+    drawnVersionRef.current = controller.getRenderVersion();
+    scene.draw(computeRenderData(controller));
+  }, [theme]);
+
+  useLayoutEffect(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
     if (still) {
       controller.setIdleEnabled(false);
       return;
@@ -81,20 +106,28 @@ function CharacterInstance({
     sync();
     motion.addEventListener("change", sync);
     return () => motion.removeEventListener("change", sync);
-  }, [controller, still, idle]);
+  }, [still, idle]);
+
   useLayoutEffect(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
     onControllerReady?.(controller);
-  }, [onControllerReady, controller]);
+  }, [onControllerReady]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const controller = controllerRef.current;
+    if (!canvas || !controller) return;
     const scene = new CharacterScene(canvas);
     sceneRef.current = scene;
+    const drawCurrent = () => {
+      drawnVersionRef.current = controller.getRenderVersion();
+      scene.draw(computeRenderData(controller));
+    };
     const resize = () => {
       // Use layout dimensions while the portrait scales into a card.
       scene.setSize(canvas.clientWidth, canvas.clientHeight);
-      scene.draw(computeRenderData(controller));
+      drawCurrent();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
@@ -108,7 +141,8 @@ function CharacterInstance({
       if (deltaTime === null) return;
       lastTime = now;
       controller.update(deltaTime);
-      scene.draw(computeRenderData(controller));
+      if (controller.getRenderVersion() === drawnVersionRef.current) return;
+      drawCurrent();
     };
     if (!still) frame = requestAnimationFrame(tick);
 
@@ -116,10 +150,9 @@ function CharacterInstance({
       cancelAnimationFrame(frame);
       observer.disconnect();
       sceneRef.current = null;
+      drawnVersionRef.current = -1;
     };
-  }, [canvasRef, controller, still]);
-
-  useLayoutEffect(() => () => controller.destroy(), [controller]);
+  }, [canvasRef, still]);
 
   return null;
 }
