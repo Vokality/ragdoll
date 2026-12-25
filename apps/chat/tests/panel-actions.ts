@@ -4,19 +4,43 @@ import { createSlotState } from "@vokality/ragdoll-extensions/slots";
 import {
   InlineSlotPanel,
   SlotPanelBase,
-} from "../../../packages/ragdoll-extensions/src/ui/slot-panel.tsx";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const errors = [];
-const unhandled = (event) => {
+  type CardsPanelFront,
+  type CardsPanelRevealed,
+  type GridPanelConfig,
+  type PanelConfig,
+  type SlotState,
+} from "@vokality/ragdoll-extensions/ui";
+import { mustElement, mustQuery } from "./fixture-fakes.ts";
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function check(condition: unknown, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+const inputValueSetter = Object.getOwnPropertyDescriptor(
+  HTMLInputElement.prototype,
+  "value",
+)?.set;
+function setInputValue(input: HTMLInputElement, value: string): void {
+  if (!inputValueSetter) {
+    throw new Error("Missing HTMLInputElement value setter");
+  }
+  inputValueSetter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const root = createRoot(mustElement("root"));
+const errors: unknown[] = [];
+const unhandled = (event: PromiseRejectionEvent) => {
   errors.push(event.reason);
   event.preventDefault();
 };
 window.addEventListener("unhandledrejection", unhandled);
-const check = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const render = (panel) =>
+
+const render = (panel: PanelConfig) =>
   act(async () =>
     root.render(
       React.createElement(SlotPanelBase, {
@@ -26,9 +50,10 @@ const render = (panel) =>
       }),
     ),
   );
+
 try {
   let calls = 0;
-  const pending = Promise.withResolvers();
+  const pending = Promise.withResolvers<void>();
   await render({
     type: "list",
     title: "Tasks",
@@ -44,7 +69,7 @@ try {
       },
     ],
   });
-  const button = document.querySelector(".slot-panel-action");
+  const button = mustQuery<HTMLButtonElement>(".slot-panel-action");
   button.focus();
   await act(async () => {
     button.click();
@@ -61,7 +86,7 @@ try {
     pending.reject(new Error("Action failed"));
   });
   check(
-    document.querySelector('[role="alert"]').textContent === "Action failed",
+    mustQuery('[role="alert"]').textContent === "Action failed",
     "Action failure was not shown",
   );
   await act(async () => button.click());
@@ -107,8 +132,10 @@ try {
     ".slot-panel-item-clickable",
     ".slot-panel-section-action",
   ]) {
-    const control = document.querySelector(selector);
-    check(control?.tagName === "BUTTON", "Control is not keyboard accessible");
+    const control = document.querySelector<HTMLButtonElement>(selector);
+    if (!control || control.tagName !== "BUTTON") {
+      throw new Error("Control is not keyboard accessible");
+    }
     await act(async () => control.click());
     check(
       [...document.querySelectorAll('[role="alert"]')].some(
@@ -119,7 +146,7 @@ try {
     check(!control.disabled, "Control stayed disabled after failure");
   }
   // Focus stays on a row or checkbox while its action runs.
-  const slow = Promise.withResolvers();
+  const slow = Promise.withResolvers<void>();
   let runs = 0;
   const wait = () => {
     runs++;
@@ -144,7 +171,7 @@ try {
     ".slot-panel-checkbox",
     ".slot-panel-item-clickable",
   ]) {
-    const control = document.querySelector(selector);
+    const control = mustQuery<HTMLButtonElement>(selector);
     control.focus();
     runs = 0;
     await act(async () => control.click());
@@ -157,17 +184,13 @@ try {
     );
   }
   // Saving an entry must not pull focus back from where the user went next.
-  const entry = document.querySelector(".slot-entry input");
+  const entry = mustQuery<HTMLInputElement>(".slot-entry input");
   entry.focus();
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(entry, "Oats");
-    entry.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => entry.form.requestSubmit());
-  const elsewhere = document.querySelector(".slot-panel-close");
+  await act(async () => setInputValue(entry, "Oats"));
+  const entryForm = entry.form;
+  if (!entryForm) throw new Error("Entry input is missing its form");
+  await act(async () => entryForm.requestSubmit());
+  const elsewhere = mustQuery<HTMLElement>(".slot-panel-close");
   elsewhere.focus();
   await act(async () => slow.resolve());
   check(
@@ -181,22 +204,22 @@ try {
     cells: [{ id: "cell", label: "Cell", onClick: fail }],
   });
   await act(async () =>
-    document.querySelector(".slot-panel-grid-cell").click(),
+    mustQuery<HTMLButtonElement>(".slot-panel-grid-cell").click(),
   );
   check(
-    document.querySelector('[role="alert"]').textContent === "Control failed",
+    mustQuery('[role="alert"]').textContent === "Control failed",
     "Grid failure was not shown",
   );
   // A control that its own action switches off keeps focus until it moves on.
   // The test window is hidden, so the browser moves focus without an event.
-  const focus = async (control) => {
+  const focus = async (control: HTMLElement) => {
     control.focus();
-    await act(async () =>
-      control.dispatchEvent(new FocusEvent("focusin", { bubbles: true })),
-    );
+    await act(async () => {
+      control.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
   };
   let moves = 0;
-  const board = (disabled) => ({
+  const board = (disabled: boolean): GridPanelConfig => ({
     type: "grid",
     title: "Board",
     columns: 2,
@@ -217,7 +240,7 @@ try {
   });
   for (const selector of [".slot-panel-grid-cell", ".slot-panel-action"]) {
     await render(board(false));
-    const control = document.querySelector(selector);
+    const control = mustQuery<HTMLButtonElement>(selector);
     await focus(control);
     await render(board(true));
     moves = 0;
@@ -229,10 +252,10 @@ try {
         moves === 0,
       `${selector} lost focus or still acted when it was switched off`,
     );
-    check(
-      [...document.querySelectorAll(".slot-panel-grid-cell")].at(-1).disabled,
-      "A control without focus stayed enabled",
-    );
+    const lastCell = [
+      ...document.querySelectorAll<HTMLButtonElement>(".slot-panel-grid-cell"),
+    ].at(-1);
+    check(lastCell?.disabled, "A control without focus stayed enabled");
     await act(async () => {
       control.blur();
       control.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
@@ -258,43 +281,58 @@ try {
     },
     actions: [],
   });
-  const input = document.querySelector("input");
+  const input = mustQuery<HTMLInputElement>("input");
   check(
     input.maxLength === 2000,
     "Answer length did not match the action contract",
   );
+  await act(async () => setInputValue(input, "hello"));
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(input, "hello");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    mustQuery<HTMLFormElement>("form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
   });
-  await act(async () =>
-    document
-      .querySelector("form")
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-  );
   check(submitted === 1, "Answer was not submitted");
   check(
-    document.querySelector('[role="alert"]').textContent === "Answer failed",
+    mustQuery('[role="alert"]').textContent === "Answer failed",
     "Answer failure was not shown",
   );
   check(!input.disabled, "Answer remained disabled after failure");
-  const answer = Promise.withResolvers();
-  const study = (face, extra) => ({
+  const answer = Promise.withResolvers<void>();
+  const studyCardBase = {
+    id: "one",
+    attemptId: "two",
+    front: "hola",
+    back: "hello",
+  };
+  const studyFront = (
+    extra: Omit<CardsPanelFront, "type" | "title" | "progress" | "card">,
+  ): SlotState => ({
     badge: null,
     visible: true,
     panel: {
       type: "cards",
       title: "Review",
       progress: { current: 1, total: 1 },
-      card: { id: "one", attemptId: "two", front: "hola", back: "hello", face },
+      card: { ...studyCardBase, face: "front" },
+      ...extra,
+    },
+  });
+  const studyBack = (
+    extra: Omit<CardsPanelRevealed, "type" | "title" | "progress" | "card">,
+  ): SlotState => ({
+    badge: null,
+    visible: true,
+    panel: {
+      type: "cards",
+      title: "Review",
+      progress: { current: 1, total: 1 },
+      card: { ...studyCardBase, face: "back" },
       ...extra,
     },
   });
   const state = createSlotState(
-    study("front", {
+    studyFront({
       answerInput: { id: "two" },
       onSubmitAnswer: () => answer.promise,
       actions: [],
@@ -317,26 +355,22 @@ try {
       }),
     ),
   );
-  const field = document.querySelector(".slot-panel-answer-input");
+  const field = mustQuery<HTMLInputElement>(".slot-panel-answer-input");
   field.focus();
   // The test window is hidden, so the browser moves focus without an event.
   field.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(field, "hello");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => field.form.requestSubmit());
+  await act(async () => setInputValue(field, "hello"));
+  const fieldForm = field.form;
+  if (!fieldForm) throw new Error("Answer input is missing its form");
+  await act(async () => fieldForm.requestSubmit());
   check(
     document.activeElement === field && field.readOnly && !field.disabled,
     "Checking an answer dropped keyboard focus",
   );
   await act(async () =>
     state.replaceState(
-      study("back", {
-        result: { status: "correct", title: "Correct" },
+      studyBack({
+        result: { status: "success", title: "Correct" },
         actions: [
           { id: "again", label: "Again", onClick: () => {} },
           { id: "easy", label: "Easy", onClick: () => {} },
@@ -345,7 +379,7 @@ try {
     ),
   );
   check(
-    document.activeElement.textContent === "Again",
+    document.activeElement?.textContent === "Again",
     "Turning the card moved focus away from the rating actions",
   );
   await act(async () => answer.resolve());
@@ -362,7 +396,7 @@ try {
         fields: Object.fromEntries(
           ["one", "two", "three", "four"].map((key) => [
             key,
-            { type: "string", label: key },
+            { type: "string" as const, label: key },
           ]),
         ),
         onSubmit: async () => {
@@ -371,20 +405,21 @@ try {
       },
     }),
   );
-  const body = document.querySelector(".slot-panel-form");
+  const body = mustQuery<HTMLFormElement>(".slot-panel-form");
   body.style.cssText += "height: 120px; overflow-y: auto; flex: none;";
   await act(async () => body.requestSubmit());
-  const alert = body.querySelector('[role="alert"]').getBoundingClientRect();
+  const alert = mustQuery('[role="alert"]', body).getBoundingClientRect();
   const visible = body.getBoundingClientRect();
   check(
     alert.top >= visible.top && alert.bottom <= visible.bottom,
     "A failed form hid its message below the card",
   );
   check(errors.length === 0, "Unhandled promise rejection escaped");
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: duplicate action, retries, list controls, section actions, grid cells, answers, focus after a card turns, and visible form errors";
 } catch (error) {
-  document.getElementById("result").textContent = `FAIL: ${error.message}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? error.message : String(error)}`;
   throw error;
 } finally {
   await act(async () => root.unmount());

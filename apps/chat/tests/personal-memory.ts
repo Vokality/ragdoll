@@ -1,15 +1,27 @@
-import { chooseOption } from "./select-helpers.js";
+import { chooseOption } from "./select-helpers.ts";
+import {
+  createFakeElectronAPI,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { createSlotState } from "@vokality/ragdoll-extensions/slots";
+import type { ExtensionUISlot } from "@vokality/ragdoll-extensions/ui";
+import type { ToolActivity } from "../shared/extensions.ts";
+import type { ExperienceSnapshot } from "../shared/profile.ts";
 import { ProfileSection } from "../src/components/profile-section.tsx";
 import { SuggestionChips } from "../src/components/suggestion-chips.tsx";
 import { ExperienceService } from "../src/application/experience-service.ts";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const check = (ok, message) => {
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+function check(ok: unknown, message: string): void {
   if (!ok) throw new Error(message);
-};
-let snapshot = {
+}
+
+const snapshot: ExperienceSnapshot = {
   profile: {
     name: "Sam",
     nameDeclined: false,
@@ -30,53 +42,98 @@ let snapshot = {
   busy: false,
   error: null,
 };
-let changed;
+let changed: (() => void) | undefined;
 let beginCount = 0;
 let selected = "";
 let failSave = false;
-let notifyActivity;
-const initialActivity = Promise.withResolvers();
-const service = new ExperienceService({
-  getToolActivity: () => initialActivity.promise,
-  onToolActivityChanged: (listener) => {
-    notifyActivity = listener;
-    return () => {
-      notifyActivity = undefined;
-    };
-  },
-  getExperience: async () => structuredClone(snapshot),
-  beginExperience: async () => {
-    beginCount++;
-  },
-  saveProfile: async (edit) => {
-    if (failSave) throw new Error("Memory changed; reload");
-    snapshot.profile = {
-      ...snapshot.profile,
-      ...edit,
-      nameDeclined: edit.name === null,
-      revision: edit.revision + 1,
-    };
-    changed?.();
-  },
-  onExperienceChanged: (callback) => {
-    changed = callback;
-    return () => {
-      changed = undefined;
-    };
-  },
-  onCharacterReaction: () => () => {},
-  cancelMessage: async () => ({ success: true }),
+let notifyActivity: ((activity: ToolActivity | null) => void) | undefined;
+const initialActivity = Promise.withResolvers<ToolActivity | null>();
+const service = new ExperienceService(
+  createFakeElectronAPI({
+    getToolActivity: () => initialActivity.promise,
+    onToolActivityChanged: (listener) => {
+      notifyActivity = listener;
+      return () => {
+        notifyActivity = undefined;
+      };
+    },
+    getExperience: async () => structuredClone(snapshot),
+    beginExperience: async () => {
+      beginCount++;
+    },
+    saveProfile: async (edit) => {
+      if (failSave) throw new Error("Memory changed; reload");
+      const existing = new Map(
+        snapshot.profile.notes.map((note) => [note.id, note]),
+      );
+      snapshot.profile = {
+        ...snapshot.profile,
+        name: edit.name,
+        checkInsEnabled: edit.checkInsEnabled,
+        notes: edit.notes.map((note) => ({
+          ...note,
+          createdAt: existing.get(note.id)?.createdAt ?? 1,
+          lastUsedAt: existing.get(note.id)?.lastUsedAt ?? 1,
+        })),
+        nameDeclined: edit.name === null,
+        revision: edit.revision + 1,
+      };
+      changed?.();
+    },
+    onExperienceChanged: (callback) => {
+      changed = callback;
+      return () => {
+        changed = undefined;
+      };
+    },
+  }),
+);
+
+const rootElement = mustElement("root");
+const resultElement = mustElement("result");
+const root = createRoot(rootElement);
+let stop: (() => void) | undefined;
+
+const makeSlot = (
+  id: string,
+  label: string,
+  icon: ExtensionUISlot["icon"],
+  suggestion: NonNullable<ExtensionUISlot["suggestion"]>,
+): ExtensionUISlot => ({
+  id,
+  label,
+  icon,
+  priority: 1,
+  suggestion,
+  state: createSlotState(
+    {
+      badge: null,
+      visible: true,
+      panel: { type: "list", title: label, sections: [] },
+    },
+    (error) => {
+      throw error;
+    },
+  ),
 });
-const root = createRoot(document.getElementById("root"));
-let stop;
+
+const mustButton = (label: string): HTMLButtonElement => {
+  const button = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === label,
+  );
+  if (!button) throw new Error(`Missing ${label} button`);
+  return button;
+};
+
 try {
-  const seen = [];
+  const seen: (ToolActivity | null)[] = [];
   const stopWatching = service.watchActivity(
     (next) => seen.push(next),
     (error) => {
       throw error;
     },
   );
+  if (!notifyActivity) throw new Error("Missing activity listener");
   notifyActivity(null);
   initialActivity.resolve({ label: "Stale lookup", icon: "globe" });
   await initialActivity.promise;
@@ -95,19 +152,14 @@ try {
     root.render(
       React.createElement(SuggestionChips, {
         slots: [
-          {
-            id: "one",
-            icon: "checklist",
-            suggestion: { label: "Plan my day", prompt: "Plan tomorrow." },
-          },
-          {
-            id: "two",
-            icon: "timer",
-            suggestion: {
-              label: "Help me focus",
-              prompt: "Start a 30 minute timer.",
-            },
-          },
+          makeSlot("one", "Tasks", "checklist", {
+            label: "Plan my day",
+            prompt: "Plan tomorrow.",
+          }),
+          makeSlot("two", "Timer", "timer", {
+            label: "Help me focus",
+            prompt: "Start a 30 minute timer.",
+          }),
         ],
         onPick: (prompt) => {
           selected = prompt;
@@ -121,11 +173,7 @@ try {
       !document.body.textContent.includes("tic-tac-toe"),
     "Chips are demos rather than everyday actions",
   );
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Help me focus")
-      .click(),
-  );
+  await act(async () => mustButton("Help me focus").click());
   check(selected.includes("30 minute"), "Chip did not submit its user request");
   await act(async () =>
     root.render(React.createElement(ProfileSection, { service })),
@@ -135,17 +183,13 @@ try {
     !document.querySelector("input"),
     "Memory review should start in read mode",
   );
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Edit memory")
-      .click(),
-  );
+  await act(async () => mustButton("Edit memory").click());
   check(
     document.activeElement === document.querySelector("form input"),
     "Editing memory did not focus the form",
   );
-  const detail = document.querySelector("textarea");
-  const memoryType = document.querySelector("[role=combobox]");
+  const detail = mustQuery<HTMLTextAreaElement>("textarea");
+  const memoryType = mustQuery<HTMLButtonElement>("[role=combobox]");
   check(
     detail.labels.length === 1 &&
       memoryType.labels.length === 1 &&
@@ -158,13 +202,9 @@ try {
     ),
     "A profile label wraps multiple controls",
   );
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Forget")
-      .click(),
-  );
+  await act(async () => mustButton("Forget").click());
   failSave = true;
-  await act(async () => document.querySelector("form").requestSubmit());
+  await act(async () => mustQuery<HTMLFormElement>("form").requestSubmit());
   check(
     document.querySelector('[role="alert"]')?.textContent.includes("reload"),
     "Save error missing",
@@ -174,16 +214,13 @@ try {
     "Failed save removed durable memory",
   );
   failSave = false;
-  await act(async () => document.querySelector("form").requestSubmit());
+  await act(async () => mustQuery<HTMLFormElement>("form").requestSubmit());
   check(snapshot.profile.notes.length === 0, "Forgotten detail remained saved");
   check(
-    document.activeElement.textContent === "Edit memory",
+    document.activeElement?.textContent === "Edit memory",
     "Saving memory lost keyboard focus",
   );
-  check(
-    document.getElementById("root").scrollWidth <= 340,
-    "Profile overflowed compact settings",
-  );
+  check(rootElement.scrollWidth <= 340, "Profile overflowed compact settings");
   snapshot.profile.notes = Array.from({ length: 75 }, (_, i) => ({
     id: crypto.randomUUID(),
     text: `Birthday ${i} on May 3`,
@@ -201,42 +238,33 @@ try {
     document.querySelectorAll("li").length === 20,
     "Long-term facts were not paginated",
   );
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Show more facts")
-      .click(),
-  );
+  await act(async () => mustButton("Show more facts").click());
   check(
     document.querySelectorAll("li").length === 40,
     "More facts could not be reached",
   );
-  await act(async () =>
-    [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Edit memory")
-      .click(),
-  );
+  await act(async () => mustButton("Edit memory").click());
   await chooseOption(
-    document.querySelector("[role=combobox]"),
+    mustQuery<HTMLElement>("[role=combobox]"),
     "Working memory",
   );
-  await act(async () => document.querySelector("form").requestSubmit());
+  await act(async () => mustQuery<HTMLFormElement>("form").requestSubmit());
   check(
-    snapshot.profile.notes[0].tier === "working",
+    snapshot.profile.notes[0]?.tier === "working",
     "Memory tier edit was not saved",
   );
   check(
-    document.getElementById("root").scrollWidth <= 340,
+    rootElement.scrollWidth <= 340,
     "Two-tier memory overflowed compact settings",
   );
   check(beginCount === 1, "Opening settings restarted onboarding");
   if (!new URLSearchParams(location.search).has("preview")) {
     await act(async () => root.unmount());
-    stop();
+    stop?.();
     check(!changed, "Subscription leaked");
   }
-  document.getElementById("result").textContent =
+  resultElement.textContent =
     "PASS: conversational suggestions, saved memory review, forgetting, save errors, compact layout and cleanup";
 } catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack ?? error}`;
+  resultElement.textContent = `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 }

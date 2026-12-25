@@ -1,30 +1,59 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import type {
+  ChatMessageDto,
+  ConversationItem,
+} from "../shared/conversation.ts";
 import { ConversationBubbles } from "../src/components/conversation-bubbles.tsx";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const check = (value, message) => {
+import {
+  createFakeConversationBubblesProps,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const rootElement = mustElement("root");
+const root = createRoot(rootElement);
+const bubbleProps = createFakeConversationBubblesProps();
+
+const check = (value: unknown, message: string): void => {
   if (!value) throw new Error(message);
 };
+
 // Flush React between polls; one long act batches animation updates until it ends.
-const waitFor = async (predicate, message) => {
+const waitFor = async (
+  predicate: () => boolean,
+  message: string,
+): Promise<void> => {
   const deadline = performance.now() + 10000;
   while (!predicate()) {
     if (performance.now() >= deadline) throw new Error(message);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
   }
 };
+
 const content =
   '# Heading\n\n**Bold** and *italic*, ~~removed~~ and `code`.\n\n- first\n- second\n\n1. ordered\n2. list\n\n> quote\n\n- [x] done\n- [ ] Review the architecture notes and prepare the implementation proposal\n\n| Name | Value |\n| --- | --- |\n| Row | Cell |\n\n```js\nconst veryLongName = "' +
   "x".repeat(150) +
   '";\n// [literal](https://example.com)\n```';
-const render = (messages, isStreaming = false) =>
+
+const render = (messages: ConversationItem[], isStreaming = false) =>
   act(async () =>
     root.render(
-      React.createElement(ConversationBubbles, { items: messages, isStreaming }),
+      React.createElement(ConversationBubbles, {
+        ...bubbleProps,
+        items: messages,
+        isStreaming,
+      }),
     ),
   );
+
 try {
   await render([
     { id: "user-message", role: "user", content },
@@ -35,8 +64,8 @@ try {
       sources: [{ title: "Source", url: "https://example.com" }],
     },
   ]);
-  for (const role of ["user", "assistant"]) {
-    const bubble = document.querySelector(`.bubble-${role}`);
+  for (const role of ["user", "assistant"] as const) {
+    const bubble = mustQuery<HTMLElement>(`.bubble-${role}`);
     for (const selector of [
       "h1",
       "strong",
@@ -51,8 +80,11 @@ try {
       "pre",
     ])
       check(bubble.querySelector(selector), `${role} missing ${selector}`);
-    for (const checkbox of bubble.querySelectorAll(".task-list-item input")) {
+    for (const checkbox of bubble.querySelectorAll<HTMLInputElement>(
+      ".task-list-item input",
+    )) {
       const row = checkbox.closest("li");
+      if (!row) throw new Error(`${role} checklist item missing list row`);
       const rect = checkbox.getBoundingClientRect();
       const firstLine =
         row.getBoundingClientRect().top +
@@ -61,28 +93,30 @@ try {
         Math.abs(rect.top + rect.height / 2 - firstLine) <= 1,
         role + " checklist is misaligned",
       );
+      const lastChild = row.lastChild;
+      if (!lastChild) {
+        throw new Error(`${role} checklist item missing text node`);
+      }
       const text = document.createRange();
-      text.selectNodeContents(row.lastChild);
+      text.selectNodeContents(lastChild);
       const lines = [...text.getClientRects()];
+      const firstTextLine = lines[0];
       check(
-        lines.every(
-          (line) =>
-            line.left >= rect.right && Math.abs(line.left - lines[0].left) <= 1,
-        ),
+        firstTextLine &&
+          lines.every(
+            (line) =>
+              line.left >= rect.right &&
+              Math.abs(line.left - firstTextLine.left) <= 1,
+          ),
         role + " checklist wrapped under the checkbox",
       );
     }
+    const pre = mustQuery<HTMLElement>("pre", bubble);
     check(
-      bubble
-        .querySelector("pre")
-        .textContent.includes("[literal](https://example.com)"),
+      (pre.textContent ?? "").includes("[literal](https://example.com)"),
       "Citation processing damaged code",
     );
-    check(
-      bubble.querySelector("pre").scrollWidth >
-        bubble.querySelector("pre").clientWidth,
-      "Long code does not scroll",
-    );
+    check(pre.scrollWidth > pre.clientWidth, "Long code does not scroll");
     check(
       bubble.getBoundingClientRect().width <= 320,
       "Bubble overflowed narrow chat",
@@ -97,8 +131,8 @@ try {
     "[safe](https://example.com) [unsafe](javascript:alert%281%29) [local](file:///etc/passwd) [relative](/settings)\n\n<img src=x onerror=alert(1)>\n\n![image](https://example.com/pixel.png)";
   await render([{ id: "user-message", role: "user", content: hostile }]);
   check(
-    document.querySelector('a[href="https://example.com/"]')?.target ===
-      "_blank",
+    document.querySelector<HTMLAnchorElement>('a[href="https://example.com/"]')
+      ?.target === "_blank",
     "Safe link is not external",
   );
   check(
@@ -124,9 +158,10 @@ try {
     "Live text is not Markdown",
   );
   check(
-    !document
-      .querySelector(".bubble-assistant p:last-child")
-      ?.textContent.includes("Complete."),
+    !(
+      document.querySelector(".bubble-assistant p:last-child")?.textContent ??
+      ""
+    ).includes("Complete."),
     "Stream should still be revealing before it closes",
   );
   await render(
@@ -141,14 +176,14 @@ try {
   );
   await waitFor(
     () =>
-      document
-        .querySelector(".bubble-assistant pre")
-        ?.textContent.includes("const x = 1") &&
+      (
+        document.querySelector(".bubble-assistant pre")?.textContent ?? ""
+      ).includes("const x = 1") &&
       document.querySelector(".bubble-assistant p:last-child")?.textContent ===
         "Complete.",
     "Final code block or completed reveal missing",
   );
-  const completionCases = [
+  const completionCases: readonly [string, string][] = [
     ["short reply", "Done."],
     [
       "wrapped prose",
@@ -161,9 +196,9 @@ try {
     ["table", "| Name | Value |\n| --- | --- |\n| Row | Cell |"],
   ];
   for (const width of [220, 380]) {
-    document.getElementById("root").style.width = `${width}px`;
+    rootElement.style.width = `${width}px`;
     for (const [label, text] of completionCases) {
-      const messages = [
+      const messages: ChatMessageDto[] = [
         {
           id: `${width}-${label}`,
           role: "assistant",
@@ -177,13 +212,15 @@ try {
       // Start fully revealed to isolate completion from incoming text growth.
       await render(messages);
       await render(messages, true);
-      const bubble = document.querySelector(".bubble-assistant");
+      const bubble = mustQuery<HTMLElement>(".bubble-assistant");
       const streamingSize = {
         width: bubble.offsetWidth,
         height: bubble.offsetHeight,
       };
-      const streamingMarkdown =
-        bubble.querySelector(".message-markdown").innerHTML;
+      const streamingMarkdown = mustQuery<HTMLElement>(
+        ".message-markdown",
+        bubble,
+      ).innerHTML;
       await render(messages, false);
       check(
         bubble === document.querySelector(".bubble-assistant"),
@@ -191,7 +228,7 @@ try {
       );
       check(
         streamingMarkdown ===
-          bubble.querySelector(".message-markdown").innerHTML,
+          mustQuery<HTMLElement>(".message-markdown", bubble).innerHTML,
         "Completion changed the message text",
       );
       check(
@@ -202,9 +239,9 @@ try {
     }
   }
   await act(async () => root.unmount());
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: both roles, GFM, safe links, literal code, citations, narrow overflow, streamed Markdown and stable bubble size on completion";
 } catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack ?? error}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 }

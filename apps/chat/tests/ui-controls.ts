@@ -1,36 +1,60 @@
-import { chooseOption } from "./select-helpers.js";
-import React, { act, StrictMode, createRef } from "react";
+import { chooseOption } from "./select-helpers.ts";
+import React, {
+  act,
+  StrictMode,
+  createRef,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { Button, IconButton } from "../src/components/ui/button.tsx";
-import { Field } from "../src/components/ui/field.tsx";
+import { Field, type FieldControlProps } from "../src/components/ui/field.tsx";
 import { TextInput, Textarea, Checkbox } from "../src/components/ui/input.tsx";
 import { Select } from "../src/components/ui/select.tsx";
 import { Switch } from "../src/components/ui/switch.tsx";
 import "../src/styles/global.css";
+import { mustElement, mustQuery } from "./fixture-fakes.ts";
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const check = (condition, message) => {
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const root = createRoot(mustElement("root"));
+
+function check(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
-};
-const inputRef = createRef();
-const textareaRef = createRef();
-const selectRef = createRef();
-const checkboxRef = createRef();
-const buttonRef = createRef();
-let submissions = 0,
-  actions = 0,
-  changes = 0;
-let checked = false,
-  disabled = false,
-  loading = false,
-  error = "Name is required";
-let text = "Sam",
-  notes = "A note",
-  option = "one",
-  accepted = false,
-  key = "";
-const render = () =>
+}
+
+function fieldElement(
+  props: Omit<ComponentProps<typeof Field>, "children">,
+  renderControl: (control: FieldControlProps) => ReactNode,
+): ReactElement {
+  const fieldProps: ComponentProps<typeof Field> = {
+    ...props,
+    children: renderControl,
+  };
+  return React.createElement(Field, fieldProps);
+}
+
+const inputRef = createRef<HTMLInputElement>();
+const textareaRef = createRef<HTMLTextAreaElement>();
+const selectRef = createRef<HTMLButtonElement>();
+const checkboxRef = createRef<HTMLInputElement>();
+const buttonRef = createRef<HTMLButtonElement>();
+
+let submissions = 0;
+let actions = 0;
+let changes = 0;
+let checked = false;
+let disabled = false;
+let loading = false;
+let error: string | null = "Name is required";
+let text = "Sam";
+let notes = "A note";
+let option = "one";
+let accepted = false;
+let key = "";
+
+const render = (): void =>
   root.render(
     React.createElement(
       StrictMode,
@@ -43,8 +67,7 @@ const render = () =>
             submissions++;
           },
         },
-        React.createElement(
-          Field,
+        fieldElement(
           {
             label: "Name",
             required: true,
@@ -78,7 +101,7 @@ const render = () =>
               ),
             ),
         ),
-        React.createElement(Field, { label: "Notes" }, (control) =>
+        fieldElement({ label: "Notes" }, (control) =>
           React.createElement(Textarea, {
             ...control,
             ref: textareaRef,
@@ -92,8 +115,7 @@ const render = () =>
             },
           }),
         ),
-        React.createElement(
-          Field,
+        fieldElement(
           {
             label: "Choice",
             description: "Choose one",
@@ -130,7 +152,7 @@ const render = () =>
           }),
           "Accept",
         ),
-        React.createElement(Field, { label: "Check-ins" }, (control) =>
+        fieldElement({ label: "Check-ins" }, (control) =>
           React.createElement(Switch, {
             ...control,
             checked,
@@ -162,11 +184,16 @@ const render = () =>
     ),
   );
 
-const changeValue = async (element, value) => {
-  const setter = Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(element),
-    "value",
-  ).set;
+const changeValue = async (
+  element: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): Promise<void> => {
+  const prototype =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+  if (!setter) throw new Error("Missing value setter");
   await act(async () => {
     setter.call(element, value);
     element.dispatchEvent(
@@ -176,33 +203,49 @@ const changeValue = async (element, value) => {
     );
   });
 };
+
+const currentButton = (): HTMLButtonElement => {
+  const element = buttonRef.current;
+  if (!element) throw new Error("Missing action button ref");
+  return element;
+};
+
 try {
   await act(async () => render());
-  check(
-    inputRef.current instanceof HTMLInputElement &&
-      textareaRef.current instanceof HTMLTextAreaElement &&
-      selectRef.current instanceof HTMLButtonElement &&
-      buttonRef.current instanceof HTMLButtonElement,
-    "Refs must expose native elements",
-  );
   const input = inputRef.current;
+  const textarea = textareaRef.current;
+  const choice = selectRef.current;
+  const checkbox = checkboxRef.current;
+  if (!(
+    input instanceof HTMLInputElement &&
+    textarea instanceof HTMLTextAreaElement &&
+    choice instanceof HTMLButtonElement &&
+    checkbox instanceof HTMLInputElement &&
+    buttonRef.current instanceof HTMLButtonElement
+  )) {
+    throw new Error("Refs must expose native elements");
+  }
   const stableId = input.id;
+  const inputLabel = input.labels?.[0];
+  if (
+    input.labels?.length !== 1 ||
+    !inputLabel ||
+    inputLabel.control !== input
+  ) {
+    throw new Error("Wrapped input lost its visible label");
+  }
   check(
-    input.labels.length === 1 && input.labels[0].control === input,
-    "Wrapped input lost its visible label",
-  );
-  check(
-    document.querySelector('[aria-label="Clear name"]').id !== input.id,
+    mustQuery('[aria-label="Clear name"]').id !== input.id,
     "Adjacent icon must not acquire the field identity",
   );
-  const described = input
-    .getAttribute("aria-describedby")
+  const described = (input.getAttribute("aria-describedby") ?? "")
     .split(" ")
+    .filter(Boolean)
     .map((id) => document.getElementById(id));
   check(
     described.length === 2 &&
       described.every(Boolean) &&
-      described[1].textContent === error,
+      described[1]?.textContent === error,
     "Hint and error must both describe the actual input",
   );
   check(
@@ -210,19 +253,20 @@ try {
       input.getAttribute("aria-required") === "true",
     "Required/error semantics did not reach the input",
   );
-  input.labels[0].click();
+  inputLabel.click();
   check(
     document.activeElement === input,
     "Clicking label did not focus its wrapped control",
   );
   await changeValue(input, "Alex");
-  await changeValue(textareaRef.current, "Updated note");
-  const choice = selectRef.current;
+  await changeValue(textarea, "Updated note");
+  const choiceDescribedBy = choice.getAttribute("aria-describedby");
   check(
     choice.role === "combobox" &&
       choice.labels[0]?.textContent === "Choice" &&
-      document.getElementById(choice.getAttribute("aria-describedby"))
-        ?.textContent === "Choose one" &&
+      (choiceDescribedBy
+        ? document.getElementById(choiceDescribedBy)?.textContent
+        : null) === "Choose one" &&
       !document.querySelector("select"),
     "Choice lost its custom trigger, label or hint",
   );
@@ -230,12 +274,13 @@ try {
   check(
     choice.textContent === "Two" &&
       choice.getAttribute("aria-expanded") === "false" &&
+      choice.form !== null &&
       new FormData(choice.form).get("choice") === "two" &&
       submissions === 0,
     "Choosing an option must update the form without submitting it",
   );
-  await act(async () => checkboxRef.current.click());
-  textareaRef.current.dispatchEvent(
+  await act(async () => checkbox.click());
+  textarea.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
   check(
@@ -255,14 +300,14 @@ try {
     "Clearing an error remounted the input or left invalid state",
   );
   check(
-    input.getAttribute("aria-describedby").split(" ").length === 1 &&
-      !document.getElementById(`${stableId}-error`),
+    (input.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean)
+      .length === 1 && !document.getElementById(`${stableId}-error`),
     "Cleared error left an orphaned description",
   );
   await chooseOption(choice, "Unavailable");
   check(option === "two", "Disabled choice changed the form");
   if (choice.ariaExpanded === "true") await act(async () => choice.click());
-  const toggle = document.querySelector('[role="switch"]');
+  const toggle = mustQuery<HTMLButtonElement>('[role="switch"]');
   check(
     toggle.getAttribute("aria-checked") === "false" &&
       toggle.labels.length === 1,
@@ -273,34 +318,34 @@ try {
     checked && changes === 1 && toggle.getAttribute("aria-checked") === "true",
     "Switch did not publish the next checked value",
   );
-  await act(async () => buttonRef.current.click());
+  await act(async () => currentButton().click());
   check(
     actions === 1 && submissions === 0,
     "Default button accidentally submitted the form",
   );
   loading = true;
   await act(async () => render());
-  buttonRef.current.click();
+  currentButton().click();
   check(
     actions === 1 &&
-      buttonRef.current.disabled &&
-      buttonRef.current.getAttribute("aria-busy") === "true",
+      currentButton().disabled &&
+      currentButton().getAttribute("aria-busy") === "true",
     "Loading button allowed duplicate activation or lacked busy state",
   );
   check(
-    buttonRef.current.textContent === "Saving…" &&
-      buttonRef.current.querySelector('.spinner-sm[aria-hidden="true"]'),
+    currentButton().textContent === "Saving…" &&
+      currentButton().querySelector('.spinner-sm[aria-hidden="true"]'),
     "Loading label or decorative spinner missing",
   );
   check(
-    buttonRef.current.classList.contains("btn-primary") &&
-      buttonRef.current.classList.contains("custom-action"),
+    currentButton().classList.contains("btn-primary") &&
+      currentButton().classList.contains("custom-action"),
     "Button discarded variant or caller styling",
   );
   loading = false;
   disabled = true;
   await act(async () => render());
-  buttonRef.current.click();
+  currentButton().click();
   toggle.click();
   choice.click();
   check(
@@ -308,15 +353,15 @@ try {
     "Disabled select opened",
   );
   check(
-    actions === 1 && changes === 1 && buttonRef.current.disabled,
+    actions === 1 && changes === 1 && currentButton().disabled,
     "Explicit disabled state was lost after loading finished",
   );
   disabled = false;
   await act(async () => render());
-  await act(async () => document.getElementById("submit").click());
+  await act(async () => mustElement<HTMLButtonElement>("submit").click());
   check(submissions === 1, "Explicit submit button lost form behavior");
   check(
-    document.getElementById("root").scrollWidth <= 340,
+    mustElement("root").scrollWidth <= 340,
     "Shared controls overflow compact layout",
   );
   await act(async () => root.unmount());
@@ -324,9 +369,9 @@ try {
     inputRef.current === null && buttonRef.current === null,
     "Native refs were not cleared on unmount",
   );
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: shared select, native refs/events, wrapped field labels and descriptions, error recovery, switch state, loading/disabled actions and form semantics";
-} catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack || error}`;
+} catch (caught) {
+  mustElement("result").textContent =
+    `FAIL: ${caught instanceof Error ? (caught.stack ?? caught.message) : String(caught)}`;
 }

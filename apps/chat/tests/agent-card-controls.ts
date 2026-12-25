@@ -1,17 +1,33 @@
 import React, { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import type { SerializedSlotState } from "@vokality/ragdoll-extensions";
 import {
   ControlledSlotBar,
   useVisibleSlots,
 } from "@vokality/ragdoll-extensions/ui";
+import type { SlotInfo } from "../shared/extensions.ts";
 import { AppToolService } from "../electron/services/app-tool-service.ts";
 import { ExtensionCardService } from "../electron/services/extension-card-service.ts";
 import { ExtensionSlotService } from "../src/application/extension-slot-service.ts";
 import { useExtensionSlots } from "../src/hooks/use-extension-slots.ts";
 import { CharacterView } from "../src/components/character-view.tsx";
+import {
+  createFakeConversationBubblesProps,
+  createFakeElectronAPI,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const metadata = [
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error(message);
+}
+
+const metadata: SlotInfo[] = [
   {
     slotId: "tasks.main",
     instanceId: "tasks-1",
@@ -29,7 +45,7 @@ const metadata = [
     priority: 0,
   },
 ];
-const state = {
+const state: SerializedSlotState = {
   visible: true,
   badge: null,
   panel: {
@@ -39,7 +55,7 @@ const state = {
     emptyMessage: "No items",
   },
 };
-const listeners = new Set();
+const listeners = new Set<(slotId: string | null) => void>();
 const cards = new ExtensionCardService(
   { getAllSlots: () => metadata, getSlotState: () => state },
   (id) => {
@@ -59,7 +75,7 @@ const tools = new AppToolService(
   cards,
 );
 const service = new ExtensionSlotService(
-  {
+  createFakeElectronAPI({
     getExtensionSlots: async () => structuredClone(metadata),
     getSlotState: async () => structuredClone(state),
     getActiveExtensionCard: async () => cards.getActive(),
@@ -69,17 +85,27 @@ const service = new ExtensionSlotService(
     },
     onActiveExtensionCardChanged: (callback) => {
       listeners.add(callback);
-      return () => listeners.delete(callback);
+      return () => {
+        listeners.delete(callback);
+      };
     },
-    onSlotStateChanged: () => () => {},
-    onExtensionSlotsChanged: () => () => {},
-    executeSlotAction: async () => ({ success: true }),
-  },
+  }),
   (error) => {
     throw error;
   },
 );
 const ready = () => {};
+const conversation = createFakeConversationBubblesProps({
+  items: [
+    {
+      id: "agent-card-controls-1",
+      role: "assistant",
+      content: "Your conversation stays visible.",
+    },
+  ],
+  isStreaming: false,
+});
+
 function Sample() {
   const slots = useExtensionSlots(service);
   const visible = useVisibleSlots(slots);
@@ -98,18 +124,10 @@ function Sample() {
     React.createElement(CharacterView, {
       watchActivity: () => () => {},
       activeSlot: visible.find((slot) => slot.id === selected) ?? null,
-      onClosePanel: () => service.selectCard(null),
-      conversation: {
-        loadPreview: async () => null,
-        items: [
-          {
-            id: "agent-card-controls-1",
-            role: "assistant",
-            content: "Your conversation stays visible.",
-          },
-        ],
-        isStreaming: false,
+      onClosePanel: () => {
+        void service.selectCard(null);
       },
+      conversation,
       themeId: "default",
       variantId: "human",
       onControllerReady: ready,
@@ -123,61 +141,65 @@ function Sample() {
     }),
   );
 }
-const root = createRoot(document.getElementById("root"));
-const check = (ok, message) => {
-  if (!ok) throw new Error(message);
-};
+
+const root = createRoot(mustElement("root"));
 try {
   await act(async () => root.render(React.createElement(Sample)));
   const canvas = document.querySelector("canvas");
-  await act(async () =>
-    tools.executeTool("lumen_open_card", { slotId: "tasks.main" }),
-  );
+  await act(async () => {
+    await tools.executeTool("lumen_open_card", { slotId: "tasks.main" });
+  });
   check(
     document.querySelector(".inline-slot-panel"),
     "Agent did not open a card",
   );
   check(
-    document
-      .querySelector('[aria-label="Tasks"]')
-      .getAttribute("aria-pressed") === "true",
+    mustQuery('[aria-label="Tasks"]').getAttribute("aria-pressed") === "true",
     "Toolbar missed agent selection",
   );
   check(
     document.querySelector("canvas") === canvas,
     "Opening replaced character canvas",
   );
-  const composer = document.querySelector("textarea");
+  const composer = mustQuery<HTMLTextAreaElement>("textarea");
   composer.focus();
   check(document.activeElement === composer, "Card blocks chat");
-  await act(async () => document.querySelector('[aria-label="Timer"]').click());
+  await act(async () =>
+    mustQuery<HTMLButtonElement>('[aria-label="Timer"]').click(),
+  );
   check(
     cards.getActive() === "timer.main",
     "Manual selection did not reach app state",
   );
-  await act(async () => tools.executeTool("lumen_close_card", {}));
+  await act(async () => {
+    await tools.executeTool("lumen_close_card", {});
+  });
   check(
     !document.querySelector(".inline-slot-panel"),
     "Agent did not close the manually selected card",
   );
-  await act(async () => tools.executeTool("listTasks", {}));
+  await act(async () => {
+    await tools.executeTool("listTasks", {});
+  });
   check(
     !document.querySelector(".inline-slot-panel") && extensionCalls === 1,
     "Extension action is coupled to card presentation",
   );
+  await act(async () => {
+    await tools.executeTool("lumen_open_card", { slotId: "tasks.main" });
+  });
   await act(async () =>
-    tools.executeTool("lumen_open_card", { slotId: "tasks.main" }),
-  );
-  await act(async () =>
-    document.querySelector('.inline-slot-panel [aria-label="Close"]').click(),
+    mustQuery<HTMLButtonElement>(
+      '.inline-slot-panel [aria-label="Close"]',
+    ).click(),
   );
   check(cards.getActive() === null, "Manual close did not reach app state");
   await act(async () => root.unmount());
   check(listeners.size === 0, "Card subscription survived unmount");
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: agent open/close, manual synchronization, independent extension actions, persistent character and usable chat";
 } catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack ?? error}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
   throw error;
 }

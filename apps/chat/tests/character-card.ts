@@ -1,19 +1,35 @@
 import React, { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import type { CharacterController } from "@vokality/ragdoll";
 import {
   ControlledSlotBar,
   createSlotState,
   useActiveSlot,
+  type ExtensionUISlot,
+  type ItemStatus,
 } from "@vokality/ragdoll-extensions/ui";
 import { CharacterView } from "../src/components/character-view.tsx";
+import {
+  createFakeConversationBubblesProps,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error(message);
+}
+
 let actions = 0;
-const reportError = (error) => {
+const reportError = (error: unknown) => {
   throw error;
 };
-let controller;
-const ready = (character) => {
+let controller: CharacterController | undefined;
+const ready = (character: CharacterController) => {
   controller = character;
 };
 const state = createSlotState(
@@ -37,10 +53,21 @@ const state = createSlotState(
   reportError,
 );
 const listPanel = state.getState().panel;
-const slots = [
+const slots: ExtensionUISlot[] = [
   { id: "tasks", label: "Tasks", icon: "checklist", priority: 0, state },
 ];
-function Sample({ height }) {
+const conversation = createFakeConversationBubblesProps({
+  items: [
+    {
+      id: "character-card-1",
+      role: "assistant",
+      content: "Your conversation stays here.",
+    },
+  ],
+  isStreaming: false,
+});
+
+function Sample({ height }: { height: number }) {
   const [id, setId, slot] = useActiveSlot(slots);
   return React.createElement(
     "main",
@@ -65,17 +92,7 @@ function Sample({ height }) {
       watchActivity: () => () => {},
       activeSlot: slot,
       onClosePanel: () => setId(null),
-      conversation: {
-        loadPreview: async () => null,
-        items: [
-          {
-            id: "character-card-1",
-            role: "assistant",
-            content: "Your conversation stays here.",
-          },
-        ],
-        isStreaming: false,
-      },
+      conversation,
       themeId: "default",
       variantId: "human",
       onControllerReady: ready,
@@ -88,31 +105,30 @@ function Sample({ height }) {
     }),
   );
 }
-const root = createRoot(document.getElementById("root"));
-const check = (ok, message) => {
-  if (!ok) throw new Error(message);
-};
+
+const rootElement = mustElement("root");
+const root = createRoot(rootElement);
 const settle = async () => {
   // Flush layout before collecting transitions; software rendering in CI
   // can start them later than a fixed wall-clock delay assumes.
-  const stage = document.querySelector(".character-stage");
+  const stage = mustQuery(".character-stage");
   stage.getBoundingClientRect();
-  await new Promise(requestAnimationFrame);
+  await new Promise<number>((resolve) => requestAnimationFrame(resolve));
   await Promise.all(
     stage
       .getAnimations({ subtree: true })
       .filter(
         (animation) =>
-          animation.effect.getComputedTiming().iterations !== Infinity,
+          animation.effect?.getComputedTiming().iterations !== Infinity,
       )
       .map((animation) => animation.finished),
   );
 };
+
 try {
   for (const height of [800, 600]) {
     await act(async () => state.setState({ panel: listPanel }));
-    document.getElementById("root").style.width =
-      height === 800 ? "480px" : "400px";
+    rootElement.style.width = height === 800 ? "480px" : "400px";
     await act(async () =>
       root.render(
         React.createElement(
@@ -122,28 +138,30 @@ try {
         ),
       ),
     );
-    const canvas = document.querySelector("canvas");
-    check(!!canvas, "Character did not render");
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas");
+    check(canvas, "Character did not render");
     await settle();
-    const greet = document.querySelector(
+    check(controller, "Character controller did not initialize");
+    const activeController = controller;
+    const greet = mustQuery<HTMLButtonElement>(
       'button[aria-label="Say hi to Lumen"]',
     );
-    for (const gesture of ["wink", "nod"]) {
+    for (const gesture of ["wink", "nod"] as const) {
       await act(async () => greet.click());
       check(
-        controller.getState().action === gesture,
+        activeController.getState().action === gesture,
         "Character greeting missed " + gesture,
       );
     }
     const large = canvas.getBoundingClientRect().width;
     await act(async () =>
-      document.querySelector('button[aria-label="Tasks"]').click(),
+      mustQuery<HTMLButtonElement>('button[aria-label="Tasks"]').click(),
     );
     await settle();
     check(!greet.isConnected, "Greeting still intercepts card interactions");
-    let card = document.querySelector(".inline-slot-panel");
+    let card = document.querySelector<HTMLElement>(".inline-slot-panel");
     check(
-      !!card && !document.querySelector("dialog[open]"),
+      card && !document.querySelector("dialog[open]"),
       "Card opened a modal sheet",
     );
     check(
@@ -158,41 +176,41 @@ try {
         miniature.top < bounds.top + 30,
       `Character did not move into card corner: ${JSON.stringify({ large, miniature: miniature.toJSON(), card: bounds.toJSON() })}`,
     );
-    const composer = document.getElementById("composer");
+    const composer = mustElement<HTMLTextAreaElement>("composer");
     composer.focus();
     check(document.activeElement === composer, "Card made chat inert");
-    await act(async () =>
+    await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Escape",
           bubbles: true,
           cancelable: true,
         }),
-      ),
-    );
+      );
+    });
     check(
       !document.querySelector(".inline-slot-panel"),
       "Escape did not close the card from the composer",
     );
     await act(async () =>
-      document.querySelector('button[aria-label="Tasks"]').click(),
+      mustQuery<HTMLButtonElement>('button[aria-label="Tasks"]').click(),
     );
     await settle();
-    card = document.querySelector(".inline-slot-panel");
-    check(!!card, "Card did not reopen after Escape");
+    card = document.querySelector<HTMLElement>(".inline-slot-panel");
+    check(card, "Card did not reopen after Escape");
     bounds = card.getBoundingClientRect();
-    const conversation = document.querySelector('[role="log"]');
+    const conversationLog = mustQuery<HTMLElement>('[role="log"]');
     check(
-      conversation.clientHeight > 60 &&
-        conversation.getBoundingClientRect().bottom <=
+      conversationLog.clientHeight > 60 &&
+        conversationLog.getBoundingClientRect().bottom <=
           composer.getBoundingClientRect().top,
       "Chat was covered by card",
     );
-    await act(async () =>
-      [...card.querySelectorAll("button")]
-        .find((b) => b.textContent.includes("Example task"))
-        .click(),
-    );
+    const exampleTask = [
+      ...card.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((b) => b.textContent?.includes("Example task"));
+    check(exampleTask, "Example task button missing");
+    await act(async () => exampleTask.click());
     check(actions === (height === 800 ? 1 : 2), "Card action did not execute");
     await act(async () =>
       state.setState({
@@ -217,7 +235,7 @@ try {
     );
     check(
       !!card.querySelector(".slot-panel-grid-empty") &&
-        card.textContent.includes("Start a game to play"),
+        card.textContent?.includes("Start a game to play"),
       "Idle grid hid the empty-state copy",
     );
     await act(async () =>
@@ -236,16 +254,19 @@ try {
         },
       }),
     );
-    const gridBody = document.querySelector(".slot-panel-grid-content");
-    const cells = [...gridBody.querySelectorAll(".slot-panel-grid-cell")];
+    const gridBody = mustQuery<HTMLElement>(".slot-panel-grid-content");
+    const cells = [
+      ...gridBody.querySelectorAll<HTMLElement>(".slot-panel-grid-cell"),
+    ];
     check(
       cells.length === 9 &&
         cells.every((cell) => cell.getBoundingClientRect().width >= 28),
       "Grid cells collapsed inside the card",
     );
-    const viewport = gridBody
-      .querySelector(".slot-panel-grid-viewport")
-      .getBoundingClientRect();
+    const viewport = mustQuery(
+      ".slot-panel-grid-viewport",
+      gridBody,
+    ).getBoundingClientRect();
     for (const cell of cells) {
       const rect = cell.getBoundingClientRect();
       check(
@@ -262,33 +283,40 @@ try {
         "Cell cannot receive a click",
       );
     }
+    const firstCell = cells[0];
+    const fourthCell = cells[3];
     check(
-      cells[3].getBoundingClientRect().top >
-        cells[0].getBoundingClientRect().bottom,
+      firstCell &&
+        fourthCell &&
+        fourthCell.getBoundingClientRect().top >
+          firstCell.getBoundingClientRect().bottom,
       "Grid rows overlap",
     );
     const gridBottom = Math.max(
       ...cells.map((cell) => cell.getBoundingClientRect().bottom),
     );
-    const footer = [...card.querySelectorAll("footer button")].find(
-      (button) => button.textContent === "New game",
-    );
+    const footer = [
+      ...card.querySelectorAll<HTMLButtonElement>("footer button"),
+    ].find((button) => button.textContent === "New game");
+    check(footer, "New game button missing");
     check(
       gridBottom <= footer.getBoundingClientRect().top,
       "Grid overlaps its actions",
     );
-    controller.clearAction();
-    controller.setMood("neutral", 0);
+    activeController.clearAction();
+    activeController.setMood("neutral", 0);
+    const currentGridPanel = state.getState().panel;
+    check(currentGridPanel.type === "grid", "Expected grid panel");
     await act(async () =>
       state.setPanel({
-        ...state.getState().panel,
+        ...currentGridPanel,
         retainGridOnResult: true,
         result: { status: "success", title: "You win!" },
       }),
     );
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
       check(
-        controller.getState().action === "nod",
+        activeController.getState().action === "nod",
         "A new successful card outcome should earn a nod",
       );
     check(
@@ -300,7 +328,7 @@ try {
       footer.getBoundingClientRect().bottom <= bounds.bottom + 1,
       "Grid actions are clipped",
     );
-    const phase = (tone, label) =>
+    const phase = (tone: ItemStatus, label: string) =>
       act(async () =>
         state.setPanel({
           type: "list",
@@ -309,14 +337,20 @@ try {
           items: [],
         }),
       );
-    controller.clearAction();
+    activeController.clearAction();
     await phase("active", "Focus time");
     await phase("success", "Break time");
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-      check(controller.getState().action === "nod", "Missed focus completion");
-    controller.clearAction();
+      check(
+        activeController.getState().action === "nod",
+        "Missed focus completion",
+      );
+    activeController.clearAction();
     await phase("success", "Break time");
-    check(controller.getState().action !== "nod", "Repeated nod on timer tick");
+    check(
+      activeController.getState().action !== "nod",
+      "Repeated nod on timer tick",
+    );
     await act(async () =>
       state.setState({
         panel: {
@@ -330,8 +364,8 @@ try {
         },
       }),
     );
-    const listBody = card.querySelector(".slot-panel-body");
-    const listFooter = card.querySelector("footer");
+    const listBody = mustQuery<HTMLElement>(".slot-panel-body", card);
+    const listFooter = mustQuery<HTMLElement>("footer", card);
     const footerTop = listFooter.getBoundingClientRect().top;
     listBody.scrollTop = listBody.scrollHeight;
     check(
@@ -362,8 +396,11 @@ try {
         },
       }),
     );
-    const answer = card.querySelector('input[aria-label="Answer"]');
-    const cardsFooter = card.querySelector("footer");
+    const answer = mustQuery<HTMLInputElement>(
+      'input[aria-label="Answer"]',
+      card,
+    );
+    const cardsFooter = mustQuery<HTMLElement>("footer", card);
     check(
       cardsFooter.contains(answer),
       "Answer field is not in the controls region",
@@ -372,11 +409,11 @@ try {
       cardsFooter.getBoundingClientRect().bottom <= bounds.bottom + 1,
       "Study controls leave the card",
     );
-    const prompt = card.querySelector(".slot-panel-flip-front");
+    const prompt = mustQuery<HTMLElement>(".slot-panel-flip-front", card);
     prompt.scrollTop = prompt.scrollHeight;
     check(prompt.scrollTop > 0, "Long study prompt cannot scroll");
     check(
-      card.querySelector('[role="progressbar"]').closest("header"),
+      mustQuery('[role="progressbar"]', card).closest("header"),
       "Study progress is outside header",
     );
     await act(async () =>
@@ -384,6 +421,7 @@ try {
         panel: {
           type: "cards",
           title: "Flash Cards",
+          progress: { current: 1, total: 8, label: "Review" },
           card: {
             id: "c",
             attemptId: "one",
@@ -397,7 +435,7 @@ try {
       }),
     );
     check(
-      card.querySelector('.slot-panel-flip-face[aria-hidden="false"]')
+      mustQuery<HTMLElement>('.slot-panel-flip-face[aria-hidden="false"]', card)
         .innerText === "Good morning\n\nBom dia",
       "Revealed card doesn't show the question with its answer",
     );
@@ -411,10 +449,14 @@ try {
         },
       }),
     );
-    const noteBody = card.querySelector(".slot-panel-document-content");
-    const noteFooter = [...card.querySelectorAll("footer button")].find(
-      (button) => button.textContent === "All notes",
+    const noteBody = mustQuery<HTMLElement>(
+      ".slot-panel-document-content",
+      card,
     );
+    const noteFooter = [
+      ...card.querySelectorAll<HTMLButtonElement>("footer button"),
+    ].find((button) => button.textContent === "All notes");
+    check(noteFooter, "All notes button missing");
     noteBody.scrollTop = noteBody.scrollHeight;
     check(noteBody.scrollTop > 0, "Long note cannot scroll");
     check(
@@ -427,7 +469,7 @@ try {
       "Note actions are clipped",
     );
     await act(async () =>
-      card.querySelector('button[aria-label="Close"]').click(),
+      mustQuery<HTMLButtonElement>('button[aria-label="Close"]', card).click(),
     );
     await settle();
     check(
@@ -437,9 +479,9 @@ try {
     );
   }
   await act(async () => root.unmount());
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: in-place card, persistent miniature, working controls, visible interactive chat, and restoration at 480×800 / 400×600";
 } catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack ?? error}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 }

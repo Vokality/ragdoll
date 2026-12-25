@@ -1,23 +1,30 @@
 import React, { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createSlotState } from "@vokality/ragdoll-extensions/ui";
+import type { ChatDraft } from "../shared/conversation.ts";
 import { ChatInput } from "../src/components/chat-input.tsx";
 import { composerFocusShortcutLabel } from "../src/platform.ts";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const sent = [];
-const text = (content) => ({ content, attachmentIds: [], references: [] });
-const materials = {
-  attach: async () => {
-    throw new Error("Unexpected attachment");
-  },
-  discard: () => {},
-  preview: async () => null,
-  search: async () => [],
-};
-const check = (condition, message) => {
+import {
+  createFakeDraftMaterials,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const root = createRoot(mustElement("root"));
+const sent: ChatDraft[] = [];
+const text = (content: string): ChatDraft => ({
+  content,
+  attachmentIds: [],
+  references: [],
+});
+const materials = createFakeDraftMaterials();
+
+function check(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
-};
+}
+
 try {
   await act(async () =>
     root.render(
@@ -55,14 +62,14 @@ try {
       ),
     ),
   );
-  const input = document.querySelector("textarea");
+  const input = mustQuery<HTMLTextAreaElement>("textarea");
   check(
-    document
-      .querySelector(".input-hint")
-      .textContent.includes(composerFocusShortcutLabel()),
+    mustQuery(".input-hint").textContent?.includes(
+      composerFocusShortcutLabel(),
+    ),
     "Composer hint must use the host modifier key",
   );
-  await act(async () => document.querySelector(".card-draft").click());
+  await act(async () => mustQuery<HTMLButtonElement>(".card-draft").click());
   check(
     sent.length === 0 &&
       input.value === "Draft idea" &&
@@ -73,7 +80,8 @@ try {
   const setValue = Object.getOwnPropertyDescriptor(
     HTMLTextAreaElement.prototype,
     "value",
-  ).set;
+  )?.set;
+  if (!setValue) throw new Error("Missing textarea value setter");
   await act(async () => {
     setValue.call(input, "こんにちは");
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -112,14 +120,15 @@ try {
   });
   await act(async () => input.dispatchEvent(submit));
   check(
-    sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(text("こんにちは")),
+    sent.length === 1 &&
+      JSON.stringify(sent[0]) === JSON.stringify(text("こんにちは")),
     "Normal Enter must send the completed draft once",
   );
   check(
     input.value === "" && submit.defaultPrevented,
     "Submission must clear the draft and prevent a newline",
   );
-  const renderBusy = async (isBusy) =>
+  const renderBusy = async (isBusy: boolean) =>
     act(async () =>
       root.render(
         React.createElement(
@@ -136,7 +145,7 @@ try {
       ),
     );
   await renderBusy(true);
-  const cardAnswer = document.getElementById("card-answer");
+  const cardAnswer = mustElement<HTMLInputElement>("card-answer");
   cardAnswer.focus();
   await renderBusy(false);
   check(
@@ -144,18 +153,19 @@ try {
     "Finishing a response steals focus from a card control",
   );
   await renderBusy(true);
-  const stop = document.querySelector('[aria-label="Stop generating"]');
+  const stop = mustQuery<HTMLButtonElement>('[aria-label="Stop generating"]');
   stop.focus();
   await act(async () => stop.click());
   await renderBusy(false);
   check(
-    document.activeElement === document.querySelector("textarea"),
+    document.activeElement === mustQuery<HTMLTextAreaElement>("textarea"),
     "Stopping a response loses composer focus",
   );
   await act(async () => root.unmount());
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: IME confirmation, Shift+Enter, normal Enter, draft preservation, and focus ownership";
 } catch (error) {
-  document.getElementById("result").textContent = `FAIL: ${error.message}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? error.message : String(error)}`;
   console.error(error);
 }

@@ -11,20 +11,25 @@ import {
 import { InlineSlotPanel } from "@vokality/ragdoll-extensions/ui";
 import { createExtension } from "../../../examples/extension-weather/src/index.ts";
 import "../src/styles/global.css";
+import { mustElement, mustQuery } from "./fixture-fakes.ts";
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const report = (error) => {
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const report = (error: unknown): never => {
   throw error;
 };
 const registry = createRegistry({ now: Date.now, onListenerError: report });
-const container = document.getElementById("root");
+const container = mustElement("root");
 const root = createRoot(container);
-const result = document.getElementById("result");
+const result = mustElement("result");
+
 try {
   await registry.register(createExtension(), {
     host: { capabilities: new Set() },
   });
-  const { slot } = registry.getSlot("weather.main");
+  const registered = registry.getSlot("weather.main");
+  if (!registered) throw new Error("Missing weather.main slot");
+  const { slot } = registered;
   const snapshot = () =>
     hydrateSlotState(
       structuredClone(serializeSlotState(slot.state.getState())),
@@ -46,7 +51,7 @@ try {
       }),
     ),
   );
-  if (!container.textContent.includes("Ask for the weather"))
+  if (!(container.textContent ?? "").includes("Ask for the weather"))
     throw new Error("Missing empty state");
   await act(async () => {
     for (const location of ["Paris", "Tokyo"])
@@ -55,20 +60,26 @@ try {
   for (const [width, expected] of [
     [360, "82°F"],
     [540, "28°C"],
-  ]) {
+  ] as const) {
     container.style.width = width + "px";
-    const buttons = container.querySelectorAll(".slot-panel-section-action");
-    buttons[1].focus();
-    await act(async () => buttons[1].click());
-    if (document.activeElement !== buttons[1])
+    const buttons = container.querySelectorAll<HTMLButtonElement>(
+      ".slot-panel-section-action",
+    );
+    const secondButton = buttons[1];
+    if (!secondButton)
+      throw new Error("Missing second city unit switch button");
+    secondButton.focus();
+    await act(async () => secondButton.click());
+    if (document.activeElement !== secondButton)
       throw new Error("Unit switch lost keyboard focus");
-    const readings = container.querySelectorAll(".slot-panel-item");
+    const readings =
+      container.querySelectorAll<HTMLElement>(".slot-panel-item");
     if (
-      !readings[0].textContent.includes("18°C") ||
-      !readings[1].textContent.includes(expected)
+      !readings[0]?.textContent?.includes("18°C") ||
+      !readings[1]?.textContent?.includes(expected)
     )
       throw new Error("Units changed in the wrong city");
-    const body = container.querySelector(".slot-panel-body");
+    const body = mustQuery<HTMLElement>(".slot-panel-body", container);
     if (
       body.scrollWidth > body.clientWidth ||
       container.scrollHeight > container.clientHeight
@@ -79,7 +90,7 @@ try {
   result.textContent =
     "PASS: Weather extension tool and remote card share state with independent city controls";
 } catch (error) {
-  result.textContent = "FAIL: " + error.stack;
+  result.textContent = `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 } finally {
   await act(async () => root.unmount());
   await registry.destroy();

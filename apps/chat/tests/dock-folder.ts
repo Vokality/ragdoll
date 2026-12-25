@@ -1,16 +1,33 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { SlotBar, createSlotState } from "@vokality/ragdoll-extensions/ui";
+import {
+  SlotBar,
+  createSlotState,
+  type ExtensionUISlot,
+  type PresetIconName,
+} from "@vokality/ragdoll-extensions/ui";
+import { mustElement, mustQuery } from "./fixture-fakes.ts";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const check = (ok, message) => {
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
-};
-const reportError = (error) => {
+}
+
+const root = createRoot(mustElement("root"));
+const reportError = (error: unknown) => {
   throw error;
 };
-const makeSlot = (id, label, icon, badge, priority) => ({
+const makeSlot = (
+  id: string,
+  label: string,
+  icon: PresetIconName,
+  badge: number | string | null,
+  priority: number,
+): ExtensionUISlot => ({
   id,
   label,
   icon,
@@ -24,7 +41,7 @@ const makeSlot = (id, label, icon, badge, priority) => ({
     reportError,
   ),
 });
-const slots = [
+const slots: ExtensionUISlot[] = [
   makeSlot("tasks.main", "Tasks", "checklist", 3, 6),
   makeSlot("list.main", "Working list", "list", 2, 5),
   makeSlot("timer.main", "Timer", "timer", null, 4),
@@ -34,18 +51,22 @@ const slots = [
   makeSlot("canvas.main", "Canvas", "canvas", null, 0),
 ];
 const dockOpen = () =>
-  document.querySelector(".extension-slot-dock").getAttribute("data-open") ===
-  "true";
+  mustQuery(".extension-slot-dock").getAttribute("data-open") === "true";
+
 try {
   await act(async () => root.render(React.createElement(SlotBar, { slots })));
-  const folder = document.querySelector(".extension-slot-folder");
-  const tasks = document.querySelector('[aria-label="Tasks"]');
+  const folder = document.querySelector<HTMLButtonElement>(
+    ".extension-slot-folder",
+  );
+  const tasks = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Tasks"]',
+  );
   check(folder, "Cards folder missing");
   check(
     folder.getAttribute("aria-expanded") === "false" && !dockOpen(),
     "Folder started open",
   );
-  check(folder.textContent.includes("5"), "Folder missed combined badge");
+  check(folder.textContent?.includes("5"), "Folder missed combined badge");
   check(tasks, "Slot buttons were not kept in the document");
   const icons = [...document.querySelectorAll(".extension-slot-button svg")];
   check(icons.length === slots.length, "A card is missing its icon");
@@ -66,8 +87,7 @@ try {
     "Decorative icons duplicate the accessible button names",
   );
   check(
-    getComputedStyle(document.querySelector(".extension-slot-tray"))
-      .visibility === "hidden",
+    getComputedStyle(mustQuery(".extension-slot-tray")).visibility === "hidden",
     "Dock icons were visible while stacked",
   );
   check(
@@ -76,19 +96,18 @@ try {
     "Folder overflowed compact width",
   );
   await act(async () =>
-    document.querySelector(".extension-slot-folder").click(),
+    mustQuery<HTMLButtonElement>(".extension-slot-folder").click(),
   );
   check(
-    document
-      .querySelector(".extension-slot-folder")
-      .getAttribute("aria-expanded") === "true" && dockOpen(),
+    mustQuery(".extension-slot-folder").getAttribute("aria-expanded") ===
+      "true" && dockOpen(),
     "Clicking the folder did not expand the icons",
   );
   check(
     document.activeElement === tasks,
     "Opening the folder did not focus a card",
   );
-  const backdrop = document.querySelector(".extension-slot-folder-backdrop");
+  const backdrop = mustQuery<HTMLElement>(".extension-slot-folder-backdrop");
   check(
     backdrop.parentElement === document.body,
     "Folder dim overlay was not attached to the window",
@@ -110,19 +129,18 @@ try {
       document.documentElement.clientWidth + 1,
     "Expanded folder overflowed the window",
   );
-  await act(async () =>
+  await act(async () => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "Escape",
         bubbles: true,
         cancelable: true,
       }),
-    ),
-  );
+    );
+  });
   check(
-    document
-      .querySelector(".extension-slot-folder")
-      .getAttribute("aria-expanded") === "false" && !dockOpen(),
+    mustQuery(".extension-slot-folder").getAttribute("aria-expanded") ===
+      "false" && !dockOpen(),
     "Escape did not collapse the folder",
   );
   check(
@@ -130,25 +148,24 @@ try {
     "Escape did not return focus to Cards",
   );
   await act(async () =>
-    document.querySelector(".extension-slot-folder").click(),
+    mustQuery<HTMLButtonElement>(".extension-slot-folder").click(),
   );
   await act(async () =>
-    document.querySelector(".extension-slot-folder-backdrop").click(),
+    mustQuery<HTMLElement>(".extension-slot-folder-backdrop").click(),
   );
   check(
-    document
-      .querySelector(".extension-slot-folder")
-      .getAttribute("aria-expanded") === "false",
+    mustQuery(".extension-slot-folder").getAttribute("aria-expanded") ===
+      "false",
     "Backdrop did not collapse the folder",
   );
   await act(async () =>
-    document.querySelector(".extension-slot-folder").click(),
+    mustQuery<HTMLButtonElement>(".extension-slot-folder").click(),
   );
   check(document.activeElement === tasks, "Reopening Cards lost focus");
   await act(async () => tasks.click());
-  const dialog = document.querySelector("dialog[open]");
+  const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
   check(
-    dialog?.contains(document.activeElement),
+    dialog && dialog.contains(document.activeElement),
     "Opening a card did not focus the panel",
   );
   check(
@@ -169,15 +186,15 @@ try {
   );
   check(
     !document.querySelector(".extension-slot-folder") &&
-      getComputedStyle(document.querySelector('[aria-label="Tasks"]'))
-        .visibility !== "hidden",
+      getComputedStyle(mustQuery('[aria-label="Tasks"]')).visibility !==
+        "hidden",
     "A single card still used a folder",
   );
   await act(async () => root.unmount());
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: stacked Cards folder expands, collapses, and keeps a compact header";
 } catch (error) {
-  document.getElementById("result").textContent =
-    `FAIL: ${error.stack ?? error}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
   throw error;
 }

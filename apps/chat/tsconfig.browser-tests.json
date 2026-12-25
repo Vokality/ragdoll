@@ -1,4 +1,13 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["scripts/test-browser.ts", "tests/browser-runner.ts"]
+  "compilerOptions": {
+    "types": ["bun", "node"]
+  },
+  "include": [
+    "src/styles.d.ts",
+    "src/environment.d.ts",
+    "scripts/test-browser.ts",
+    "tests/*.ts"
+  ],
+  "exclude": []
 }

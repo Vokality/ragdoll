@@ -1,14 +1,41 @@
-import { chooseOption } from "./select-helpers.js";
+import { chooseOption } from "./select-helpers.ts";
+import {
+  createFakeElectronAPI,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import type {
+  ModelProviderId,
+  ModelProviderInfo,
+  ProviderKey,
+} from "../shared/model-provider.ts";
+import { SetupService } from "../src/application/setup-service.ts";
 import { SetupScreen } from "../src/screens/setup-screen.tsx";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
-const check = (condition, message) => {
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const rootElement = mustElement("root");
+const resultElement = mustElement("result");
+const root = createRoot(rootElement);
+
+function check(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
-};
-let providers = [
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  if (!setter) throw new Error("Missing HTMLInputElement value setter");
+  setter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+let providers: ModelProviderInfo[] = [
   {
     id: "openai",
     name: "OpenAI",
@@ -28,42 +55,50 @@ let providers = [
     configured: true,
   },
 ];
-const configured = [],
-  selected = [],
-  removed = [],
-  opened = [];
+const configured: ProviderKey[] = [];
+const selected: ModelProviderId[] = [];
+const removed: ModelProviderId[] = [];
+const opened: string[] = [];
 let completed = 0;
 let returned = 0;
 let available = false;
-const service = {
-  listProviders: async () => (available ? structuredClone(providers) : []),
-  configureApiKey: async (provider, key) => {
-    configured.push({ provider, key });
-    return { success: false, error: "Invalid API key" };
-  },
-  selectProvider: async (provider) => {
-    selected.push(provider);
-    return { success: true };
-  },
-  clearKey: async (provider) => {
-    removed.push(provider);
-    providers = providers.map((item) =>
-      item.id === provider ? { ...item, configured: false } : item,
-    );
-    return { success: true };
-  },
-  openApiKeyPage: async (provider) => {
-    opened.push(provider.apiKeyUrl);
-    return { success: true };
-  },
-};
-const click = async (text) => {
+
+const service = new SetupService(
+  createFakeElectronAPI({
+    getModelProviders: async () =>
+      available ? structuredClone(providers) : [],
+    validateApiKey: async ({ provider, key }) => {
+      configured.push({ provider, key });
+      return { valid: false, error: "Invalid API key" };
+    },
+    selectModelProvider: async (provider) => {
+      selected.push(provider);
+      return { success: true };
+    },
+    clearApiKey: async (provider) => {
+      if (provider) {
+        removed.push(provider);
+        providers = providers.map((item) =>
+          item.id === provider ? { ...item, configured: false } : item,
+        );
+      }
+      return { success: true };
+    },
+    openExternal: async (url) => {
+      opened.push(url);
+      return { success: true };
+    },
+  }),
+);
+
+const click = async (text: string) => {
   const button = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent.trim() === text,
+    (element) => element.textContent.trim() === text,
   );
-  check(button, `Missing ${text}`);
+  if (!button) throw new Error(`Missing ${text}`);
   await act(async () => button.click());
 };
+
 try {
   await act(async () =>
     root.render(
@@ -83,25 +118,21 @@ try {
   );
   available = true;
   await click("Try again");
-  const input = document.querySelector("input:not([aria-hidden])");
+  const input = mustQuery<HTMLInputElement>("input:not([aria-hidden])");
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(input, "sk-old-draft-123456789012345");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    setInputValue(input, "sk-old-draft-123456789012345");
   });
   await chooseOption(
-    document.querySelector("[role=combobox]"),
+    mustQuery<HTMLElement>("[role=combobox]"),
     "Grok · grok-4.6",
   );
-  const grokInput = document.querySelector("input:not([aria-hidden])");
+  const grokInput = mustQuery<HTMLInputElement>("input:not([aria-hidden])");
   check(
     grokInput.value === "",
     "Changing provider retained another provider's key draft",
   );
   check(
-    grokInput.labels[0].textContent === "Grok API key",
+    grokInput.labels?.[0]?.textContent === "Grok API key",
     "Provider label did not update",
   );
   check(
@@ -109,11 +140,7 @@ try {
     "Provider key hint did not update",
   );
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(grokInput, "xai-short");
-    grokInput.dispatchEvent(new Event("input", { bubbles: true }));
+    setInputValue(grokInput, "xai-short");
   });
   const grokHint = [...document.querySelectorAll("p")]
     .map((paragraph) => paragraph.textContent)
@@ -123,22 +150,18 @@ try {
     "Grok key hint used the OpenAI prefix",
   );
   check(
-    document.querySelector("button[type=submit]")?.disabled === true,
+    mustQuery<HTMLButtonElement>("button[type=submit]").disabled === true,
     "Get Started accepted a short Grok key",
   );
   await click("Get your Grok API key");
   check(opened[0] === "https://console.x.ai/", "Help opened wrong provider");
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(grokInput, "xai-new-key-123456789012345");
-    grokInput.dispatchEvent(new Event("input", { bubbles: true }));
+    setInputValue(grokInput, "xai-new-key-123456789012345");
   });
   await act(async () =>
-    document
-      .querySelector("form")
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    mustQuery<HTMLFormElement>("form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    ),
   );
   check(configured[0]?.provider === "grok", "Submitted key to wrong provider");
   check(
@@ -155,7 +178,7 @@ try {
     "Going back reported a provider as ready",
   );
   check(
-    grokInput.value === configured[0].key,
+    grokInput.value === configured[0]?.key,
     "Failed validation discarded the key",
   );
   await click("Use saved Grok key");
@@ -167,7 +190,7 @@ try {
   check(removed.length === 0, "Removal skipped confirmation");
   await click("Remove Grok key?");
   check(
-    removed[0] === "grok" && providers[0].configured,
+    removed[0] === "grok" && providers[0]?.configured,
     "Removal touched the other key",
   );
   check(
@@ -176,7 +199,9 @@ try {
     ),
     "Removed key still offered",
   );
-  const container = document.getElementById("root").firstElementChild;
+  const container = rootElement.firstElementChild;
+  if (!(container instanceof HTMLElement))
+    throw new Error("Missing setup container");
   check(
     [...container.querySelectorAll("input:not([aria-hidden]),button")].every(
       (element) =>
@@ -186,9 +211,9 @@ try {
     "Provider setup overflows compact width",
   );
   await act(async () => root.unmount());
-  document.getElementById("result").textContent =
+  resultElement.textContent =
     "PASS: Provider setup, validation, saved selection and isolated removal";
 } catch (error) {
-  document.getElementById("result").textContent = `FAIL: ${error.message}`;
+  resultElement.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}`;
   throw error;
 }

@@ -1,35 +1,61 @@
-import React, { act } from "react";
+import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createSlotState } from "@vokality/ragdoll-extensions/slots";
+import {
+  createSlotState,
+  type ListPanelItem,
+  type SlotState,
+} from "@vokality/ragdoll-extensions/slots";
 import {
   InlineSlotPanel,
   RenderBoundary,
 } from "@vokality/ragdoll-extensions/ui";
+import type {
+  ChatMessageDto,
+  ConversationItem,
+} from "../shared/conversation.ts";
 import { ConversationBubbles } from "../src/components/conversation-bubbles.tsx";
 import { ErrorScreen } from "../src/components/error-screen.tsx";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const check = (ok, message) => {
+import {
+  createFakeConversationBubblesProps,
+  mustElement,
+  mustQuery,
+} from "./fixture-fakes.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const check = (ok: unknown, message: string): void => {
   if (!ok) throw new Error(message);
 };
-const root = createRoot(document.getElementById("root"), {
+
+const rootElement = mustElement("root");
+const root = createRoot(rootElement, {
   // Each failure below is expected and checked on screen.
   onCaughtError: () => {},
 });
-const show = (element) => act(async () => root.render(element));
-const text = () => document.getElementById("root").textContent;
-const announced = () => document.querySelector(".sr-only[role=status]");
+const show = (element: ReactNode) => act(async () => root.render(element));
+const text = () => rootElement.textContent ?? "";
+const announced = () => mustQuery<HTMLElement>(".sr-only[role=status]");
+const bubbleProps = createFakeConversationBubblesProps({
+  isReady: true,
+  loadPreview: async () => null,
+});
+
 try {
   // A panel that cannot be drawn keeps its close button, and the next state
   // from its extension replaces it.
-  const panel = (items) => ({
+  const panel = (items: ListPanelItem[]): SlotState => ({
     badge: null,
     visible: true,
     panel: { type: "list", title: "Groceries", items },
   });
-  const state = createSlotState(panel([null]), (error) => {
-    throw error;
-  });
+  const state = createSlotState(
+    // Intentionally corrupt runtime payload to trigger the slot's RenderBoundary.
+    panel([null as unknown as ListPanelItem]),
+    (error) => {
+      throw error;
+    },
+  );
   let closed = 0;
   await show(
     React.createElement(InlineSlotPanel, {
@@ -41,7 +67,9 @@ try {
     text().includes("Groceries") && text().includes("couldn’t be shown"),
     "A broken panel did not say what happened",
   );
-  await act(async () => document.querySelector(".slot-panel-close").click());
+  await act(async () => {
+    mustQuery<HTMLElement>(".slot-panel-close").click();
+  });
   check(closed === 1, "A broken panel could not be closed");
   await act(async () =>
     state.replaceState(panel([{ id: "oats", label: "Buy oats" }])),
@@ -52,19 +80,27 @@ try {
   );
 
   // One message that cannot be drawn leaves the rest of the conversation.
-  const user = { id: "u1", role: "user", content: "Show my groceries" };
-  const bubbles = (items, isStreaming = false) =>
+  const user: ChatMessageDto = {
+    id: "u1",
+    role: "user",
+    content: "Show my groceries",
+  };
+  const bubbles = (items: ConversationItem[], isStreaming = false) =>
     show(
       React.createElement(ConversationBubbles, {
+        ...bubbleProps,
         items,
         isStreaming,
-        isReady: true,
-        loadPreview: async () => null,
       }),
     );
   await bubbles([
     user,
-    { id: "bad", role: "assistant", content: null },
+    {
+      id: "bad",
+      role: "assistant",
+      // Intentionally malformed message content to trigger per-entry RenderBoundary.
+      content: null as unknown as string,
+    },
     { id: "good", role: "assistant", content: "Still here" },
   ]);
   check(
@@ -75,36 +111,52 @@ try {
   );
 
   // A screen reader hears a reply once, when it is complete.
-  const reply = (content) => ({ id: "a1", role: "assistant", content });
+  const reply = (content: string): ChatMessageDto => ({
+    id: "a1",
+    role: "assistant",
+    content,
+  });
   await show(null);
   await bubbles([user], true);
   await bubbles([user, reply("You need ")], true);
   await bubbles([user, reply("You need [oats](https://example.com)")], true);
   check(
-    document.querySelector("[role=log]").ariaLive === "off" &&
+    mustQuery("[role=log]").ariaLive === "off" &&
       announced().textContent === "",
     "A reply was announced while it was still arriving",
   );
   await bubbles([user, reply("You need [oats](https://example.com).")]);
   check(
-    announced().textContent.trim() === "You need oats." &&
+    (announced().textContent ?? "").trim() === "You need oats." &&
       !announced().querySelector("a"),
-    `Unexpected announcement: ${announced().textContent}`,
+    `Unexpected announcement: ${announced().textContent ?? ""}`,
   );
 
   // The same words from the next turn are new to the listener.
   const spoken = announced().firstElementChild;
-  const next = [user, reply("Done."), { ...user, id: "u2" }];
+  const next: ConversationItem[] = [
+    user,
+    reply("Done."),
+    { ...user, id: "u2" },
+  ];
   await bubbles([...next, { ...reply("Done."), id: "a2" }]);
   check(
-    announced().textContent.trim() === "Done." &&
+    (announced().textContent ?? "").trim() === "Done." &&
       announced().firstElementChild !== spoken,
     "A reply with the same words as the last one was not announced",
   );
 
   // A timer ends while the user sends a message. Both are worth hearing.
-  const timer = { id: "timer", role: "assistant", content: "Timer done" };
-  const more = [...next, { ...reply("Done."), id: "a2" }, timer];
+  const timer: ChatMessageDto = {
+    id: "timer",
+    role: "assistant",
+    content: "Timer done",
+  };
+  const more: ConversationItem[] = [
+    ...next,
+    { ...reply("Done."), id: "a2" },
+    timer,
+  ];
   await bubbles([...more, { ...user, id: "u3" }], true);
   await bubbles([
     ...more,
@@ -113,9 +165,9 @@ try {
   ]);
   check(
     ["Timer done", "Sure."].every((words) =>
-      announced().textContent.includes(words),
+      (announced().textContent ?? "").includes(words),
     ),
-    `A message before the user's own was skipped: ${announced().textContent}`,
+    `A message before the user's own was skipped: ${announced().textContent ?? ""}`,
   );
 
   // Clearing the chat keeps the announcer, so Lumen can speak first.
@@ -124,35 +176,35 @@ try {
   check(region.textContent === "", "A cleared reply can still be read");
   await bubbles([{ ...reply("Good morning"), id: "a3" }]);
   check(
-    announced() === region && region.textContent.trim() === "Good morning",
+    announced() === region &&
+      (region.textContent ?? "").trim() === "Good morning",
     "A first message from Lumen was not announced",
   );
 
   // Anything else falls back to a screen with a way out.
   let reloads = 0;
-  const Broken = () => {
+  const Broken = (): ReactNode => {
     throw new Error("Broken");
   };
-  await show(
-    React.createElement(
-      RenderBoundary,
-      {
-        fallback: React.createElement(ErrorScreen, {
-          title: "Lumen can’t show this window",
-          message: "Your conversation is saved. Reload to continue.",
-          actionLabel: "Reload",
-          onAction: () => reloads++,
-        }),
-      },
-      React.createElement(Broken),
-    ),
-  );
-  await act(async () => document.querySelector("[role=alert] button").click());
+  const boundaryProps = {
+    fallback: React.createElement(ErrorScreen, {
+      title: "Lumen can’t show this window",
+      message: "Your conversation is saved. Reload to continue.",
+      actionLabel: "Reload",
+      onAction: () => reloads++,
+    }),
+    children: React.createElement(Broken),
+  };
+  await show(React.createElement(RenderBoundary, boundaryProps));
+  await act(async () => {
+    mustQuery<HTMLButtonElement>("[role=alert] button").click();
+  });
   check(reloads === 1, "The error screen offered no way to continue");
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: failures stay inside one card or message, recover with new content, and replies are announced once";
 } catch (error) {
-  document.getElementById("result").textContent = `FAIL: ${error.stack}`;
+  mustElement("result").textContent =
+    `FAIL: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
 } finally {
   await act(async () => root.unmount());
 }

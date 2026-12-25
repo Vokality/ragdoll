@@ -8,20 +8,35 @@ import {
   createRegistry,
   serializeSlotState,
   serializeCanvasSvg,
+  type MutableSlotStateStore,
+  type SlotStateStore,
 } from "@vokality/ragdoll-extensions";
 import { createExtension } from "@vokality/ragdoll-extension-canvas";
+import { mustElement, mustQuery } from "./fixture-fakes.ts";
 import "../src/styles/global.css";
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const root = createRoot(document.getElementById("root"));
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+function isMutableSlotState(
+  store: SlotStateStore,
+): store is MutableSlotStateStore {
+  return "replaceState" in store && typeof store.replaceState === "function";
+}
+
+const root = createRoot(mustElement("root"));
 const registry = createRegistry({
   now: Date.now,
   onListenerError: (error) => {
     throw error;
   },
 });
-const check = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
+
 try {
   await registry.register(createExtension(), {
     host: {
@@ -35,7 +50,9 @@ try {
       logger: { debug() {}, info() {}, warn() {}, error() {} },
     },
   });
-  const slot = registry.getSlot("canvas.main").slot;
+  const slotEntry = registry.getSlot("canvas.main");
+  check(slotEntry, "Canvas slot is missing");
+  const { slot } = slotEntry;
   await act(async () =>
     root.render(
       React.createElement(SlotButtonStateless, {
@@ -121,7 +138,7 @@ try {
         ),
       ),
     );
-    const svg = document.querySelector(".slot-panel-canvas svg");
+    const svg = mustQuery<SVGSVGElement>(".slot-panel-canvas svg");
     check(
       svg.getAttribute("viewBox") === "0 0 640 400",
       "Missing document coordinates",
@@ -132,8 +149,8 @@ try {
       "Missing drawing elements",
     );
     const bounds = svg.getBoundingClientRect();
-    const header = document.querySelector("header").getBoundingClientRect();
-    const footer = document.querySelector("footer").getBoundingClientRect();
+    const header = mustQuery("header").getBoundingClientRect();
+    const footer = mustQuery("footer").getBoundingClientRect();
     check(
       bounds.height > 100 &&
         bounds.top >= header.bottom &&
@@ -141,31 +158,34 @@ try {
       "Canvas overlaps card controls",
     );
     check(bounds.width <= width, "Canvas exceeds card width");
-    const exported = serializeCanvasSvg(slot.state.getState().panel.document);
+    const panel = slot.state.getState().panel;
+    check(panel.type === "canvas", "Expected canvas panel");
+    const exported = serializeCanvasSvg(panel.document);
     const parsed = new DOMParser().parseFromString(exported, "image/svg+xml");
     check(
       !parsed.querySelector("parsererror") &&
-        parsed.querySelector("text").textContent === "Draw something together",
+        parsed.querySelector("text")?.textContent === "Draw something together",
       "SVG export is invalid",
     );
   }
-  const svg = document.querySelector(".slot-panel-canvas svg");
-  const expand = [...document.querySelectorAll("footer button")].find(
-    (b) => b.textContent === "Expand",
-  );
+  const svg = mustQuery<SVGSVGElement>(".slot-panel-canvas svg");
+  const expand = [
+    ...document.querySelectorAll<HTMLButtonElement>("footer button"),
+  ].find((b) => b.textContent === "Expand");
+  check(expand, "Expand button is missing");
   expand.focus();
   await act(async () => expand.click());
-  const viewer = document.querySelector("dialog[open]");
+  const viewer = mustQuery<HTMLDialogElement>("dialog[open]");
   check(
-    viewer.querySelector("svg[role=img]").getBoundingClientRect().height >
-      svg.getBoundingClientRect().height,
+    mustQuery<SVGSVGElement>("svg[role=img]", viewer).getBoundingClientRect()
+      .height > svg.getBoundingClientRect().height,
     "Expanded view is not larger",
   );
   await act(async () => {
-    const closed = new Promise((resolve) =>
-      viewer.addEventListener("close", resolve, { once: true }),
+    const closed = new Promise<void>((resolve) =>
+      viewer.addEventListener("close", () => resolve(), { once: true }),
     );
-    viewer.querySelector("button").click();
+    mustQuery<HTMLButtonElement>("button", viewer).click();
     await closed;
   });
   check(
@@ -180,10 +200,15 @@ try {
   check(playback().length === 0, "Opening Canvas replayed a saved edit");
   const serialized = structuredClone(serializeSlotState(slot.state.getState()));
   check(
-    serialized.panel.document.elements.length === 4,
+    serialized.panel.type === "canvas" &&
+      serialized.panel.document.elements.length === 4,
     "Drawing lost across IPC",
   );
   const [, sun, arrow] = serialized.panel.document.elements;
+  check(
+    sun?.type === "ellipse" && arrow?.type === "path",
+    "Missing sun or arrow element",
+  );
   await act(async () => {
     const result = await registry.executeTool("canvas_draw", {
       expectedRevision: 1,
@@ -197,7 +222,9 @@ try {
   });
   const edit = serializeSlotState(slot.state.getState()).panel;
   check(
-    edit.change.revision === 2 && edit.change.ids.join(",") === "arrow,sun",
+    edit.type === "canvas" &&
+      edit.change?.revision === 2 &&
+      edit.change.ids.join(",") === "arrow,sun",
     "Lost edit order during serialization",
   );
   check(
@@ -206,28 +233,40 @@ try {
     "Export waited for or included animation",
   );
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const stroke = svg
-      .querySelector("[data-change-id=arrow]")
-      .getAnimations()[0];
-    const fill = svg.querySelector("[data-change-id=sun]").getAnimations()[0];
+    const stroke = mustQuery("[data-change-id=arrow]", svg).getAnimations()[0];
+    const fill = mustQuery("[data-change-id=sun]", svg).getAnimations()[0];
+    const strokeEffect =
+      stroke?.effect instanceof KeyframeEffect ? stroke.effect : null;
+    const fillEffect =
+      fill?.effect instanceof KeyframeEffect ? fill.effect : null;
+    const strokeDelay = strokeEffect?.getTiming().delay;
+    const fillDelay = fillEffect?.getTiming().delay;
     check(
       stroke &&
         fill &&
-        stroke.effect.getTiming().delay < fill.effect.getTiming().delay &&
+        strokeEffect &&
+        typeof strokeDelay === "number" &&
+        typeof fillDelay === "number" &&
+        strokeDelay < fillDelay &&
         playback().length === 3,
       "Expected a pencil and two edits in tool order",
     );
     stroke.pause();
     stroke.currentTime = 220;
-    const offset = parseFloat(
-      getComputedStyle(stroke.effect.target).strokeDashoffset,
-    );
+    const strokeTarget = strokeEffect.target;
+    check(strokeTarget, "Stroke animation target is missing");
+    const offset = parseFloat(getComputedStyle(strokeTarget).strokeDashoffset);
     check(offset > 0 && offset < 1, "Stroke did not trace");
+    check(isMutableSlotState(slot.state), "Canvas slot state is not mutable");
+    const mutableState = slot.state;
+    const currentState = mutableState.getState();
+    check(currentState.panel.type === "canvas", "Expected canvas panel");
+    const currentPanel = currentState.panel;
     await act(async () =>
-      slot.state.replaceState({
-        ...slot.state.getState(),
+      mutableState.replaceState({
+        ...currentState,
         panel: {
-          ...slot.state.getState().panel,
+          ...currentPanel,
           change: structuredClone(edit.change),
         },
       }),
@@ -237,20 +276,20 @@ try {
       "Updating the same revision restarted playback",
     );
   }
-  await act(async () =>
-    [...document.querySelectorAll("footer button")]
-      .find((button) => button.textContent === "Clear")
-      .click(),
-  );
+  const clearButton = [
+    ...document.querySelectorAll<HTMLButtonElement>("footer button"),
+  ].find((button) => button.textContent === "Clear");
+  check(clearButton, "Clear button is missing");
+  await act(async () => clearButton.click());
   check(
     svg.querySelectorAll("text").length === 0,
     "Clear did not update canvas",
   );
-  await act(async () =>
-    [...document.querySelectorAll("footer button")]
-      .find((button) => button.textContent === "Undo")
-      .click(),
-  );
+  const undoButton = [
+    ...document.querySelectorAll<HTMLButtonElement>("footer button"),
+  ].find((button) => button.textContent === "Undo");
+  check(undoButton, "Undo button is missing");
+  await act(async () => undoButton.click());
   check(
     svg.querySelectorAll("text").length === 1,
     "Undo did not restore drawing",
@@ -258,7 +297,16 @@ try {
   check(playback().length === 0, "Undo replayed the drawing");
   const originalMedia = window.matchMedia;
   try {
-    window.matchMedia = () => ({ matches: true });
+    window.matchMedia = (query: string): MediaQueryList => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    });
     await act(async () => {
       await registry.executeTool("canvas_draw", {
         expectedRevision: 4,
@@ -267,7 +315,7 @@ try {
       });
     });
     check(
-      svg.querySelector("path").getAttribute("d") === arrow.d &&
+      mustQuery("path", svg).getAttribute("d") === arrow.d &&
         playback().length === 0,
       "Reduced motion delayed the edit",
     );
@@ -276,8 +324,10 @@ try {
   }
   await act(async () => root.unmount());
   await registry.destroy();
-  document.getElementById("result").textContent =
+  mustElement("result").textContent =
     "PASS: canvas geometry, drawing tools, SVG export, serialization, clear and undo at compact card sizes";
 } catch (error) {
-  document.getElementById("result").textContent = "FAIL: " + error.stack;
+  mustElement("result").textContent =
+    "FAIL: " +
+    (error instanceof Error ? (error.stack ?? error.message) : String(error));
 }
