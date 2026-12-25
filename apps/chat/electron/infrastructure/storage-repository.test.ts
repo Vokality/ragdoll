@@ -193,13 +193,24 @@ it("isolates returned snapshots from stored state", async () => {
         id: "one",
         role: "user",
         content: "one",
-        references: [{ title: "Original", label: "Notes", icon: "list", text: "body" }],
+        references: [
+          { title: "Original", label: "Notes", icon: "list", text: "body" },
+        ],
       });
     });
-    (written.settings as { theme: string }).theme = "robot";
+    expect(() => {
+      (written.settings as { theme: string }).theme = "robot";
+    }).toThrow(TypeError);
     const firstEntry = written.conversation[0];
-    if (firstEntry && "references" in firstEntry && firstEntry.references?.[0]) {
-      firstEntry.references[0].title = "Mutated";
+    if (
+      firstEntry &&
+      "references" in firstEntry &&
+      firstEntry.references?.[0]
+    ) {
+      const ref = firstEntry.references[0];
+      expect(() => {
+        (ref as { title: string }).title = "Mutated";
+      }).toThrow(TypeError);
     }
     const fresh = await repository.read();
     expect(fresh.settings.theme).toBe("default");

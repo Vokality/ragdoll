@@ -182,6 +182,14 @@ const logLineSchema = z.object({
 });
 export type LogLine = z.infer<typeof logLineSchema>;
 
+const boundedMetadata = z
+  .record(z.string().max(128), z.unknown())
+  .refine(
+    (value) => JSON.stringify(value).length <= 8_000,
+    "Notification metadata is too large",
+  )
+  .optional();
+
 /** Calls an extension's process makes to the app. None of this is trusted. */
 export const hostMethods = {
   slotChanged: method(
@@ -216,11 +224,11 @@ export const hostMethods = {
   notify: method(
     "notify",
     z.object({
-      title: z.string(),
-      body: z.string().optional(),
+      title: z.string().min(1).max(1_000),
+      body: z.string().max(10_000).optional(),
       silent: z.boolean().optional(),
-      slotId: z.string().optional(),
-      metadata,
+      slotId: z.string().max(256).optional(),
+      metadata: boundedMetadata,
     }),
     done,
   ),

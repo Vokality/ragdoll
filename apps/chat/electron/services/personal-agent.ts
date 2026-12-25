@@ -101,11 +101,19 @@ const PRESENTATION_TOOLS = new Set([
 ]);
 
 class PersonalTools implements AgentToolService {
+  private readonly inner: AgentToolService;
+  private readonly profile: UserProfileService;
+  private readonly userTurn: boolean;
+
   constructor(
-    private readonly inner: AgentToolService,
-    private readonly profile: UserProfileService,
-    private readonly userTurn: boolean,
-  ) {}
+    inner: AgentToolService,
+    profile: UserProfileService,
+    userTurn: boolean,
+  ) {
+    this.inner = inner;
+    this.profile = profile;
+    this.userTurn = userTurn;
+  }
   getTools(): readonly ToolDefinition[] {
     const tools = this.inner.getTools();
     if (
@@ -176,19 +184,43 @@ class PersonalTools implements AgentToolService {
 
 /** Adds fresh personal context to each turn, never to persisted chat messages. */
 export class PersonalAgent implements AgentRunner {
+  private readonly storage: StorageRepository;
+  private readonly profile: UserProfileService;
+  private readonly memorySummary: Pick<MemorySummaryService, "refresh">;
+  private readonly experience: ExperienceService;
+  private readonly tools: AgentToolService;
+  private readonly config: AgentModelConfig;
+  private readonly sessions: AgentResponseSessionFactory;
+  private readonly history: AgentToolHistory;
+  private readonly attachments: AttachmentReader;
+  private readonly liveContext: { describe(): Promise<string> };
+  private readonly activity?: ToolActivityService;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly profile: UserProfileService,
-    private readonly memorySummary: Pick<MemorySummaryService, "refresh">,
-    private readonly experience: ExperienceService,
-    private readonly tools: AgentToolService,
-    private readonly config: AgentModelConfig,
-    private readonly sessions: AgentResponseSessionFactory,
-    private readonly history: AgentToolHistory,
-    private readonly attachments: AttachmentReader,
-    private readonly liveContext: { describe(): Promise<string> },
-    private readonly activity?: ToolActivityService,
-  ) {}
+    storage: StorageRepository,
+    profile: UserProfileService,
+    memorySummary: Pick<MemorySummaryService, "refresh">,
+    experience: ExperienceService,
+    tools: AgentToolService,
+    config: AgentModelConfig,
+    sessions: AgentResponseSessionFactory,
+    history: AgentToolHistory,
+    attachments: AttachmentReader,
+    liveContext: { describe(): Promise<string> },
+    activity?: ToolActivityService,
+  ) {
+    this.storage = storage;
+    this.profile = profile;
+    this.memorySummary = memorySummary;
+    this.experience = experience;
+    this.tools = tools;
+    this.config = config;
+    this.sessions = sessions;
+    this.history = history;
+    this.attachments = attachments;
+    this.liveContext = liveContext;
+    this.activity = activity;
+  }
 
   private async runner(userTurn: boolean): Promise<ToolCallingAgentRunner> {
     const data = await this.storage.read();

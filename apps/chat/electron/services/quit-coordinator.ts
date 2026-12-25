@@ -7,12 +7,22 @@ const CLEANUP_MS = 8_000;
 export class QuitCoordinator {
   private state: "running" | "stopping" | "stopped" = "running";
 
+  private readonly cleanup: () => Promise<void>;
+  private readonly quit: () => void;
+  private readonly reportError: (error: unknown) => void;
+  private readonly cleanupMs;
+
   constructor(
-    private readonly cleanup: () => Promise<void>,
-    private readonly quit: () => void,
-    private readonly reportError: (error: unknown) => void,
-    private readonly cleanupMs = CLEANUP_MS,
-  ) {}
+    cleanup: () => Promise<void>,
+    quit: () => void,
+    reportError: (error: unknown) => void,
+    cleanupMs = CLEANUP_MS,
+  ) {
+    this.cleanup = cleanup;
+    this.quit = quit;
+    this.reportError = reportError;
+    this.cleanupMs = cleanupMs;
+  }
 
   get isQuitting(): boolean {
     return this.state !== "running";

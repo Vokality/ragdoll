@@ -1,4 +1,7 @@
-import type { ConnectionRecord } from "../../shared/connections.js";
+import {
+  isLoopbackHost,
+  type ConnectionRecord,
+} from "../../shared/connections.js";
 import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import { z } from "zod";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -38,15 +41,31 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
   private session: OAuthRedirectSession | undefined;
   private allowBrowser = false;
   private refreshing: Promise<void> | undefined;
+  private readonly connection: ConnectionRecord;
+  private credentials: ConnectionCredentials;
+  private readonly store: ConnectionCredentialRepository;
+  private readonly openExternal: (url: string) => Promise<void>;
+  private readonly request: FetchLike;
+  private readonly signal: AbortSignal;
+  private readonly issuerRequirement: (issuer: string) => boolean | undefined;
+
   private constructor(
-    private readonly connection: ConnectionRecord,
-    private credentials: ConnectionCredentials,
-    private readonly store: ConnectionCredentialRepository,
-    private readonly openExternal: (url: string) => Promise<void>,
-    private readonly request: FetchLike,
-    private readonly signal: AbortSignal,
-    private readonly issuerRequirement: (issuer: string) => boolean | undefined,
-  ) {}
+    connection: ConnectionRecord,
+    credentials: ConnectionCredentials,
+    store: ConnectionCredentialRepository,
+    openExternal: (url: string) => Promise<void>,
+    request: FetchLike,
+    signal: AbortSignal,
+    issuerRequirement: (issuer: string) => boolean | undefined,
+  ) {
+    this.connection = connection;
+    this.credentials = credentials;
+    this.store = store;
+    this.openExternal = openExternal;
+    this.request = request;
+    this.signal = signal;
+    this.issuerRequirement = issuerRequirement;
+  }
 
   static async create(
     connection: ConnectionRecord,
@@ -154,10 +173,7 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
       throw new ConnectionAuthorizationRequired();
     if (
       url.protocol !== "https:" &&
-      !(
-        url.protocol === "http:" &&
-        ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
-      )
+      !(url.protocol === "http:" && isLoopbackHost(url.hostname))
     )
       throw new ConnectionOAuthError(
         "The provider login endpoint must use HTTPS",

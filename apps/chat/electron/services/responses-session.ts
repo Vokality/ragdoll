@@ -57,13 +57,50 @@ export interface ReplayPolicy {
 }
 
 export class ResponsesSession implements AgentResponseSession {
+  private static readonly MAX_INTRA_TURN_CHARS = 500_000;
   private readonly input: ResponseInputItem[] = [];
+  private readonly config: AgentModelConfig;
+  private readonly transport: ResponseTransport;
+  private readonly replay: ReplayPolicy;
+  private readonly providerName: string;
+
   constructor(
-    private readonly config: AgentModelConfig,
-    private readonly transport: ResponseTransport,
-    private readonly replay: ReplayPolicy,
-    private readonly providerName: string,
-  ) {}
+    config: AgentModelConfig,
+    transport: ResponseTransport,
+    replay: ReplayPolicy,
+    providerName: string,
+  ) {
+    this.config = config;
+    this.transport = transport;
+    this.replay = replay;
+    this.providerName = providerName;
+  }
+
+  private compactInput(): void {
+    let total = 0;
+    for (const item of this.input) {
+      total += JSON.stringify(item).length;
+    }
+    if (total <= ResponsesSession.MAX_INTRA_TURN_CHARS) return;
+    // Shorten oldest tool outputs in place first so call/output pairing stays intact.
+    for (
+      let i = 0;
+      i < this.input.length && total > ResponsesSession.MAX_INTRA_TURN_CHARS;
+      i += 1
+    ) {
+      const item = this.input[i];
+      if (
+        item &&
+        item.type === "function_call_output" &&
+        typeof item.output === "string" &&
+        item.output.length > 600
+      ) {
+        const shortened = `${item.output.slice(0, 500)}… (shortened during turn)`;
+        total -= item.output.length - shortened.length;
+        this.input[i] = { ...item, output: shortened };
+      }
+    }
+  }
 
   async respond(request: AgentResponseRequest): Promise<ResponseRound> {
     request.signal?.throwIfAborted();
@@ -80,6 +117,7 @@ export class ResponsesSession implements AgentResponseSession {
         return message;
       }),
     );
+    this.compactInput();
     const stream = await this.transport.stream(
       {
         model: this.config.model,
@@ -104,8 +142,12 @@ export class ResponsesSession implements AgentResponseSession {
       if (
         event.type === "response.output_text.delta" ||
         event.type === "response.refusal.delta"
-      )
-        request.events?.onText(z.string().parse(event.delta));
+      ) {
+        if (typeof event.delta !== "string") {
+          throw new Error("Model stream delta must be a string");
+        }
+        request.events?.onText(event.delta);
+      }
       if (
         event.type === "response.output_item.done" &&
         event.item.type === "message" &&

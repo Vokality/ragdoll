@@ -14,11 +14,19 @@ import {
 } from "../infrastructure/encryption-service.js";
 
 export class ApiKeyService {
+  private readonly storage: StorageRepository;
+  private readonly encryption: EncryptionService;
+  private readonly providers: ReadonlyMap<ModelProviderId, ModelProvider>;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly encryption: EncryptionService,
-    private readonly providers: ReadonlyMap<ModelProviderId, ModelProvider>,
-  ) {}
+    storage: StorageRepository,
+    encryption: EncryptionService,
+    providers: ReadonlyMap<ModelProviderId, ModelProvider>,
+  ) {
+    this.storage = storage;
+    this.encryption = encryption;
+    this.providers = providers;
+  }
 
   async hasKey(): Promise<boolean> {
     const data = await this.storage.read();

@@ -48,10 +48,16 @@ function readSource({
 
 /** The Responses web_search tool defaults to live access and medium context. */
 export class ResponsesWebSearchService implements WebSearchService {
+  private readonly model: Pick<AgentModelConfig, "model" | "reasoningEffort">;
+  private readonly transport: WebSearchTransport;
+
   constructor(
-    private readonly model: Pick<AgentModelConfig, "model" | "reasoningEffort">,
-    private readonly transport: WebSearchTransport,
-  ) {}
+    model: Pick<AgentModelConfig, "model" | "reasoningEffort">,
+    transport: WebSearchTransport,
+  ) {
+    this.model = model;
+    this.transport = transport;
+  }
   async search(query: string, signal?: AbortSignal): Promise<WebSearchResult> {
     signal?.throwIfAborted();
     const response = await this.transport.create(
@@ -91,7 +97,7 @@ export class ResponsesWebSearchService implements WebSearchService {
       for (const part of item.content) {
         if (part.type !== "output_text") continue;
         text.push(part.text);
-        for (const annotation of part.annotations) {
+        for (const annotation of part.annotations ?? []) {
           if (annotation.type !== "url_citation") continue;
           const source = readSource(annotation);
           if (source) sources.push(source);

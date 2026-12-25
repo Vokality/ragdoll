@@ -973,7 +973,7 @@ it("claims one retry after restart and keeps the question and partial answer wit
   const before = (await chat.getConversation()).filter(isChatMessage);
   const recovery = before.at(-1)?.recovery;
   if (recovery?.kind !== "retry") throw new Error("Missing retry");
-  expect(recovery.request.messageId).toBe(before[0]?.id);
+  expect(recovery.request.messageId).toBe(before[0]?.id ?? "");
   const first = chat.sendMessage(recovery.request, callbacks);
   const second = chat.sendMessage(recovery.request, callbacks);
   expect(await first).toEqual({ success: true });
@@ -1041,4 +1041,65 @@ it("keeps only the current timer phase while offline and does not repeat an unce
   await chat.schedulePendingEventTurns();
   expect(processed).toEqual([other.eventId, last.eventId]);
   expect(storage.snapshot().pendingAgentTurns).toEqual([]);
+});
+
+it("clearConversation aborts an active turn before clearing and persistently failing events back off and cap", async () => {
+  const storage = createInMemoryStorageRepository();
+  const events = new ConversationEventService(storage, eventDependencies);
+  let aborted = false;
+  const started = Promise.withResolvers<void>();
+  let eventAttempts = 0;
+  const droppedFlags: boolean[] = [];
+
+  const chat = new ChatApplicationService(
+    storage,
+    noMaterials,
+    configuredAgent({
+      runUserTurn: async (_key, _entries, _callbacks, signal) => {
+        started.resolve();
+        await new Promise<void>((resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          });
+          setTimeout(resolve, 10_000);
+        });
+      },
+      runEventTurn: async () => {
+        eventAttempts += 1;
+        throw new Error("persistent failure");
+      },
+    }),
+    () => {},
+    (_error, info) => {
+      if (info?.dropped !== undefined) droppedFlags.push(info.dropped);
+    },
+  );
+
+  const sending = chat.sendMessage(
+    { id: "u1", content: "hello", attachmentIds: [], references: [] },
+    { streamingText: () => {}, streamEnded: () => {} },
+  );
+  await started.promise;
+  expect(await chat.clearConversation()).toEqual({ success: true });
+  await sending;
+  expect(aborted).toBe(true);
+  expect(storage.snapshot().conversation).toEqual([]);
+
+  await events.publish("pomodoro", {
+    type: "timer.completed",
+    turnPolicy: "start-turn",
+    payload: {},
+  });
+  // First 3 attempts happen immediately (no wall-clock cooldown until 3rd failure).
+  await chat.schedulePendingEventTurns();
+  await chat.schedulePendingEventTurns();
+  await chat.schedulePendingEventTurns();
+  expect(eventAttempts).toBe(3);
+  expect(droppedFlags).toEqual([false, false, false]);
+
+  // 4th immediate call is held back by exponential backoff (no extra attempt).
+  await chat.schedulePendingEventTurns();
+  expect(eventAttempts).toBe(3);
+  expect(storage.snapshot().pendingAgentTurns).toHaveLength(1);
 });

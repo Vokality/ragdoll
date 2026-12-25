@@ -14,9 +14,11 @@ export class ExtensionRecoveryState {
   private readonly restarts = new Map<string, () => boolean>();
   private reportedStopped: string | null = null;
 
-  constructor(
-    private readonly onStoppedExtensionChanged: (name: string | null) => void,
-  ) {}
+  private readonly onStoppedExtensionChanged: (name: string | null) => void;
+
+  constructor(onStoppedExtensionChanged: (name: string | null) => void) {
+    this.onStoppedExtensionChanged = onStoppedExtensionChanged;
+  }
 
   hasFailure(extensionId: string): boolean {
     return this.failures.has(extensionId);

@@ -83,8 +83,11 @@ export class ConfigManager implements HostConfigCapability {
         // removed or narrowed is dropped so the extension asks for it again;
         // rejecting it would fail every launch with no way to recover.
         for (const [key, value] of Object.entries(stored)) {
-          const error = Object.hasOwn(this.config.schema, key)
-            ? this.validateValue(key, value, this.config.schema[key])
+          const field = Object.hasOwn(this.config.schema, key)
+            ? this.config.schema[key]
+            : undefined;
+          const error = field
+            ? this.validateValue(key, value, field)
             : `Unknown config field: ${key}`;
           if (error) {
             this.config.logger.warn(
@@ -176,7 +179,7 @@ export class ConfigManager implements HostConfigCapability {
     await this.enqueue(async () => {
       const nextValues = { ...this.values, ...changes };
       for (const key of cleared) {
-        const fallback = this.config.schema[key].default;
+        const fallback = this.config.schema[key]?.default;
         if (fallback === undefined) delete nextValues[key];
         else nextValues[key] = fallback;
       }
@@ -204,9 +207,11 @@ export class ConfigManager implements HostConfigCapability {
 
   private validateValues(values: ConfigValues): void {
     for (const [key, value] of Object.entries(values)) {
-      if (!Object.hasOwn(this.config.schema, key))
-        throw new Error(`Unknown config field: ${key}`);
-      const error = this.validateValue(key, value, this.config.schema[key]);
+      const field = Object.hasOwn(this.config.schema, key)
+        ? this.config.schema[key]
+        : undefined;
+      if (!field) throw new Error(`Unknown config field: ${key}`);
+      const error = this.validateValue(key, value, field);
       if (error) throw new Error(error);
     }
   }

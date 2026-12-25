@@ -2,6 +2,11 @@ import type { HostAppWindow } from "@vokality/ragdoll-extensions";
 import { createRateLimit } from "../rate-limit.js";
 import { WINDOW_URL } from "../window-page.js";
 import { isAuthorizedRenderer } from "./renderer-authority.js";
+import {
+  isAllowedMainFramePermission,
+  isAllowedSubframeNavigation,
+  isWindowOpenAllowedFromFrame,
+} from "./window-security.js";
 import { app, BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { MainProcessConfig } from "../main-process-config.js";
 import type { ExternalNavigationService } from "./external-navigation-service.js";
@@ -25,13 +30,25 @@ export class WindowService {
   /** Lumen itself is ending the page's process. */
   private replacing = false;
 
+  private readonly config: MainProcessConfig;
+  private readonly navigation: ExternalNavigationService;
+  private readonly rendererEvents: RendererEventService;
+  private readonly windowChanged: (value: HostAppWindow) => void;
+  private readonly askToReload: AskToReload;
+
   constructor(
-    private readonly config: MainProcessConfig,
-    private readonly navigation: ExternalNavigationService,
-    private readonly rendererEvents: RendererEventService,
-    private readonly windowChanged: (value: HostAppWindow) => void = () => {},
-    private readonly askToReload: AskToReload = async () => false,
-  ) {}
+    config: MainProcessConfig,
+    navigation: ExternalNavigationService,
+    rendererEvents: RendererEventService,
+    windowChanged: (value: HostAppWindow) => void = () => {},
+    askToReload: AskToReload = async () => false,
+  ) {
+    this.config = config;
+    this.navigation = navigation;
+    this.rendererEvents = rendererEvents;
+    this.windowChanged = windowChanged;
+    this.askToReload = askToReload;
+  }
 
   private get pageUrl(): string {
     return this.config.isDevelopment
@@ -73,16 +90,31 @@ export class WindowService {
     }
     this.rendererEvents.attach(window);
 
-    // Apps in the conversation run in frames and get no device access.
+    // Apps in the conversation run in frames and get no device access; main
+    // frame permissions are deny-by-default outside the explicit allowlist.
     const { session } = window.webContents;
     session.setPermissionRequestHandler(
-      (_contents, _permission, decide, { isMainFrame }) => decide(isMainFrame),
+      (_contents, permission, decide, { isMainFrame }) =>
+        decide(isAllowedMainFramePermission(permission, isMainFrame)),
     );
     session.setPermissionCheckHandler(
-      (_contents, _permission, _origin, { isMainFrame }) => isMainFrame,
+      (_contents, permission, _origin, { isMainFrame }) =>
+        isAllowedMainFramePermission(permission, isMainFrame),
     );
-    window.webContents.setWindowOpenHandler(({ url }) => {
-      void this.navigation.open(url);
+    session.setDevicePermissionHandler(() => false);
+    window.webContents.setWindowOpenHandler(({ url, referrer }) => {
+      const focused = window.webContents.focusedFrame;
+      const subframeFocused =
+        focused !== null && focused !== window.webContents.mainFrame;
+      if (
+        isWindowOpenAllowedFromFrame(
+          referrer.url,
+          window.webContents.getURL() || this.pageUrl,
+          subframeFocused,
+        )
+      ) {
+        void this.navigation.open(url);
+      }
       return { action: "deny" };
     });
     window.webContents.on("will-navigate", (event, url) => {
@@ -90,6 +122,25 @@ export class WindowService {
       if (url === window.webContents.getURL()) return;
       event.preventDefault();
       void this.navigation.open(url);
+    });
+    window.webContents.on("will-frame-navigate", (details) => {
+      if (details.isMainFrame) {
+        if (details.url !== window.webContents.getURL()) {
+          details.preventDefault();
+        }
+        return;
+      }
+      const initiatedByMainFrame =
+        details.initiator === window.webContents.mainFrame;
+      if (
+        !isAllowedSubframeNavigation(
+          details.url,
+          details.frame?.url,
+          initiatedByMainFrame,
+        )
+      ) {
+        details.preventDefault();
+      }
     });
     window.webContents.on("render-process-gone", (_event, { reason }) => {
       if (reason === "clean-exit" || this.window !== window) return;

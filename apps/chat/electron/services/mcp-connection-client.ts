@@ -1,4 +1,7 @@
-import type { ConnectionRecord } from "../../shared/connections.js";
+import {
+  isLoopbackHost,
+  type ConnectionRecord,
+} from "../../shared/connections.js";
 import { z } from "zod";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -84,13 +87,25 @@ export interface McpConnectionFactory {
 const CONNECT_MS = 60_000;
 
 export class SdkMcpConnectionFactory implements McpConnectionFactory {
+  private readonly credentials: ConnectionCredentialRepository;
+  private readonly redirects: OAuthRedirectService;
+  private readonly openExternal: (url: string) => Promise<void>;
+  private readonly fetcher: FetchLike;
+  private readonly connectMs;
+
   constructor(
-    private readonly credentials: ConnectionCredentialRepository,
-    private readonly redirects: OAuthRedirectService,
-    private readonly openExternal: (url: string) => Promise<void>,
-    private readonly fetcher: FetchLike = fetch,
-    private readonly connectMs = CONNECT_MS,
-  ) {}
+    credentials: ConnectionCredentialRepository,
+    redirects: OAuthRedirectService,
+    openExternal: (url: string) => Promise<void>,
+    fetcher: FetchLike = fetch,
+    connectMs = CONNECT_MS,
+  ) {
+    this.credentials = credentials;
+    this.redirects = redirects;
+    this.openExternal = openExternal;
+    this.fetcher = fetcher;
+    this.connectMs = connectMs;
+  }
 
   async connect(
     connection: ConnectionRecord,
@@ -108,10 +123,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
       );
       if (
         target.protocol !== "https:" &&
-        !(
-          target.protocol === "http:" &&
-          ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname)
-        )
+        !(target.protocol === "http:" && isLoopbackHost(target.hostname))
       )
         throw new Error("MCP and OAuth endpoints must use HTTPS or local HTTP");
       const response = await this.fetcher(input, {

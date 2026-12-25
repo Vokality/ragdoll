@@ -13,8 +13,31 @@ export class ExtensionOperationsService {
   /** One at a time, so that removing an extension waits for its update to end. */
   private readonly enqueue = createOperationQueue().enqueue;
 
+  private readonly manager: Pick<
+    ExtensionManager,
+    | "getDiscoveredExtensions"
+    | "getAvailableExtensions"
+    | "discoverAndLoadPackages"
+    | "unloadPackage"
+    | "loadPackage"
+    | "forgetPackage"
+    | "getDisabledExtensions"
+    | "setDisabledExtensions"
+  >;
+  private readonly installer: Pick<
+    ExtensionInstaller,
+    | "installFromGitHub"
+    | "getMarketplace"
+    | "installFromMarketplace"
+    | "uninstall"
+    | "getInstalledExtensions"
+    | "checkForUpdates"
+    | "prepareUpdate"
+  >;
+  private readonly storage: Pick<StorageRepository, "update">;
+
   constructor(
-    private readonly manager: Pick<
+    manager: Pick<
       ExtensionManager,
       | "getDiscoveredExtensions"
       | "getAvailableExtensions"
@@ -25,7 +48,7 @@ export class ExtensionOperationsService {
       | "getDisabledExtensions"
       | "setDisabledExtensions"
     >,
-    private readonly installer: Pick<
+    installer: Pick<
       ExtensionInstaller,
       | "installFromGitHub"
       | "getMarketplace"
@@ -35,8 +58,12 @@ export class ExtensionOperationsService {
       | "checkForUpdates"
       | "prepareUpdate"
     >,
-    private readonly storage: Pick<StorageRepository, "update">,
-  ) {}
+    storage: Pick<StorageRepository, "update">,
+  ) {
+    this.manager = manager;
+    this.installer = installer;
+    this.storage = storage;
+  }
 
   install(repoUrl: string): Promise<InstallResult> {
     return this.enqueue(async () =>
@@ -117,7 +144,7 @@ export class ExtensionOperationsService {
     // unknown on the next toggle of any other extension.
     const disabled = this.manager.getDisabledExtensions();
     if (disabled.includes(extensionId)) {
-      await this.setDisabled(disabled.filter((id) => id !== extensionId));
+      await this.setDisabledNow(disabled.filter((id) => id !== extensionId));
     }
     return result;
   }
@@ -134,7 +161,13 @@ export class ExtensionOperationsService {
     return this.manager.getDisabledExtensions();
   }
 
-  async setDisabled(extensionIds: string[]): Promise<OperationResult> {
+  setDisabled(extensionIds: string[]): Promise<OperationResult> {
+    return this.enqueue(() => this.setDisabledNow(extensionIds));
+  }
+
+  private async setDisabledNow(
+    extensionIds: string[],
+  ): Promise<OperationResult> {
     const previous = this.manager.getDisabledExtensions();
     try {
       await this.manager.setDisabledExtensions(extensionIds);

@@ -11,7 +11,11 @@ export const ATTACHMENTS_FOLDER = "attachments";
 
 /** Private files for attachments, each named by its attachment ID. */
 export class AttachmentRepository {
-  constructor(private readonly directory: string) {}
+  private readonly directory: string;
+
+  constructor(directory: string) {
+    this.directory = directory;
+  }
 
   save(id: string, data: Uint8Array): Promise<void> {
     return writePrivateFile(join(this.directory, id), data);

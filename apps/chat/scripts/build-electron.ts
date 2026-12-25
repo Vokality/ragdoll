@@ -1,5 +1,9 @@
+import { rm } from "node:fs/promises";
+
 const electronDirectory = `${import.meta.dir}/../electron`;
 const outputDirectory = `${import.meta.dir}/../dist/electron`;
+
+await rm(outputDirectory, { recursive: true, force: true });
 
 const builds = await Promise.all([
   Bun.build({

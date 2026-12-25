@@ -23,10 +23,16 @@ export interface ConversationEventDependencies {
 export class ConversationEventService implements ExtensionConversationEventPublisher {
   private readonly turnQueuedListeners = new Set<() => void>();
 
+  private readonly storage: StorageRepository;
+  private readonly dependencies: ConversationEventDependencies;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly dependencies: ConversationEventDependencies,
-  ) {}
+    storage: StorageRepository,
+    dependencies: ConversationEventDependencies,
+  ) {
+    this.storage = storage;
+    this.dependencies = dependencies;
+  }
 
   onTurnQueued(listener: () => void): () => void {
     this.turnQueuedListeners.add(listener);

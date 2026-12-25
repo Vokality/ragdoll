@@ -33,13 +33,19 @@ export function readCatalog(payload: string) {
 }
 
 export class ExtensionCatalog {
+  private readonly version: string;
+  private readonly request: (
+    url: string,
+    init: RequestInit,
+  ) => Promise<Response>;
+
   constructor(
-    private readonly version: string,
-    private readonly request: (
-      url: string,
-      init: RequestInit,
-    ) => Promise<Response>,
-  ) {}
+    version: string,
+    request: (url: string, init: RequestInit) => Promise<Response>,
+  ) {
+    this.version = version;
+    this.request = request;
+  }
 
   async list(): Promise<MarketplaceExtension[]> {
     const response = await this.request(

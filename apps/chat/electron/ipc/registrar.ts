@@ -13,10 +13,16 @@ export class IpcRegistrar {
   private readonly pending = new Set<Promise<unknown>>();
   private disposed = false;
 
+  private readonly ipc: Pick<IpcMain, "handle" | "removeHandler">;
+  private readonly authorize: (event: IpcMainInvokeEvent) => boolean;
+
   constructor(
-    private readonly ipc: Pick<IpcMain, "handle" | "removeHandler">,
-    private readonly authorize: (event: IpcMainInvokeEvent) => boolean,
-  ) {}
+    ipc: Pick<IpcMain, "handle" | "removeHandler">,
+    authorize: (event: IpcMainInvokeEvent) => boolean,
+  ) {
+    this.ipc = ipc;
+    this.authorize = authorize;
+  }
 
   handle<C extends RequestChannel>(
     channel: C,

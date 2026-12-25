@@ -28,7 +28,11 @@ function documentSize(entriesSize: number, count: number): number {
 
 export class ExtensionStorage {
   private readonly documents = new Map<string, StoredDocument>();
-  constructor(private readonly rootPath: string) {}
+  private readonly rootPath: string;
+
+  constructor(rootPath: string) {
+    this.rootPath = rootPath;
+  }
 
   forExtension(
     extensionId: string,
@@ -94,15 +98,22 @@ interface Change {
 
 class StoredDocument {
   private loaded:
-    | { version: string; values: ReadonlyMap<string, string>; entriesSize: number }
+    | {
+        version: string;
+        values: ReadonlyMap<string, string>;
+        entriesSize: number;
+      }
     | undefined;
   private waiting: Change[] = [];
   private readonly enqueue = createOperationQueue().enqueue;
 
-  constructor(
-    private readonly path: string,
-    private readonly maxCharacters: number,
-  ) {}
+  private readonly path: string;
+  private readonly maxCharacters: number;
+
+  constructor(path: string, maxCharacters: number) {
+    this.path = path;
+    this.maxCharacters = maxCharacters;
+  }
 
   read(key: string): Promise<unknown> {
     return this.enqueue(async () => {
@@ -134,7 +145,8 @@ class StoredDocument {
         const previous = values.get(key);
         if (json === previous) continue;
         const nextCount =
-          values.size + (previous === undefined ? 1 : json === undefined ? -1 : 0);
+          values.size +
+          (previous === undefined ? 1 : json === undefined ? -1 : 0);
         const nextEntriesSize =
           entriesSize - entrySize(key, previous) + entrySize(key, json);
         const currentTotal = documentSize(entriesSize, values.size);
@@ -149,11 +161,16 @@ class StoredDocument {
         changed = true;
       }
       if (changed) {
-        const object = Object.fromEntries(
-          [...values].map(([key, json]) => [key, JSON.parse(json)]),
-        );
-        await writePrivateFile(this.path, JSON.stringify(object));
-        this.loaded = { version: await this.readVersion(), values, entriesSize };
+        const entries: string[] = [];
+        for (const [key, json] of values) {
+          entries.push(`${JSON.stringify(key)}:${json}`);
+        }
+        await writePrivateFile(this.path, `{${entries.join(",")}}`);
+        this.loaded = {
+          version: await this.readVersion(),
+          values,
+          entriesSize,
+        };
       }
       for (const { resolve } of changes) resolve();
     } catch (error) {

@@ -86,13 +86,25 @@ export class ConnectionService {
   private readonly entries = new Map<string, RuntimeConnection>();
   private mutations: Promise<unknown> = Promise.resolve();
   private stopped = false;
+  private readonly storage: StorageRepository;
+  private readonly credentials: ConnectionCredentialRepository;
+  private readonly factory: McpConnectionFactory;
+  private readonly changed: () => void;
+  private readonly backgroundReady: () => boolean;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly credentials: ConnectionCredentialRepository,
-    private readonly factory: McpConnectionFactory,
-    private readonly changed: () => void,
-    private readonly backgroundReady: () => boolean = () => true,
-  ) {}
+    storage: StorageRepository,
+    credentials: ConnectionCredentialRepository,
+    factory: McpConnectionFactory,
+    changed: () => void,
+    backgroundReady: () => boolean = () => true,
+  ) {
+    this.storage = storage;
+    this.credentials = credentials;
+    this.factory = factory;
+    this.changed = changed;
+    this.backgroundReady = backgroundReady;
+  }
 
   async initialize(): Promise<void> {
     for (const record of (await this.storage.read()).connections) {

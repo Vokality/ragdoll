@@ -98,10 +98,13 @@ const OWN_TOOLS = new Set(TOOLS.map(({ function: { name } }) => name));
 
 /** Lets Lumen plan its own work. Only the user's requests may change the plan. */
 export class ScheduledActionToolService implements AgentToolService {
-  constructor(
-    private readonly delegate: AgentToolService,
-    private readonly actions: ScheduledActionService,
-  ) {}
+  private readonly delegate: AgentToolService;
+  private readonly actions: ScheduledActionService;
+
+  constructor(delegate: AgentToolService, actions: ScheduledActionService) {
+    this.delegate = delegate;
+    this.actions = actions;
+  }
 
   getTools(): readonly ToolDefinition[] {
     return [...this.delegate.getTools(), ...TOOLS];

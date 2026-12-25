@@ -22,14 +22,26 @@ export class NotificationService {
   private readonly shown = new Set<NativeNotification>();
   private blocked = false;
 
+  private readonly create: (
+    options: Pick<NotificationRequest, "title" | "body" | "silent">,
+  ) => NativeNotification;
+  private readonly open: (slotId: string | null) => Promise<void>;
+  private readonly reportError: (error: unknown) => void;
+  private readonly blockedChanged: (blocked: boolean) => void;
+
   constructor(
-    private readonly create: (
+    create: (
       options: Pick<NotificationRequest, "title" | "body" | "silent">,
     ) => NativeNotification,
-    private readonly open: (slotId: string | null) => Promise<void>,
-    private readonly reportError: (error: unknown) => void,
-    private readonly blockedChanged: (blocked: boolean) => void,
-  ) {}
+    open: (slotId: string | null) => Promise<void>,
+    reportError: (error: unknown) => void,
+    blockedChanged: (blocked: boolean) => void,
+  ) {
+    this.create = create;
+    this.open = open;
+    this.reportError = reportError;
+    this.blockedChanged = blockedChanged;
+  }
 
   /** Whether the system refused the latest notification. */
   readonly isBlocked = () => this.blocked;

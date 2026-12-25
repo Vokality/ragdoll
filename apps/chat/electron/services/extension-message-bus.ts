@@ -19,13 +19,19 @@ function assertOwnedTopic(extensionId: string, topic: string): void {
 export class ExtensionMessageBus {
   private readonly listeners = new Map<string, Set<MessageListener>>();
 
+  private readonly onToolExecution: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => void;
+  private readonly reportError: (error: unknown) => void;
+
   constructor(
-    private readonly onToolExecution: (
-      name: string,
-      args: Record<string, unknown>,
-    ) => void,
-    private readonly reportError: (error: unknown) => void,
-  ) {}
+    onToolExecution: (name: string, args: Record<string, unknown>) => void,
+    reportError: (error: unknown) => void,
+  ) {
+    this.onToolExecution = onToolExecution;
+    this.reportError = reportError;
+  }
 
   forExtension(extensionId: string): HostIpcBridge {
     return {

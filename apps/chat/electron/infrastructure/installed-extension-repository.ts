@@ -44,10 +44,13 @@ type StoredExtension = z.infer<typeof installedExtensionSchema>;
 export class InstalledExtensionRepository {
   private updateQueue = Promise.resolve();
 
-  constructor(
-    private readonly filePath: string,
-    private readonly extensionsPath: string,
-  ) {}
+  private readonly filePath: string;
+  private readonly extensionsPath: string;
+
+  constructor(filePath: string, extensionsPath: string) {
+    this.filePath = filePath;
+    this.extensionsPath = extensionsPath;
+  }
 
   async pendingDefaults() {
     await this.updateQueue;
@@ -77,7 +80,8 @@ export class InstalledExtensionRepository {
     await this.updateQueue;
     const { extensions } = await this.read();
     if (!Object.hasOwn(extensions, extensionId)) return null;
-    return this.toInstalledExtension(extensions[extensionId]);
+    const record = extensions[extensionId];
+    return record ? this.toInstalledExtension(record) : null;
   }
 
   async set(extension: InstalledExtension): Promise<void> {

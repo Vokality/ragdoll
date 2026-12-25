@@ -67,10 +67,13 @@ function bestMatchesFirst(
 
 /** Finds and reads the extension items a user can add to a message. */
 export class ReferenceService {
-  constructor(
-    private readonly source: ReferenceSource,
-    private readonly logger: ServiceLogger,
-  ) {}
+  private readonly source: ReferenceSource;
+  private readonly logger: ServiceLogger;
+
+  constructor(source: ReferenceSource, logger: ServiceLogger) {
+    this.source = source;
+    this.logger = logger;
+  }
 
   /** A provider that fails or is slow is left out rather than failing them all. */
   async search(query: string): Promise<ReferenceSuggestion[]> {

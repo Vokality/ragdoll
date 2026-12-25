@@ -91,11 +91,16 @@ class RemotePanel implements SlotStateStore {
   private readonly listeners = new Set<(state: SlotState) => void>();
   private state: SlotState | null;
 
+  private readonly send: (request: SlotActionRequest) => Promise<void>;
+  private readonly unused?: () => void;
+
   constructor(
     initial: SerializedSlotState | null,
-    private readonly send: (request: SlotActionRequest) => Promise<void>,
-    private readonly unused?: () => void,
+    send: (request: SlotActionRequest) => Promise<void>,
+    unused?: () => void,
   ) {
+    this.send = send;
+    this.unused = unused;
     this.state = initial && hydrateSlotState(initial, send);
   }
 
@@ -144,10 +149,13 @@ class RunningExtension {
   private heardAt = Number.NEGATIVE_INFINITY;
   private lastKey = 0;
 
+  private readonly options: IsolatedExtensionOptions;
+
   constructor(
-    private readonly options: IsolatedExtensionOptions,
+    options: IsolatedExtensionOptions,
     host: ExtensionHostEnvironment,
   ) {
+    this.options = options;
     const { logger, manifest, quitting } = options;
     this.timing = { ...DEFAULT_TIMING, ...options.timing };
     this.process = options.startProcess(options.code);
@@ -165,15 +173,14 @@ class RunningExtension {
     this.peer = new RpcPeer(
       {
         send: (text) => this.process.send(text),
-        receive: (listener) =>
-          this.process.receive((text) => {
-            this.heardAt = performance.now();
-            listener(text);
-          }),
+        receive: (listener) => this.process.receive(listener),
       },
       (error) => {
         if (mayWarn())
           logger.warn(`[${manifest.id}]`, "Unreadable message", error);
+      },
+      () => {
+        this.heardAt = performance.now();
       },
     );
     this.bridge = bridgeHost(this.peer, manifest.id, host, logger);

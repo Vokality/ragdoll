@@ -103,10 +103,13 @@ function modelContent({ content, structuredContent }: CallToolResult) {
 }
 
 export class ConnectionToolService implements AgentToolService {
-  constructor(
-    private readonly delegate: AgentToolService,
-    private readonly connections: ConnectionService,
-  ) {}
+  private readonly delegate: AgentToolService;
+  private readonly connections: ConnectionService;
+
+  constructor(delegate: AgentToolService, connections: ConnectionService) {
+    this.delegate = delegate;
+    this.connections = connections;
+  }
   getTools(): readonly ToolDefinition[] {
     return [...this.delegate.getTools(), ...tools];
   }

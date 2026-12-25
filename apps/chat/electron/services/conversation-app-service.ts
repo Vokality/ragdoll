@@ -45,9 +45,23 @@ export class ConversationAppService {
   private readonly documents = new Map<string, AppDocument>();
   private readonly contexts = new Map<string, LiveContextSource>();
 
+  private readonly storage: StorageRepository;
+  private readonly connections: Pick<
+    ConnectionService,
+    | "list"
+    | "getTool"
+    | "readResource"
+    | "reviewCall"
+    | "allowTool"
+    | "restore"
+    | "call"
+  >;
+  private readonly getOrigin: (viewId: string) => string;
+  private readonly logger: ServiceLogger;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly connections: Pick<
+    storage: StorageRepository,
+    connections: Pick<
       ConnectionService,
       | "list"
       | "getTool"
@@ -57,9 +71,14 @@ export class ConversationAppService {
       | "restore"
       | "call"
     >,
-    private readonly getOrigin: (viewId: string) => string,
-    private readonly logger: ServiceLogger,
-  ) {}
+    getOrigin: (viewId: string) => string,
+    logger: ServiceLogger,
+  ) {
+    this.storage = storage;
+    this.connections = connections;
+    this.getOrigin = getOrigin;
+    this.logger = logger;
+  }
 
   /** Fetch the app from its server. Its page is kept only while Lumen runs. */
   async open(id: string): Promise<ConversationAppState> {
@@ -76,6 +95,14 @@ export class ConversationAppService {
         };
       const disconnected = whileDisconnected(connection);
       if (disconnected) return disconnected;
+      const tool = this.connections.getTool(connection.id, source.toolName);
+      if (!tool) {
+        return {
+          status: "unavailable",
+          reason: "The tool that opened this app is no longer available.",
+          canRetry: false,
+        };
+      }
       const document =
         this.documents.get(id) ??
         readAppDocument(
@@ -91,9 +118,7 @@ export class ConversationAppService {
         app: {
           origin: this.getOrigin(id),
           connectionName: connection.name,
-          tool: z
-            .json()
-            .parse(this.connections.getTool(connection.id, source.toolName)),
+          tool: z.json().parse(tool),
           arguments: source.arguments,
           result: source.result,
           prefersBorder: document.prefersBorder,
@@ -147,7 +172,11 @@ export class ConversationAppService {
   }
 
   async readResource(id: string, uri: string) {
+    if (!uri.startsWith("ui://")) {
+      throw new Error("Apps may only read ui:// resources");
+    }
     const { connectionId } = (await this.require(id)).source;
+    await this.connections.restore(connectionId);
     return z
       .json()
       .parse(await this.connections.readResource(connectionId, uri));

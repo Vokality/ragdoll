@@ -13,7 +13,11 @@ export async function writePrivateFile(
   try {
     const file = await open(temporaryPath, "wx", 0o600);
     try {
-      await file.writeFile(contents, "utf8");
+      if (typeof contents === "string") {
+        await file.writeFile(contents, "utf8");
+      } else {
+        await file.writeFile(contents);
+      }
       // Without this a power cut can leave the new name on an empty file.
       await file.sync();
     } finally {

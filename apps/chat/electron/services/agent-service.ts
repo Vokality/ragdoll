@@ -213,14 +213,30 @@ const EVENT_DECISION_TOOLS: ModelTool[] = [
   },
 ];
 
-function toModelTools(extensionManager: AgentToolService): ModelTool[] {
-  return extensionManager.getTools().map((tool) => ({
-    type: "function",
-    strict: false,
-    name: tool.function.name,
-    description: tool.function.description,
-    parameters: toModelParameters(tool.function.parameters),
-  }));
+function createTurnToolCache(
+  extensionManager: AgentToolService,
+): () => ModelTool[] {
+  let previousDefs: readonly ToolDefinition[] | null = null;
+  let cached: ModelTool[] = [];
+  return () => {
+    const defs = extensionManager.getTools();
+    if (
+      previousDefs &&
+      previousDefs.length === defs.length &&
+      previousDefs.every((def, index) => def === defs[index])
+    ) {
+      return cached;
+    }
+    previousDefs = defs;
+    cached = defs.map((tool) => ({
+      type: "function",
+      strict: false,
+      name: tool.function.name,
+      description: tool.function.description,
+      parameters: toModelParameters(tool.function.parameters),
+    }));
+    return cached;
+  };
 }
 
 function toModelParameters(
@@ -466,14 +482,28 @@ const TOO_MANY_STEPS =
   "Lumen took too many steps without finishing. Try asking for one part at a time.";
 
 export class ToolCallingAgentRunner implements AgentRunner {
+  private readonly extensions: AgentToolService;
+  private readonly config: AgentModelConfig;
+  private readonly responseSessions: AgentResponseSessionFactory;
+  private readonly toolHistory: AgentToolHistory;
+  private readonly attachments: AttachmentReader;
+  private readonly activity?: ToolActivityService;
+
   constructor(
-    private readonly extensions: AgentToolService,
-    private readonly config: AgentModelConfig,
-    private readonly responseSessions: AgentResponseSessionFactory,
-    private readonly toolHistory: AgentToolHistory,
-    private readonly attachments: AttachmentReader,
-    private readonly activity?: ToolActivityService,
-  ) {}
+    extensions: AgentToolService,
+    config: AgentModelConfig,
+    responseSessions: AgentResponseSessionFactory,
+    toolHistory: AgentToolHistory,
+    attachments: AttachmentReader,
+    activity?: ToolActivityService,
+  ) {
+    this.extensions = extensions;
+    this.config = config;
+    this.responseSessions = responseSessions;
+    this.toolHistory = toolHistory;
+    this.attachments = attachments;
+    this.activity = activity;
+  }
 
   async runUserTurn(
     apiKey: string,
@@ -491,13 +521,14 @@ export class ToolCallingAgentRunner implements AgentRunner {
     const session = this.responseSessions.create(apiKey, this.config);
     const input = await toModelInput(conversation, this.attachments);
     const sources = replySources(conversation);
+    const getModelTools = createTurnToolCache(this.extensions);
     let retryToolName: string | null = null;
     let recoveringEmpty = false;
     for (let round = 0; round <= this.config.maxToolRounds; round += 1) {
       signal?.throwIfAborted();
       const response = await session.respond({
         input,
-        tools: recoveringEmpty ? [] : toModelTools(this.extensions),
+        tools: recoveringEmpty ? [] : getModelTools(),
         toolChoice: recoveringEmpty
           ? "none"
           : retryToolName
@@ -576,7 +607,8 @@ export class ToolCallingAgentRunner implements AgentRunner {
       trigger.kind === "extension-event"
         ? (trigger.requiredToolName ?? null)
         : null;
-    const tools = [...toModelTools(this.extensions), ...EVENT_DECISION_TOOLS];
+    const getModelTools = createTurnToolCache(this.extensions);
+    const tools = [...getModelTools(), ...EVENT_DECISION_TOOLS];
     if (
       trigger.kind === "extension-event" &&
       requiredToolName &&

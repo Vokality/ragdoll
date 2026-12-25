@@ -4,12 +4,16 @@ import { extract } from "tar";
 
 export class ExtensionArchiveService {
   private static readonly maxArchiveBytes = 50 * 1024 * 1024;
+  private readonly request: (
+    input: string,
+    init?: RequestInit,
+  ) => Promise<Response>;
+
   constructor(
-    private readonly request: (
-      input: string,
-      init?: RequestInit,
-    ) => Promise<Response>,
-  ) {}
+    request: (input: string, init?: RequestInit) => Promise<Response>,
+  ) {
+    this.request = request;
+  }
 
   async downloadAndExtract(
     downloadUrl: string,

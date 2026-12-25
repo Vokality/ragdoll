@@ -74,19 +74,41 @@ export class ChatApplicationService {
   private activeTurn: AbortController | null = null;
   private stopping = false;
   private endHold = () => {};
+  private readonly eventFailures = new Map<
+    string,
+    { count: number; retryAfter: number }
+  >();
+  private static readonly MAX_EVENT_RETRIES = 5;
+  private static readonly EVENT_RETRY_BASE_MS = 10_000;
+
+  private readonly storage: StorageRepository;
+  private readonly materials: MessageMaterials;
+  private readonly agent: ConfiguredAgent;
+  private readonly conversationChanged: ConversationChangedCallback;
+  private readonly reportError: (
+    error: unknown,
+    failure?: EventTurnFailure,
+  ) => void;
+  private readonly backgroundReady: () => boolean;
+  private readonly scheduledRuns?: ScheduledRuns;
 
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly materials: MessageMaterials,
-    private readonly agent: ConfiguredAgent,
-    private readonly conversationChanged: ConversationChangedCallback,
-    private readonly reportError: (
-      error: unknown,
-      failure?: EventTurnFailure,
-    ) => void,
-    private readonly backgroundReady: () => boolean = () => true,
-    private readonly scheduledRuns?: ScheduledRuns,
-  ) {}
+    storage: StorageRepository,
+    materials: MessageMaterials,
+    agent: ConfiguredAgent,
+    conversationChanged: ConversationChangedCallback,
+    reportError: (error: unknown, failure?: EventTurnFailure) => void,
+    backgroundReady: () => boolean = () => true,
+    scheduledRuns?: ScheduledRuns,
+  ) {
+    this.storage = storage;
+    this.materials = materials;
+    this.agent = agent;
+    this.conversationChanged = conversationChanged;
+    this.reportError = reportError;
+    this.backgroundReady = backgroundReady;
+    this.scheduledRuns = scheduledRuns;
+  }
 
   /** Messages sent while Lumen is still starting are answered once it is ready. */
   holdUntil(ready: Promise<void>): void {
@@ -104,8 +126,12 @@ export class ChatApplicationService {
   }
 
   clearConversation(): Promise<OperationResult> {
+    if (this.stopping) return Promise.resolve(SHUTTING_DOWN);
+    for (const reply of this.waiting) reply.abort();
+    this.activeTurn?.abort();
     return this.enqueueTurn(async () => {
       if (this.stopping) return SHUTTING_DOWN;
+      this.eventFailures.clear();
       await this.storage.update((draft) => {
         draft.conversation = [];
         draft.pendingAgentTurns = [];
@@ -332,9 +358,18 @@ export class ChatApplicationService {
       }
       const data = await this.storage.read();
       if (this.stopping || !this.backgroundReady()) return;
-      const job = data.pendingAgentTurns.find(
-        (pending) => !failed.has(pending.triggerEventId),
+      const now = Date.now();
+      const activeIds = new Set(
+        data.pendingAgentTurns.map((pending) => pending.triggerEventId),
       );
+      for (const id of this.eventFailures.keys()) {
+        if (!activeIds.has(id)) this.eventFailures.delete(id);
+      }
+      const job = data.pendingAgentTurns.find((pending) => {
+        if (failed.has(pending.triggerEventId)) return false;
+        const failure = this.eventFailures.get(pending.triggerEventId);
+        return !failure || now >= failure.retryAfter;
+      });
       if (!job) return;
 
       const trigger = data.conversation.find(
@@ -395,11 +430,35 @@ export class ChatApplicationService {
         );
       } catch (error) {
         failed.add(job.triggerEventId);
-        this.reportError(error, { event: trigger, dropped: false });
+        const previous = this.eventFailures.get(job.triggerEventId);
+        const count = (previous?.count ?? 0) + 1;
+        if (count >= ChatApplicationService.MAX_EVENT_RETRIES) {
+          this.eventFailures.delete(job.triggerEventId);
+          await this.storage.update((draft) => {
+            if (isScheduledRun(trigger)) finishRun(draft, trigger, Date.now());
+            draft.pendingAgentTurns = draft.pendingAgentTurns.filter(
+              (pending) => pending.triggerEventId !== trigger.id,
+            );
+          });
+          this.reportError(error, { event: trigger, dropped: true });
+        } else {
+          const backoffStep = count - 2;
+          const delay =
+            backoffStep > 0
+              ? ChatApplicationService.EVENT_RETRY_BASE_MS *
+                2 ** (backoffStep - 1)
+              : 0;
+          this.eventFailures.set(job.triggerEventId, {
+            count,
+            retryAfter: delay > 0 ? Date.now() + delay : 0,
+          });
+          this.reportError(error, { event: trigger, dropped: false });
+        }
         continue;
       } finally {
         if (this.activeTurn === abort) this.activeTurn = null;
       }
+      this.eventFailures.delete(job.triggerEventId);
       // An aborted turn reports silence without having reached a decision.
       const interrupted =
         abort.signal.aborted && outcome.disposition === "silent";

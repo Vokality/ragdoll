@@ -61,11 +61,19 @@ function finishChange(profile: UserProfile, before: string): void {
 }
 
 export class UserProfileService {
+  private readonly storage: StorageRepository;
+  private readonly changed: () => void;
+  private readonly now: () => number;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly changed: () => void,
-    private readonly now: () => number = Date.now,
-  ) {}
+    storage: StorageRepository,
+    changed: () => void,
+    now: () => number = Date.now,
+  ) {
+    this.storage = storage;
+    this.changed = changed;
+    this.now = now;
+  }
 
   async get(): Promise<UserProfile> {
     return (await this.storage.read()).profile;

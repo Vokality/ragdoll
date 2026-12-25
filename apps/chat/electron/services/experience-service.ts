@@ -16,14 +16,28 @@ export class ExperienceService {
   private blurredAt: number | null = null;
   private focusQueue = Promise.resolve();
 
+  private readonly storage: StorageRepository;
+  private readonly schedule: () => Promise<void>;
+  private readonly changed: () => void;
+  private readonly reaction: (reaction: CharacterReaction) => void;
+  private readonly now: () => number;
+  private readonly mayCheckIn: () => boolean;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly schedule: () => Promise<void>,
-    private readonly changed: () => void,
-    private readonly reaction: (reaction: CharacterReaction) => void,
-    private readonly now: () => number = Date.now,
-    private readonly mayCheckIn: () => boolean = () => true,
-  ) {}
+    storage: StorageRepository,
+    schedule: () => Promise<void>,
+    changed: () => void,
+    reaction: (reaction: CharacterReaction) => void,
+    now: () => number = Date.now,
+    mayCheckIn: () => boolean = () => true,
+  ) {
+    this.storage = storage;
+    this.schedule = schedule;
+    this.changed = changed;
+    this.reaction = reaction;
+    this.now = now;
+    this.mayCheckIn = mayCheckIn;
+  }
 
   async snapshot(): Promise<ExperienceSnapshot> {
     const data = await this.storage.read();

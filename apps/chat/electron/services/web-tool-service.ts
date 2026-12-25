@@ -34,10 +34,13 @@ const searchTool: ToolDefinition = {
 };
 
 export class WebToolService implements AgentToolService {
-  constructor(
-    private readonly delegate: AgentToolService,
-    private readonly search: WebSearchService,
-  ) {}
+  private readonly delegate: AgentToolService;
+  private readonly search: WebSearchService;
+
+  constructor(delegate: AgentToolService, search: WebSearchService) {
+    this.delegate = delegate;
+    this.search = search;
+  }
   getTools(): readonly ToolDefinition[] {
     return [...this.delegate.getTools(), searchTool];
   }

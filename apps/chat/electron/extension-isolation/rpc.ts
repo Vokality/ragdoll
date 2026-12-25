@@ -77,10 +77,18 @@ export class RpcPeer {
   private closed: Error | null = null;
   private lastId = 0;
 
+  private readonly port: RpcPort;
+  private readonly reportUnreadable: (error: unknown) => void;
+  private readonly onValidMessage?: () => void;
+
   constructor(
-    private readonly port: RpcPort,
-    private readonly reportUnreadable: (error: unknown) => void,
+    port: RpcPort,
+    reportUnreadable: (error: unknown) => void,
+    onValidMessage?: () => void,
   ) {
+    this.port = port;
+    this.reportUnreadable = reportUnreadable;
+    this.onValidMessage = onValidMessage;
     port.receive((text) => this.receive(text));
   }
 
@@ -185,6 +193,7 @@ export class RpcPeer {
       this.reportUnreadable(error);
       return;
     }
+    this.onValidMessage?.();
     switch (message.kind) {
       case "call":
         if (this.running.size >= MAX_INBOUND_CALLS) {

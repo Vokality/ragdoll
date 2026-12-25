@@ -1,5 +1,8 @@
 import type { Session } from "electron";
-import { BlockList, isIP } from "node:net";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { createServer, type Server } from "node:http";
+import { BlockList, connect, isIP, type Socket } from "node:net";
+import type { Duplex } from "node:stream";
 
 /**
  * This computer, the networks behind it, and addresses that are never one
@@ -57,10 +60,19 @@ export interface NetworkRoute {
   usesProxy(url: string): Promise<boolean>;
 }
 
-/** Whether an extension may contact this address. */
+export interface PublicUrlOptions {
+  /**
+   * Only allow unresolved hostnames through a configured proxy when an
+   * explicit safe proxy policy opts in. Defaults to false (fail closed).
+   */
+  allowUnresolvedViaProxy?: boolean;
+}
+
+/** Whether an extension may contact this address. Fails closed on DNS failure. */
 export async function isPublicUrl(
   url: string,
   route: NetworkRoute,
+  options: PublicUrlOptions = {},
 ): Promise<boolean> {
   const { protocol, hostname } = new URL(url);
   if (protocol !== "https:" && protocol !== "wss:") return false;
@@ -71,10 +83,11 @@ export async function isPublicUrl(
     const addresses = await route.addresses(host);
     if (addresses.length > 0) return addresses.every(isPublic);
   } catch {
-    // Fall through to the proxy check below when this host cannot resolve the name.
+    // Unresolvable hostnames fail closed unless explicitly permitted via proxy.
   }
-  // Behind a proxy, often only the proxy can look names up.
-  return route.usesProxy(url);
+  return options.allowUnresolvedViaProxy === true
+    ? route.usesProxy(url)
+    : false;
 }
 
 /** What only a web page says about itself. A socket cannot open without its own. */
@@ -82,11 +95,193 @@ export function isPageHeader(name: string): boolean {
   return /^(?:origin$|referer$|sec-(?!websocket-))/iu.test(name);
 }
 
+export interface ResolvedEndpoint {
+  address: string;
+  family: 4 | 6;
+}
+
+export type HostLookup = (
+  hostname: string,
+) => Promise<readonly ResolvedEndpoint[]>;
+
+function parseConnectTarget(
+  authority: string,
+): { host: string; port: number } | null {
+  if (!authority) return null;
+  let host: string;
+  let portText: string;
+  if (authority.startsWith("[")) {
+    const end = authority.indexOf("]:");
+    if (end < 0) return null;
+    host = authority.slice(1, end);
+    portText = authority.slice(end + 2);
+  } else {
+    const colon = authority.lastIndexOf(":");
+    if (colon <= 0) return null;
+    host = authority.slice(0, colon);
+    portText = authority.slice(colon + 1);
+  }
+  if (!host || !/^\d{1,5}$/u.test(portText)) return null;
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host, port };
+}
+
+/**
+ * Resolve a target hostname once and return a validated public IP endpoint.
+ * Returns null if the host resolves to no addresses or any local/private IP.
+ */
+export async function resolvePublicEndpoint(
+  host: string,
+  lookup: HostLookup = defaultHostLookup,
+): Promise<ResolvedEndpoint | null> {
+  const ipVersion = isIP(host);
+  if (ipVersion === 4 || ipVersion === 6) {
+    return isLocalAddress(host) ? null : { address: host, family: ipVersion };
+  }
+  let endpoints: readonly ResolvedEndpoint[];
+  try {
+    endpoints = await lookup(host);
+  } catch {
+    return null;
+  }
+  if (endpoints.length === 0) return null;
+  if (endpoints.some(({ address }) => isLocalAddress(address))) return null;
+  return endpoints[0] ?? null;
+}
+
+async function defaultHostLookup(
+  hostname: string,
+): Promise<readonly ResolvedEndpoint[]> {
+  const results = await dnsLookup(hostname, { all: true, verbatim: true });
+  return results
+    .filter(
+      (entry): entry is { address: string; family: 4 | 6 } =>
+        entry.family === 4 || entry.family === 6,
+    )
+    .map(({ address, family }) => ({ address, family }));
+}
+
+export interface ExtensionEgressProxy {
+  readonly port: number;
+  readonly proxyRules: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Localhost-only CONNECT tunnel that resolves DNS once, rejects any
+ * private/local address, and dials the validated IP directly so DNS rebinding
+ * between pre-flight check and socket connection is impossible.
+ */
+export async function startExtensionEgressProxy(
+  options: {
+    lookup?: HostLookup;
+    dial?: (endpoint: ResolvedEndpoint, port: number) => Socket;
+  } = {},
+): Promise<ExtensionEgressProxy> {
+  const lookup = options.lookup ?? defaultHostLookup;
+  const dial =
+    options.dial ??
+    ((endpoint, port) =>
+      connect({ host: endpoint.address, port, family: endpoint.family }));
+  const sockets = new Set<Duplex>();
+
+  const server: Server = createServer((_req, res) => {
+    res.writeHead(403, { Connection: "close" });
+    res.end();
+  });
+
+  server.on("connect", (req, clientSocket, head) => {
+    sockets.add(clientSocket);
+    clientSocket.once("close", () => sockets.delete(clientSocket));
+
+    const reject = (status: string) => {
+      if (!clientSocket.destroyed) {
+        clientSocket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+      }
+    };
+
+    const target = parseConnectTarget(req.url ?? "");
+    if (!target) {
+      reject("400 Bad Request");
+      return;
+    }
+
+    void resolvePublicEndpoint(target.host, lookup).then(
+      (endpoint) => {
+        if (clientSocket.destroyed) return;
+        if (!endpoint) {
+          reject("403 Forbidden");
+          return;
+        }
+        const upstream = dial(endpoint, target.port);
+        sockets.add(upstream);
+        upstream.once("close", () => sockets.delete(upstream));
+
+        let established = false;
+        upstream.once("connect", () => {
+          const peer = upstream.remoteAddress;
+          if (!peer || isLocalAddress(peer)) {
+            upstream.destroy();
+            reject("403 Forbidden");
+            return;
+          }
+          established = true;
+          if (clientSocket.destroyed) {
+            upstream.destroy();
+            return;
+          }
+          clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          if (head.length > 0) upstream.write(head);
+          upstream.pipe(clientSocket);
+          clientSocket.pipe(upstream);
+        });
+        upstream.once("error", () => {
+          if (!established) reject("502 Bad Gateway");
+          else clientSocket.destroy();
+        });
+        clientSocket.once("error", () => upstream.destroy());
+        clientSocket.once("close", () => upstream.destroy());
+      },
+      () => reject("403 Forbidden"),
+    );
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    server.close();
+    throw new Error("Extension egress proxy failed to bind to loopback");
+  }
+  const { port } = address;
+  return {
+    port,
+    proxyRules: `http=127.0.0.1:${port};https=127.0.0.1:${port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        sockets.clear();
+        server.close(() => resolve());
+      }),
+  };
+}
+
 /**
  * Extensions may use the public internet and nothing nearer. Servers answer
  * them as they answer an app, without the rules meant for web pages.
  */
-export function restrictNetwork(session: Session, ownScheme: string): void {
+export function restrictNetwork(
+  session: Session,
+  ownScheme: string,
+  options: { proxyReady?: Promise<void> } = {},
+): () => void {
   const { webRequest } = session;
   const route: NetworkRoute = {
     addresses: async (hostname) =>
@@ -97,11 +292,21 @@ export function restrictNetwork(session: Session, ownScheme: string): void {
       !(await session.resolveProxy(url)).startsWith("DIRECT"),
   };
   webRequest.onBeforeRequest(({ url }, answer) => {
-    if (new URL(url).protocol === ownScheme) {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      answer({ cancel: true });
+      return;
+    }
+    if (parsed.protocol === ownScheme) {
       answer({});
       return;
     }
-    isPublicUrl(url, route).then(
+    void (async () => {
+      if (options.proxyReady) await options.proxyReady;
+      return isPublicUrl(url, route);
+    })().then(
       (allowed) => answer({ cancel: !allowed }),
       () => answer({ cancel: true }),
     );
@@ -137,4 +342,9 @@ export function restrictNetwork(session: Session, ownScheme: string): void {
       });
     },
   );
+  return () => {
+    webRequest.onBeforeRequest(null);
+    webRequest.onBeforeSendHeaders(null);
+    webRequest.onHeadersReceived(null);
+  };
 }
