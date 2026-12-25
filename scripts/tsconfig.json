@@ -1,4 +1,8 @@
 {
-  "extends": "../apps/chat/tsconfig.json",
-  "include": ["build-runtime-libraries.ts", "serve-fixtures.ts"]
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["bun"]
+  },
+  "include": ["./*.ts"]
 }

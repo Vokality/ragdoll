@@ -1,17 +1,18 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "rootDir": ".",
     "noEmit": true,
-    "strict": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
     "esModuleInterop": true,
-    "skipLibCheck": true,
     "resolveJsonModule": true,
     "types": ["bun", "node", "electron"]
   },
-  "include": ["electron/**/*.ts"],
+  "include": ["electron/**/*.ts", "shared/**/*.ts"],
   "exclude": [
     "electron/preload.ts",
     "electron/extension-isolation/extension-preload.ts",
