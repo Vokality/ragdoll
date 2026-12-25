@@ -5,7 +5,13 @@
  * expands the icons; choosing a card closes the folder again.
  */
 
-import { useState, useCallback, useMemo, type CSSProperties } from "react";
+import {
+  useState,
+  useCallback,
+  useMemo,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 import { SlotPanel } from "./slot-panel.js";
 import { SlotDock } from "./slot-folder.js";
 import { useVisibleSlots } from "./hooks.js";
@@ -39,7 +45,11 @@ export interface SlotBarProps {
  * }
  * ```
  */
-export function SlotBar({ slots, className, style }: SlotBarProps) {
+export function SlotBar({
+  slots,
+  className,
+  style,
+}: SlotBarProps): ReactElement | null {
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
 
   const visibleSlots = useVisibleSlots(slots);
@@ -124,7 +134,7 @@ export function ControlledSlotBar({
   onSlotClick,
   className,
   style,
-}: ControlledSlotBarProps) {
+}: ControlledSlotBarProps): ReactElement | null {
   const visibleSlots = useVisibleSlots(slots);
 
   const handleSlotClick = useCallback(

@@ -1,4 +1,4 @@
-import { useContext, useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState, type ReactElement } from "react";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { DropIcon } from "@phosphor-icons/react/dist/csr/Drop";
 import { FlowerIcon } from "@phosphor-icons/react/dist/csr/Flower";
@@ -354,7 +354,11 @@ function SceneAction({
   );
 }
 
-export function SceneSurface({ panel }: { panel: ScenePanelConfig }) {
+export function SceneSurface({
+  panel,
+}: {
+  panel: ScenePanelConfig;
+}): ReactElement {
   const { actions, scene, change } = panel;
   const motion = useContext(PanelMotion);
   const root = usePanelChange<HTMLDivElement>(change, bloom);
@@ -370,8 +374,8 @@ export function SceneSurface({ panel }: { panel: ScenePanelConfig }) {
     scene.subjects.find((subject) => subject.id === scene.focusId) ??
     scene.subjects[0];
   const action =
-    actions?.find((a) => a.id === current.actionId) ??
-    (current.id !== scene.focusId
+    actions?.find((a) => a.id === current?.actionId) ??
+    (current && current.id !== scene.focusId
       ? { id: "back", label: "Back", onClick: () => inspect(undefined) }
       : undefined);
   const [help, setHelp] = useState(false);
@@ -391,7 +395,9 @@ export function SceneSurface({ panel }: { panel: ScenePanelConfig }) {
         }
       }}
     >
-      <style>{sceneStyles}</style>
+      <style href="ragdoll-scene-surface" precedence="default">
+        {sceneStyles}
+      </style>
       <Meadow scene={scene} />
       <div className="scene-counter">
         <FlowerIcon weight="fill" size={20} aria-hidden="true" />
@@ -431,18 +437,20 @@ export function SceneSurface({ panel }: { panel: ScenePanelConfig }) {
           </button>
         ))}
       </div>
-      <div className="scene-controls" inert={help}>
-        <div className="scene-description" role="status" aria-atomic="true">
-          <strong>{current.label}</strong>
-          <span>{current.detail}</span>
+      {current && (
+        <div className="scene-controls" inert={help}>
+          <div className="scene-description" role="status" aria-atomic="true">
+            <strong>{current.label}</strong>
+            <span>{current.detail}</span>
+          </div>
+          {action && (
+            <SceneAction
+              action={action}
+              tool={current.id === scene.focusId ? scene.tool : undefined}
+            />
+          )}
         </div>
-        {action && (
-          <SceneAction
-            action={action}
-            tool={current.id === scene.focusId ? scene.tool : undefined}
-          />
-        )}
-      </div>
+      )}
     </div>
   );
 }

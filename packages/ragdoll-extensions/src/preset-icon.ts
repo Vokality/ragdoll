@@ -1,6 +1,27 @@
 import { z } from "zod";
 
-export const presetIconSchema = z.enum([
+export type PresetIconName =
+  | "checklist"
+  | "timer"
+  | "calendar"
+  | "bell"
+  | "settings"
+  | "bookmark"
+  | "flag"
+  | "star"
+  | "music"
+  | "grid"
+  | "canvas"
+  | "notebook"
+  | "cards"
+  | "list"
+  | "forecast"
+  | "sprout"
+  | "habit"
+  | "briefing"
+  | "game";
+
+export const presetIconSchema: z.ZodType<PresetIconName> = z.enum([
   "checklist",
   "timer",
   "calendar",
@@ -21,4 +42,3 @@ export const presetIconSchema = z.enum([
   "briefing",
   "game",
 ]);
-export type PresetIconName = z.infer<typeof presetIconSchema>;

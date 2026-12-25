@@ -4,10 +4,12 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  type Context,
+  type RefObject,
 } from "react";
 import type { PanelChange } from "../slots.js";
 
-export const PanelMotion = createContext(true);
+export const PanelMotion: Context<boolean> = createContext(true);
 
 type AnimateChange = (nodes: Element[]) => Animation[];
 
@@ -15,7 +17,7 @@ type AnimateChange = (nodes: Element[]) => Animation[];
 export function usePanelChange<T extends Element>(
   change: PanelChange | undefined,
   animate: AnimateChange,
-) {
+): RefObject<T | null> {
   const enabled = useContext(PanelMotion);
   const root = useRef<T>(null);
   const previous = useRef(change?.revision);

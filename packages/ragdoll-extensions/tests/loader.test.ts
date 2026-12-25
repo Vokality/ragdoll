@@ -122,7 +122,7 @@ describe("ExtensionLoader", () => {
     const loadedExtension: RagdollExtension = {
       manifest: {
         id: "nested",
-        name: "Nested",
+        name: "nested",
         version: "1.0.0",
         requiredCapabilities: [],
         optionalCapabilities: [],
@@ -190,7 +190,7 @@ describe("ExtensionLoader", () => {
     const extension: RagdollExtension = {
       manifest: {
         id: "notifications",
-        name: "Notifications",
+        name: "notifications",
         version: "1.0.0",
         requiredCapabilities: ["notifications"],
         optionalCapabilities: [],
@@ -238,7 +238,7 @@ describe("ExtensionLoader", () => {
     const extension: RagdollExtension = {
       manifest: {
         id: "overreaching",
-        name: "Overreaching",
+        name: "overreaching",
         version: "1.0.0",
         requiredCapabilities: ["storage"],
         optionalCapabilities: [],
@@ -289,7 +289,7 @@ describe("ExtensionLoader", () => {
     const extension: RagdollExtension = {
       manifest: {
         id: "mismatched",
-        name: "Mismatched",
+        name: "mismatched",
         version: "1.0.0",
         requiredCapabilities: [],
         optionalCapabilities: [],
@@ -339,7 +339,7 @@ describe("ExtensionLoader", () => {
     const cleanupExtension: RagdollExtension = {
       manifest: {
         id: "cleanup",
-        name: "Cleanup",
+        name: "cleanup",
         version: "1.0.0",
         requiredCapabilities: [],
         optionalCapabilities: [],
@@ -427,6 +427,44 @@ describe("ExtensionLoader", () => {
     const result = await loader.loadPackage("object-package");
     expect(result.success).toBe(false);
     expect(result.error).toContain("createExtension(config?) factory");
+  });
+
+  it("rejects runtime manifest identity drift and invalid package names", async () => {
+    const packageJson = JSON.stringify({
+      name: "drift-package",
+      version: "1.0.0",
+      ragdollExtension: packageManifest("drift", ["tools"]),
+    });
+    const loader = createLoader(createRegistry(registryDependencies), {
+      packageRoots: [{ path: "/extensions", layout: "packages" }],
+      hostEnvironment: host,
+      fileSystem: {
+        pathExists: async (path) =>
+          path === "/extensions/drift-package/package.json",
+        readFile: async () => packageJson,
+        readDirectory: async () => [],
+      },
+      importModule: async () => ({
+        createExtension: () => ({
+          manifest: {
+            id: "drift",
+            name: "Different Name",
+            version: "1.0.0",
+            requiredCapabilities: [],
+            optionalCapabilities: [],
+          },
+          activate: () => ({}),
+        }),
+      }),
+    });
+
+    const driftResult = await loader.loadPackage("drift-package");
+    expect(driftResult.success).toBe(false);
+    expect(driftResult.error).toContain("does not match package manifest name");
+
+    const traversal = await loader.loadPackage("../escape");
+    expect(traversal.success).toBe(false);
+    expect(traversal.error).toContain("Invalid package name");
   });
 });
 

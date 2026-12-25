@@ -1,6 +1,6 @@
 import type { CanvasPanelConfig } from "../slots.js";
 import { usePanelChange } from "./use-panel-change.js";
-import { useId } from "react";
+import { useId, type ReactElement } from "react";
 import type { CanvasElement } from "../canvas.js";
 
 function Element({ element }: { element: CanvasElement }) {
@@ -127,7 +127,7 @@ function drawElements(nodes: Element[]) {
 export function CanvasPanel({
   document,
   change,
-}: Pick<CanvasPanelConfig, "document" | "change">) {
+}: Pick<CanvasPanelConfig, "document" | "change">): ReactElement {
   const drawing = usePanelChange<SVGSVGElement>(change, drawElements);
   const titleId = useId();
   return (

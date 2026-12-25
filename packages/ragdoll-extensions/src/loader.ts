@@ -30,6 +30,8 @@ import { z } from "zod";
 import {
   ConfigSchemaSchema,
   OAuthConfigSchema,
+  type ConfigSchema,
+  type OAuthConfig,
 } from "./types/config-schema.js";
 import type {
   ExtensionContributionMetadata,
@@ -75,7 +77,20 @@ export function capabilityMismatch(
 /**
  * Extended ragdollExtension field in package.json
  */
-const ExtensionPackageManifestSchema = z
+export interface ExtensionPackageManifest {
+  id: string;
+  name: string;
+  description?: string;
+  entry: string;
+  canDisable: boolean;
+  capabilities: PackageCapability[];
+  requiredCapabilities: ExtensionHostCapability[];
+  optionalCapabilities: ExtensionHostCapability[];
+  configSchema?: ConfigSchema;
+  oauth?: OAuthConfig;
+}
+
+const ExtensionPackageManifestSchema: z.ZodType<ExtensionPackageManifest> = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
     name: z.string().min(1),
@@ -139,10 +154,6 @@ const ExtensionPackageManifestSchema = z
       });
     }
   });
-
-export type ExtensionPackageManifest = z.infer<
-  typeof ExtensionPackageManifestSchema
->;
 
 const ExtensionPackageJsonSchema = z.object({
   name: z.string().min(1),
@@ -221,6 +232,21 @@ export function wrapExtensionWithPackageManifest(
     | "optionalCapabilities"
   >,
 ): RagdollExtension {
+  if (extension.manifest.id !== packageMetadata.id) {
+    throw new Error(
+      `Extension runtime manifest id '${extension.manifest.id}' does not match package manifest id '${packageMetadata.id}'.`,
+    );
+  }
+  if (extension.manifest.name !== packageMetadata.name) {
+    throw new Error(
+      `Extension '${packageMetadata.id}' runtime manifest name '${extension.manifest.name}' does not match package manifest name '${packageMetadata.name}'.`,
+    );
+  }
+  if (extension.manifest.version !== packageMetadata.version) {
+    throw new Error(
+      `Extension '${packageMetadata.id}' runtime manifest version '${extension.manifest.version}' does not match package manifest version '${packageMetadata.version}'.`,
+    );
+  }
   const runtimeRequired = extension.manifest.requiredCapabilities;
   const packageRequired = packageMetadata.requiredCapabilities;
   assertMatchingHostCapabilities(
@@ -605,11 +631,11 @@ export class ExtensionLoader {
       };
 
       // Import the module using the full resolved path
-      const moduleExports = (await this.config.importModule(
+      const moduleExports: unknown = await this.config.importModule(
         fullModulePath,
         manifest,
         packagePath,
-      )) as ExtensionModuleExports;
+      );
 
       // Extract the extension
       const extension = this.extractExtension(moduleExports, config);
@@ -811,7 +837,21 @@ export class ExtensionLoader {
   }> {
     for (const root of this.config.packageRoots) {
       if (root.layout === "packages") {
-        const packagePath = this.joinPath(root.path, ...packageName.split("/"));
+        const segments = packageName.split("/");
+        if (
+          segments.length === 0 ||
+          segments.some(
+            (segment) =>
+              segment.length === 0 ||
+              segment === "." ||
+              segment === ".." ||
+              segment.includes("\\") ||
+              segment.includes("\0"),
+          )
+        ) {
+          throw new Error(`Invalid package name '${packageName}'.`);
+        }
+        const packagePath = this.joinPath(root.path, ...segments);
         const packageJsonPath = this.joinPath(packagePath, "package.json");
         if (!(await this.config.pathExists(packageJsonPath))) continue;
         return {
@@ -859,14 +899,34 @@ export class ExtensionLoader {
    * Extract a RagdollExtension from module exports.
    */
   private extractExtension(
-    exports: ExtensionModuleExports,
+    exports: unknown,
     config?: Record<string, unknown>,
   ): RagdollExtension | null {
-    if (typeof exports.createExtension === "function") {
-      return exports.createExtension(config);
+    if (
+      !exports ||
+      typeof exports !== "object" ||
+      !("createExtension" in exports) ||
+      typeof exports.createExtension !== "function"
+    ) {
+      return null;
     }
 
-    return null;
+    const created: unknown = exports.createExtension(config);
+    if (
+      !created ||
+      typeof created !== "object" ||
+      !("manifest" in created) ||
+      !created.manifest ||
+      typeof created.manifest !== "object" ||
+      !("activate" in created) ||
+      typeof created.activate !== "function"
+    ) {
+      throw new Error(
+        "createExtension(config?) must return a valid RagdollExtension with a manifest and activate().",
+      );
+    }
+
+    return created as RagdollExtension;
   }
 
   private assertDeclaredCapabilities(

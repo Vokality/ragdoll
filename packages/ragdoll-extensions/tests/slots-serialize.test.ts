@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { serializeSlotState } from "../src/slots.js";
+import {
+  createDerivedSlotState,
+  createSlotState,
+  serializeSlotState,
+  serializedSlotStateSchema,
+} from "../src/slots.js";
 
 describe("serializeSlotState", () => {
   it("strips list callbacks and sets capability flags", () => {
@@ -188,7 +193,7 @@ describe("serializeSlotState", () => {
     ).toBe(false);
   });
 
-  it("disables canSubmit when answer input is disabled or mismatched", () => {
+  it("disables canSubmit when answer input is disabled and rejects mismatched targets", () => {
     const disabled = serializeSlotState({
       badge: null,
       visible: true,
@@ -214,29 +219,48 @@ describe("serializeSlotState", () => {
     if (disabled.panel.type !== "cards") throw new Error("expected cards");
     expect(disabled.panel.canSubmit).toBe(false);
 
-    const mismatched = serializeSlotState({
-      badge: null,
-      visible: true,
-      panel: {
-        type: "cards",
-        title: "Review",
-        progress: { current: 1, total: 1 },
-        card: {
-          id: "card-1",
-          attemptId: "attempt-1",
-          front: "hola",
-          back: "hello",
-          face: "front",
+    expect(() =>
+      serializeSlotState({
+        badge: null,
+        visible: true,
+        panel: {
+          type: "cards",
+          title: "Review",
+          progress: { current: 1, total: 1 },
+          card: {
+            id: "card-1",
+            attemptId: "attempt-1",
+            front: "hola",
+            back: "hello",
+            face: "front",
+          },
+          answerInput: {
+            id: "stale-attempt",
+          },
+          onSubmitAnswer: () => undefined,
         },
-        answerInput: {
-          id: "stale-attempt",
+      }),
+    ).toThrow("attemptId");
+
+    expect(
+      serializedSlotStateSchema.safeParse({
+        badge: null,
+        visible: true,
+        panel: {
+          type: "cards",
+          title: "Review",
+          progress: { current: 1, total: 1 },
+          card: {
+            id: "card-1",
+            attemptId: "attempt-1",
+            front: "hola",
+            back: "hello",
+            face: "back",
+          },
+          canSubmit: false,
         },
-        onSubmitAnswer: () => undefined,
-      },
-    });
-    expect(mismatched.panel.type).toBe("cards");
-    if (mismatched.panel.type !== "cards") throw new Error("expected cards");
-    expect(mismatched.panel.canSubmit).toBe(false);
+      }).success,
+    ).toBe(false);
   });
 
   it("serializes revealed cards without canSubmit", () => {
@@ -341,5 +365,61 @@ describe("panels that hold more than a window can show", () => {
     );
     expect(items).toHaveLength(2_000);
     expect(items.at(-1)?.id).toBe("task-1999");
+  });
+});
+
+describe("createDerivedSlotState", () => {
+  it("reflects source updates while unsubscribed and preserves snapshot stability", () => {
+    let source = { title: "Initial" };
+    const sourceStore = createSlotState(
+      {
+        badge: null,
+        visible: true,
+        panel: { type: "document", title: "Source", body: "" },
+      },
+      () => undefined,
+    );
+    let derivations = 0;
+    const derived = createDerivedSlotState({
+      getSourceState: () => source,
+      subscribeToSource: (cb) => sourceStore.subscribe(cb),
+      deriveState: (current) => {
+        derivations++;
+        return {
+          badge: null,
+          visible: true,
+          panel: { type: "document", title: current.title, body: "" },
+        };
+      },
+    });
+
+    const first = derived.getState();
+    expect(first.panel.title).toBe("Initial");
+    expect(derived.getState()).toBe(first);
+    expect(derivations).toBe(1);
+
+    // Mutate while unsubscribed: getState() must observe the new source.
+    source = { title: "Updated while unsubscribed" };
+    const second = derived.getState();
+    expect(second.panel.title).toBe("Updated while unsubscribed");
+    expect(derivations).toBe(2);
+
+    // Subscribing, updating via notification, unsubscribing, and mutating again.
+    let notified = 0;
+    const unsubscribe = derived.subscribe(() => {
+      notified++;
+    });
+    const subscribedRead = derived.getState();
+    expect(derived.getState()).toBe(subscribedRead);
+
+    source = { title: "Notified update" };
+    sourceStore.setBadge(1);
+    expect(notified).toBe(1);
+    expect(derived.getState().panel.title).toBe("Notified update");
+
+    unsubscribe();
+    unsubscribe(); // Idempotent double-unsubscribe
+    source = { title: "After unsubscribe" };
+    expect(derived.getState().panel.title).toBe("After unsubscribe");
   });
 });

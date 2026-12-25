@@ -49,7 +49,52 @@ const storedElementSchema = z.discriminatedUnion("type", [
     anchor: z.enum(["start", "middle", "end"]),
   }),
 ]);
-export const canvasElementSchema = storedElementSchema.superRefine(
+interface CanvasElementBase {
+  id: string;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  opacity: number;
+}
+
+export type CanvasElement =
+  | (CanvasElementBase & {
+      type: "rect";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      radius: number;
+    })
+  | (CanvasElementBase & {
+      type: "ellipse";
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+    })
+  | (CanvasElementBase & {
+      type: "path";
+      d: string;
+    })
+  | (CanvasElementBase & {
+      type: "text";
+      x: number;
+      y: number;
+      text: string;
+      fontSize: number;
+      anchor: "start" | "middle" | "end";
+    });
+
+export interface CanvasDocument {
+  title: string;
+  width: number;
+  height: number;
+  background: string;
+  elements: CanvasElement[];
+}
+
+const validatedElementSchema = storedElementSchema.superRefine(
   (element, ctx) => {
     if (element.type === "path" && !validPath(element.d)) {
       ctx.addIssue({
@@ -60,9 +105,9 @@ export const canvasElementSchema = storedElementSchema.superRefine(
     }
   },
 );
-export type CanvasElement = z.infer<typeof canvasElementSchema>;
-/** The document's structure. Path syntax is checked by `canvasDocumentSchema`. */
-export const canvasDocumentShapeSchema = z
+export const canvasElementSchema: z.ZodType<CanvasElement> =
+  validatedElementSchema;
+const canvasDocumentBaseSchema = z
   .strictObject({
     title: z.string().trim().min(1).max(120),
     width: size,
@@ -76,11 +121,18 @@ export const canvasDocumentShapeSchema = z
       document.elements.length,
     "Canvas element IDs must be unique",
   );
-export const canvasDocumentSchema = canvasDocumentShapeSchema.safeExtend({
-  elements: z.array(canvasElementSchema).max(500),
-});
+/** The document's structure. Path syntax is checked by `canvasDocumentSchema`. */
+export const canvasDocumentShapeSchema: z.ZodType<CanvasDocument> =
+  canvasDocumentBaseSchema;
+export const canvasDocumentSchema: z.ZodType<CanvasDocument> =
+  canvasDocumentBaseSchema.safeExtend({
+    elements: z.array(validatedElementSchema).max(500),
+  });
 /** Only old path syntax is recoverable. Reject other invalid data unchanged. */
-export function recoverCanvasDocument(value: unknown) {
+export function recoverCanvasDocument(value: unknown): {
+  document: CanvasDocument;
+  skipped: number;
+} {
   const document = canvasDocumentShapeSchema.parse(value);
   const elements = document.elements.filter(
     (element) => element.type !== "path" || validPath(element.d),
@@ -90,7 +142,6 @@ export function recoverCanvasDocument(value: unknown) {
     skipped: document.elements.length - elements.length,
   };
 }
-export type CanvasDocument = z.infer<typeof canvasDocumentSchema>;
 
 function escapeXml(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => {

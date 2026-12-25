@@ -1,18 +1,30 @@
 import { z } from "zod";
 import { canvasDocumentShapeSchema } from "./canvas.js";
-import { skySchema } from "./daily-activity.js";
+import { skySchema, type Sky } from "./daily-activity.js";
 import { formFieldsSchema } from "./form.js";
-import type { SerializedSlotState } from "./slots.js";
+import type {
+  SerializedCardsPanelConfig,
+  SerializedSlotState,
+} from "./slots.js";
+
+export interface PanelChange {
+  revision: number;
+  ids: string[];
+}
 
 /** A hint for the latest edit, scoped to a single slot. Content remains authoritative. */
-export const panelChangeSchema = z.strictObject({
+export const panelChangeSchema: z.ZodType<PanelChange> = z.strictObject({
   revision: z.number().int().nonnegative(),
   ids: z.array(z.string().min(1).max(256)).min(1).max(100),
 });
-export type PanelChange = z.infer<typeof panelChangeSchema>;
+
+export interface DraftSuggestion {
+  label: string;
+  prompt: string;
+}
 
 /** Plain text offered for editing. Selecting it never invokes a tool. */
-export const draftSchema = z.strictObject({
+export const draftSchema: z.ZodType<DraftSuggestion> = z.strictObject({
   label: z
     .string()
     .min(1)
@@ -24,7 +36,15 @@ export const draftSchema = z.strictObject({
     .max(500)
     .regex(/^[^\r\n]+$/),
 });
-export type DraftSuggestion = z.infer<typeof draftSchema>;
+
+export interface PanelScene {
+  sky: Sky;
+  night: boolean;
+  caption?: {
+    label: string;
+    detail: string;
+  };
+}
 
 const sceneSchema = z.strictObject({
   sky: skySchema,
@@ -35,8 +55,16 @@ const sceneSchema = z.strictObject({
       detail: z.string().min(1).max(100),
     })
     .optional(),
-});
-export type PanelScene = z.infer<typeof sceneSchema>;
+}) satisfies z.ZodType<PanelScene>;
+
+export interface SceneSubject {
+  actionId?: string;
+  id: string;
+  label: string;
+  detail: string;
+  art: "soil" | "seedling" | "sprout" | "bud" | "flower";
+  hue: "rose" | "cream" | "violet" | "gold" | "peach";
+}
 
 /** Bounded scene vocabulary. The extension decides what each stage means. */
 const subjectSchema = z.strictObject({
@@ -46,8 +74,23 @@ const subjectSchema = z.strictObject({
   detail: z.string().min(1).max(96),
   art: z.enum(["soil", "seedling", "sprout", "bud", "flower"]),
   hue: z.enum(["rose", "cream", "violet", "gold", "peach"]),
-});
-export type SceneSubject = z.infer<typeof subjectSchema>;
+}) satisfies z.ZodType<SceneSubject>;
+
+export interface InteractiveScene {
+  sky: Sky;
+  night: boolean;
+  tool?: "water";
+  counter: {
+    value: number;
+    label: string;
+  };
+  guide: {
+    title: string;
+    body: string;
+  };
+  subjects: SceneSubject[];
+  focusId: string;
+}
 
 const interactiveSceneSchema = sceneSchema
   .pick({ sky: true, night: true })
@@ -67,16 +110,21 @@ const interactiveSceneSchema = sceneSchema
   .refine((scene) => {
     const ids = new Set(scene.subjects.map((item) => item.id));
     return ids.size === scene.subjects.length && ids.has(scene.focusId);
-  }, "Scene subjects require distinct IDs and a valid focal subject");
-export type InteractiveScene = z.infer<typeof interactiveSceneSchema>;
+  }, "Scene subjects require distinct IDs and a valid focal subject") satisfies z.ZodType<InteractiveScene>;
+
+export interface PanelEntry {
+  id: string;
+  label: string;
+  placeholder: string;
+  maxLength: number;
+}
 
 const entrySchema = z.strictObject({
   id: z.string().min(1).max(80),
   label: z.string().min(1).max(24),
   placeholder: z.string().min(1).max(80),
   maxLength: z.int().min(1).max(100),
-});
-export type PanelEntry = z.infer<typeof entrySchema>;
+}) satisfies z.ZodType<PanelEntry>;
 
 /** Far beyond any readable card, and small enough for a window to lay out. */
 const LIMITS = {
@@ -206,26 +254,83 @@ const gridSchema = z.object({
 });
 
 const card = { id, attemptId: id, front: text, back: text };
-const cardsSchema = z.object({
-  ...frame,
-  type: z.literal("cards"),
-  progress: progressSchema,
-  card: z.discriminatedUnion("face", [
-    z.object({ ...card, face: z.literal("front") }),
-    z.object({ ...card, face: z.literal("back") }),
-  ]),
-  answerInput: z
-    .object({
-      id,
-      placeholder: text.optional(),
-      submitLabel: text.optional(),
-      disabled: z.boolean().optional(),
-      maxLength: z.int().positive().optional(),
-    })
-    .optional(),
-  result: resultSchema.optional(),
-  canSubmit: z.boolean(),
+const answerInputSchema = z.object({
+  id,
+  placeholder: text.optional(),
+  submitLabel: text.optional(),
+  disabled: z.boolean().optional(),
+  maxLength: z.int().positive().optional(),
 });
+const cardsSchema = z
+  .object({
+    ...frame,
+    type: z.literal("cards"),
+    progress: progressSchema,
+    card: z.discriminatedUnion("face", [
+      z.object({ ...card, face: z.literal("front") }),
+      z.object({ ...card, face: z.literal("back") }),
+    ]),
+    answerInput: answerInputSchema.optional(),
+    result: resultSchema.optional(),
+    canSubmit: z.boolean(),
+  })
+  .transform((panel, ctx): SerializedCardsPanelConfig => {
+    const { answerInput, result, canSubmit, card: cardData, ...rest } = panel;
+    if (cardData.face === "front") {
+      if (!answerInput || answerInput.id !== cardData.attemptId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["answerInput", "id"],
+          message: "Card answer input must match card attemptId",
+        });
+        return z.NEVER;
+      }
+      if (result !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["result"],
+          message: "Front card panel cannot include result",
+        });
+        return z.NEVER;
+      }
+      return {
+        ...rest,
+        card: cardData,
+        answerInput,
+        canSubmit,
+      };
+    }
+    if (!result) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["result"],
+        message: "Revealed cards panel is missing result",
+      });
+      return z.NEVER;
+    }
+    if (answerInput !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["answerInput"],
+        message: "Revealed card panel cannot include answerInput",
+      });
+      return z.NEVER;
+    }
+    if (canSubmit) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["canSubmit"],
+        message: "Revealed card panel cannot allow submission",
+      });
+      return z.NEVER;
+    }
+    return {
+      ...rest,
+      card: cardData,
+      result,
+      canSubmit: false,
+    };
+  });
 
 const sceneActionsMessage =
   "Scene actions must resolve to unique panel controls";

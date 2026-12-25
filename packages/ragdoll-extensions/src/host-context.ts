@@ -35,8 +35,16 @@ export type HostSignals = {
   readonly [K in keyof HostContext]: HostSignal<HostContext[K]>;
 };
 
+export interface HostContextController {
+  readonly signals: HostSignals;
+  readonly snapshot: HostSignal<HostContext>;
+  update(patch: Partial<HostContext>): void;
+}
+
 /** A single observation may change several signals, especially after sleep. */
-export function createHostContext(reportError: (error: unknown) => void) {
+export function createHostContext(
+  reportError: (error: unknown) => void,
+): HostContextController {
   let current: HostContext = Object.freeze({
     lifecycle: Object.freeze({ phase: "running", wakeSequence: 0 }),
     power: Object.freeze({ source: "unknown", saver: "unknown" }),

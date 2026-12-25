@@ -1,8 +1,11 @@
-import { useContext, useId } from "react";
+import { useContext, useId, type ReactElement } from "react";
 import type { PanelScene } from "../slots.js";
 import { PanelMotion } from "./use-panel-change.js";
 
-export function SkyFace({ night, sky }: Pick<PanelScene, "night" | "sky">) {
+export function SkyFace({
+  night,
+  sky,
+}: Pick<PanelScene, "night" | "sky">): ReactElement {
   const wet = sky === "rain" || sky === "storm";
   return (
     <>
@@ -58,7 +61,7 @@ export function SkyFace({ night, sky }: Pick<PanelScene, "night" | "sky">) {
 }
 
 /** Small optional landscape. All meaningful values also appear as text in the panel. */
-export function Landscape({ scene }: { scene: PanelScene }) {
+export function Landscape({ scene }: { scene: PanelScene }): ReactElement {
   const { night, sky } = scene;
   const motion = useContext(PanelMotion);
   const gradient = useId();

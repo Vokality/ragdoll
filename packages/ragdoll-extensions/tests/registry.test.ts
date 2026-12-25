@@ -871,4 +871,110 @@ describe("ExtensionRegistry protection from extension code", () => {
     );
     expect(await registry.getToolConfirmation("removeTask", {})).toBe(question);
   });
+
+  it("aborts active tool calls when an extension unregisters or registry destroys", async () => {
+    const registry = createRegistry(registryDependencies);
+    const started = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
+    await registry.register(
+      extension("long-tool", {
+        tools: [
+          {
+            ...tool("wait_forever"),
+            handler: (_args, ctx) =>
+              new Promise((resolve) => {
+                started.resolve();
+                ctx.signal.addEventListener("abort", () => {
+                  aborted.resolve();
+                  resolve({ success: false, error: "aborted" });
+                });
+              }),
+          },
+        ],
+      }),
+      { host },
+    );
+
+    const running = registry.executeTool("wait_forever", {});
+    await started.promise;
+    await registry.unregister("long-tool");
+    await aborted.promise;
+    const outcome = await running;
+    expect(outcome.success).toBe(false);
+  });
+
+  it("waits for an in-flight external unregister before committing a replacement", async () => {
+    const registry = createRegistry(registryDependencies);
+    const order: string[] = [];
+    const releaseOld = Promise.withResolvers<void>();
+    const oldDisposing = Promise.withResolvers<void>();
+
+    await registry.register(
+      extension("swap", {
+        tools: [tool("swap_tool")],
+        dispose: async () => {
+          order.push("old:dispose-start");
+          oldDisposing.resolve();
+          await releaseOld.promise;
+          order.push("old:dispose-end");
+        },
+      }),
+      { host },
+    );
+
+    const unregistering = registry.unregister("swap");
+    await oldDisposing.promise;
+    const replacing = registry.register(
+      extension("swap", { tools: [tool("swap_tool")] }),
+      { host, replace: true },
+    );
+
+    await Bun.sleep(10);
+    expect(registry.has("swap")).toBe(false);
+    releaseOld.resolve();
+    await Promise.all([unregistering, replacing]);
+    expect(order).toEqual(["old:dispose-start", "old:dispose-end"]);
+    expect(registry.has("swap")).toBe(true);
+    await registry.destroy();
+  });
+
+  it("strips undeclared non-signal host capabilities before activation", async () => {
+    const registry = createRegistry(registryDependencies);
+    let seenHost: ExtensionHostEnvironment | undefined;
+    const fullHost: ExtensionHostEnvironment = {
+      capabilities: new Set(["storage", "logger"]),
+      storage: {
+        read: async () => undefined,
+        write: async () => undefined,
+        delete: async () => undefined,
+        list: async () => [],
+      },
+      logger: {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+      },
+    };
+    await registry.register(
+      {
+        manifest: {
+          id: "minimal",
+          name: "minimal",
+          version: "1.0.0",
+          requiredCapabilities: ["logger"],
+          optionalCapabilities: [],
+        },
+        activate: (scopedHost) => {
+          seenHost = scopedHost;
+          return { tools: [tool("minimal_tool")] };
+        },
+      },
+      { host: fullHost },
+    );
+    expect(seenHost?.logger).toBeDefined();
+    expect(seenHost?.storage).toBeUndefined();
+    expect(seenHost?.capabilities.has("storage")).toBe(false);
+    await registry.destroy();
+  });
 });

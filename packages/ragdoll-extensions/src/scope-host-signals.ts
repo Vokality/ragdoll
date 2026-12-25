@@ -5,11 +5,16 @@ import type {
   ExtensionHostCapability,
 } from "./types.js";
 
+export interface ScopedHostEnvironment {
+  readonly host: ExtensionHostEnvironment;
+  releaseSignals(): void;
+}
+
 /** A failed activation never returns a disposer. Bind subscriptions to registration. */
 export function scopeHostSignals(
   environment: ExtensionHostEnvironment,
   manifest: ExtensionManifest,
-) {
+): ScopedHostEnvironment {
   const requested = new Set([
     ...manifest.requiredCapabilities,
     ...manifest.optionalCapabilities,
@@ -39,15 +44,40 @@ export function scopeHostSignals(
       subscribe: (listener) => track(() => signal.subscribe(listener)),
     };
   }
-  const timers = environment.timers;
+  function grantCapability<T>(
+    name: ExtensionHostCapability,
+    value?: T,
+  ): T | undefined {
+    if (
+      !requested.has(name) ||
+      !capabilities.has(name) ||
+      value === undefined
+    ) {
+      capabilities.delete(name);
+      return undefined;
+    }
+    return value;
+  }
+  const timers = grantCapability("timers", environment.timers);
   const resume = timers?.onResume;
   const host: ExtensionHostEnvironment = {
-    ...environment,
     capabilities,
     lifecycle: grant("lifecycle", environment.lifecycle),
     power: grant("power", environment.power),
     appWindow: grant("appWindow", environment.appWindow),
     connectivity: grant("connectivity", environment.connectivity),
+    dailyActivity: grantCapability("dailyActivity", environment.dailyActivity),
+    storage: grantCapability("storage", environment.storage),
+    notifications: grantCapability("notifications", environment.notifications),
+    conversationEvents: grantCapability(
+      "conversationEvents",
+      environment.conversationEvents,
+    ),
+    scheduler: grantCapability("scheduler", environment.scheduler),
+    ipc: grantCapability("ipc", environment.ipc),
+    logger: grantCapability("logger", environment.logger),
+    oauth: grantCapability("oauth", environment.oauth),
+    config: grantCapability("config", environment.config),
     timers:
       timers && resume
         ? {

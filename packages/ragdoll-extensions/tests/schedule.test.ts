@@ -278,4 +278,15 @@ describe("watching a deadline", () => {
     expect(claims).toBe(2);
     expect(test.timers.size).toBe(0);
   });
+
+  it("ignores non-finite timestamps and deadlines safely without looping", () => {
+    const daily: Schedule = { ...wednesday, repeat: "daily" };
+    expect(occurrenceAfter(daily, Number.NaN)).toBeUndefined();
+    expect(occurrenceAfter(daily, Number.POSITIVE_INFINITY)).toBeUndefined();
+    expect(latestOccurrence(daily, Number.NaN)).toBeUndefined();
+    expect(latestOccurrence(daily, Number.NEGATIVE_INFINITY)).toBeUndefined();
+    const test = setup(Number.NaN, async () => undefined);
+    expect(test.timers.size).toBe(0);
+    test.watch.stop();
+  });
 });

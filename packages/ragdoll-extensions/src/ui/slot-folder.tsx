@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
 import { SlotButton } from "./slot-button.js";
@@ -44,13 +45,15 @@ export function SlotDock({
   onSlotClick,
   className,
   style,
-}: SlotDockProps) {
+}: SlotDockProps): ReactElement {
   const trayId = useId();
   const anchorRef = useRef<HTMLDivElement>(null);
   const folderRef = useRef<HTMLButtonElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<CSSProperties>(styles.floatingDock);
+  const [anchor, setAnchor] = useState<CSSProperties>(
+    () => styles.floatingDock ?? {},
+  );
   const useFolder = slots.length > 1;
   const badge = useCombinedBadge(slots);
   if (!useFolder && open) setOpen(false);
@@ -151,7 +154,9 @@ export function SlotDock({
       }}
       data-open={folderOpen ? "true" : "false"}
     >
-      <style>{folderStyles}</style>
+      <style href="ragdoll-slot-folder" precedence="default">
+        {folderStyles}
+      </style>
       {useFolder && (
         <button
           type="button"

@@ -16,8 +16,8 @@ export const FORM_TEXT_MAX_LENGTH = 4000;
  * definitions as extension settings, except secrets: answers are saved with the
  * conversation and sent to the model.
  */
-export const formFieldsSchema = ConfigSchemaSchema.superRefine(
-  (fields, context) => {
+export const formFieldsSchema: z.ZodType<ConfigSchema> =
+  ConfigSchemaSchema.superRefine((fields, context) => {
     const entries = Object.entries(fields);
     if (entries.length < 1 || entries.length > FORM_FIELD_LIMIT)
       context.addIssue({
@@ -46,10 +46,9 @@ export const formFieldsSchema = ConfigSchemaSchema.superRefine(
           message: `Form answers can have at most ${FORM_TEXT_MAX_LENGTH} characters`,
         });
     }
-  },
-);
+  });
 
-export const formValuesSchema = z.record(
+export const formValuesSchema: z.ZodType<ConfigValues> = z.record(
   z.string().min(1),
   z.union([z.string().max(FORM_TEXT_MAX_LENGTH), z.number(), z.boolean()]),
 );
@@ -64,12 +63,13 @@ export interface ToolInputRequest {
 }
 
 /** Checks a question from an extension before a host saves and shows it. */
-export const toolInputRequestSchema = z.strictObject({
-  message: z.string().trim().min(1).max(500),
-  fields: formFieldsSchema,
-  submitLabel: z.string().trim().min(1).max(24).optional(),
-  state: z.json().optional(),
-});
+export const toolInputRequestSchema: z.ZodType<ToolInputRequest> =
+  z.strictObject({
+    message: z.string().trim().min(1).max(500),
+    fields: formFieldsSchema,
+    submitLabel: z.string().trim().min(1).max(24).optional(),
+    state: z.json().optional(),
+  });
 
 /** Answers without their own limit still have to fit `formValuesSchema`. */
 function answerSchema(field: ConfigField) {
