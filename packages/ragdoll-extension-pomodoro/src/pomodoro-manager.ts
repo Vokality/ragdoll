@@ -18,7 +18,7 @@ import type {
 export const MAX_SESSION_MINUTES = 180;
 export const MAX_BREAK_MINUTES = 60;
 
-export type PomodoroPhase = "idle" | "running" | "paused" | "break";
+export type PomodoroPhase = "idle" | "running" | "paused";
 
 export interface PomodoroState {
   phase: PomodoroPhase;
@@ -80,8 +80,10 @@ export class PomodoroManager {
   private deadline = 0;
   private intervalId: unknown | null = null;
   private listeners: Set<PomodoroEventCallback> = new Set();
+  private readonly config: PomodoroManagerConfig;
 
-  constructor(private readonly config: PomodoroManagerConfig) {
+  constructor(config: PomodoroManagerConfig) {
+    this.config = config;
     this.sessionDurationMs = config.sessionDurationMinutes * 60 * 1000;
     this.breakDurationMs = config.breakDurationMinutes * 60 * 1000;
     this.remainingMs = this.sessionDurationMs;

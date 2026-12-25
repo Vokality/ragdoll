@@ -11,11 +11,14 @@ import {
  * user has yet to deal with. It is `due` once announced, or `missed` if Lumen
  * could only announce it late.
  */
-export const taskReminderSchema = z.strictObject({
+export interface TaskReminder {
+  readonly schedule: Schedule;
+  readonly state: "scheduled" | "due" | "missed";
+}
+export const taskReminderSchema: z.ZodType<TaskReminder> = z.strictObject({
   schedule: scheduleSchema,
   state: z.enum(["scheduled", "due", "missed"]),
 });
-export type TaskReminder = Readonly<z.infer<typeof taskReminderSchema>>;
 
 /** The occurrence that has not been announced yet. */
 export function upcomingOccurrence({

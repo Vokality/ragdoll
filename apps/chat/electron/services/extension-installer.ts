@@ -94,7 +94,11 @@ export class ExtensionInstaller {
   // once can each pass the checks and then destroy the other's directory.
   private readonly enqueue = createOperationQueue().enqueue;
 
-  constructor(private readonly config: ExtensionInstallerConfig) {}
+  private readonly config: ExtensionInstallerConfig;
+
+  constructor(config: ExtensionInstallerConfig) {
+    this.config = config;
+  }
 
   /**
    * Finishes or undoes what was under way when Lumen last stopped. Run it

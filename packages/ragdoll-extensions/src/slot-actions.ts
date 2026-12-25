@@ -13,38 +13,73 @@ import type {
 
 export const SLOT_ANSWER_MAX_LENGTH = 2000;
 
-const id = z.string().min(1);
-export const slotActionRequestSchema = z.discriminatedUnion("actionType", [
-  z.strictObject({
-    actionType: z.literal("entry-submit"),
-    actionId: id,
-    payload: z.string().trim().min(1).max(100),
-  }),
-  z.strictObject({
-    actionType: z.literal("form-submit"),
-    actionId: id,
-    payload: formValuesSchema,
-  }),
-  z.strictObject({ actionType: z.literal("panel-action"), actionId: id }),
-  z.strictObject({ actionType: z.literal("cell-click"), actionId: id }),
-  z.strictObject({
-    actionType: z.literal("section-action"),
-    sectionId: id,
-    actionId: id,
-  }),
-  z.strictObject({
-    actionType: z.enum(["item-click", "item-toggle"]),
-    sectionId: id.optional(),
-    actionId: id,
-  }),
-  z.strictObject({
-    actionType: z.literal("answer-submit"),
-    actionId: id,
-    payload: z.string().min(1).max(SLOT_ANSWER_MAX_LENGTH),
-  }),
-]);
+export type SlotActionRequest =
+  | {
+      actionType: "entry-submit";
+      actionId: string;
+      payload: string;
+    }
+  | {
+      actionType: "form-submit";
+      actionId: string;
+      payload: ConfigValues;
+    }
+  | {
+      actionType: "panel-action";
+      actionId: string;
+    }
+  | {
+      actionType: "cell-click";
+      actionId: string;
+    }
+  | {
+      actionType: "section-action";
+      sectionId: string;
+      actionId: string;
+    }
+  | {
+      actionType: "item-click" | "item-toggle";
+      sectionId?: string;
+      actionId: string;
+    }
+  | {
+      actionType: "answer-submit";
+      actionId: string;
+      payload: string;
+    };
 
-export type SlotActionRequest = z.infer<typeof slotActionRequestSchema>;
+const id = z.string().min(1);
+export const slotActionRequestSchema: z.ZodType<SlotActionRequest> =
+  z.discriminatedUnion("actionType", [
+    z.strictObject({
+      actionType: z.literal("entry-submit"),
+      actionId: id,
+      payload: z.string().trim().min(1).max(100),
+    }),
+    z.strictObject({
+      actionType: z.literal("form-submit"),
+      actionId: id,
+      payload: formValuesSchema,
+    }),
+    z.strictObject({ actionType: z.literal("panel-action"), actionId: id }),
+    z.strictObject({ actionType: z.literal("cell-click"), actionId: id }),
+    z.strictObject({
+      actionType: z.literal("section-action"),
+      sectionId: id,
+      actionId: id,
+    }),
+    z.strictObject({
+      actionType: z.enum(["item-click", "item-toggle"]),
+      sectionId: id.optional(),
+      actionId: id,
+    }),
+    z.strictObject({
+      actionType: z.literal("answer-submit"),
+      actionId: id,
+      payload: z.string().min(1).max(SLOT_ANSWER_MAX_LENGTH),
+    }),
+  ]);
+
 type SendAction = (request: SlotActionRequest) => Promise<void>;
 
 /** Restore controls for a remote panel. The host binds send to one slot registration. */
@@ -221,11 +256,7 @@ export async function dispatchSlotAction(
       return;
     }
     case "form-submit": {
-      if (
-        panel.type !== "form" ||
-        panel.formId !== actionId ||
-        !panel.onSubmit
-      )
+      if (panel.type !== "form" || panel.formId !== actionId || !panel.onSubmit)
         break;
       const submission = parseFormValues(panel.fields, request.payload);
       if (!submission.success)

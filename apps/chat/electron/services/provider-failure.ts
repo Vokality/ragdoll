@@ -65,13 +65,15 @@ const messages: Record<
 /** A provider problem, worded for the person who has to act on it. */
 export class ProviderFailure extends Error {
   override readonly name = "ProviderFailure";
+  readonly reason: ProviderFailureReason;
 
   constructor(
-    readonly reason: ProviderFailureReason,
+    reason: ProviderFailureReason,
     provider: string,
     { detail = "", cause }: { detail?: string; cause?: unknown } = {},
   ) {
     super(messages[reason](provider, detail), { cause });
+    this.reason = reason;
   }
 
   /** A failure the provider reported by code inside a response. */

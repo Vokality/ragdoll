@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactElement } from "react";
 import { FORM_TEXT_MAX_LENGTH } from "../form.js";
 import type {
   ConfigField,
@@ -150,7 +150,7 @@ export function FormFields({
   errors: Record<string, string>;
   disabled: boolean;
   onChange(key: string, value: FieldValue | undefined): void;
-}) {
+}): ReactElement[] {
   return Object.entries(fields).map(([key, field]) => (
     <FormField
       key={key}

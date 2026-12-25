@@ -669,3 +669,66 @@ it("plays squares the user names in chat and records their win once", async () =
   ]);
   await runtime.dispose?.();
 });
+
+it("serializes overlapping slot clicks and defers UI state mutation until publish commits", async () => {
+  const firstGate = Promise.withResolvers<void>();
+  let publishCalls = 0;
+  const { host } = createTestHost(CAPABILITIES, {
+    conversationEvents: {
+      publish: async () => {
+        publishCalls++;
+        if (publishCalls === 1) await firstGate.promise;
+        return {
+          eventId: `evt-${publishCalls}`,
+          deduplicated: false,
+          turnScheduled: true,
+        };
+      },
+    },
+  });
+  const runtime = await createExtension().activate(host, {
+    instanceId: "serialize",
+    createdAt: 0,
+  });
+  try {
+    const start = runtime.tools?.find(
+      (t) => t.definition.function.name === "tic_tac_toe_start",
+    );
+    const getBoard = runtime.tools?.find(
+      (t) => t.definition.function.name === "tic_tac_toe_get_board",
+    );
+    expect(getBoard?.effect).toBe("read");
+    await start?.handler({}, toolContext("tic-tac-toe"));
+    const slot = runtime.slots?.[0];
+    if (!slot) throw new Error("Missing board slot");
+    const panel = slot.state.getState().panel;
+    if (panel.type !== "grid") throw new Error("Expected grid");
+
+    const firstClick = panel.cells
+      .find((c) => c.id.endsWith(":0-0"))
+      ?.onClick?.();
+    const secondClick = panel.cells
+      .find((c) => c.id.endsWith(":0-1"))
+      ?.onClick?.();
+    await Bun.sleep(0);
+
+    // While publish is pending, slot state has NOT transiently flipped.
+    const pendingPanel = slot.state.getState().panel;
+    if (pendingPanel.type !== "grid") throw new Error("Expected grid");
+    expect(pendingPanel.cells.find((c) => c.id.endsWith(":0-0"))?.label).toBe(
+      "",
+    );
+
+    firstGate.resolve();
+    await Promise.all([firstClick, secondClick]);
+
+    // First click committed; second stale click on same moveIndex was skipped.
+    expect(publishCalls).toBe(1);
+    const committed = slot.state.getState().panel;
+    if (committed.type !== "grid") throw new Error("Expected grid");
+    expect(committed.cells.find((c) => c.id.endsWith(":0-0"))?.label).toBe("X");
+    expect(committed.cells.find((c) => c.id.endsWith(":0-1"))?.label).toBe("");
+  } finally {
+    await runtime.dispose?.();
+  }
+});

@@ -34,9 +34,10 @@ export async function packExtension(id: FirstPartyId, output: string) {
       minify: true,
       packages: "bundle",
     });
-    if (!result.success || result.outputs.length !== 1)
+    const [bundle] = result.outputs;
+    if (!result.success || result.outputs.length !== 1 || !bundle)
       throw new AggregateError(result.logs, "Could not bundle " + id);
-    await writeFile(join(pkg, "index.js"), await result.outputs[0].text());
+    await writeFile(join(pkg, "index.js"), await bundle.text());
     await writeFile(
       join(pkg, "package.json"),
       JSON.stringify(

@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -26,6 +28,38 @@ const MAX_HEIGHT = 600;
 /** Until the app reports its own size. */
 const INITIAL_HEIGHT = 240;
 const MAX_WAITING_APPROVALS = 5;
+/** Grace period for a tearing-down iframe to handle `ui/resource-teardown`. */
+const TEARDOWN_GRACE_MS = 250;
+
+interface AtomicMoveNode {
+  moveBefore?: (node: Node, child: Node | null) => void;
+}
+
+function getTeardownBin(): HTMLDivElement {
+  let bin = document.querySelector<HTMLDivElement>(
+    "[data-conversation-app-teardown]",
+  );
+  if (!bin) {
+    bin = document.createElement("div");
+    bin.setAttribute("data-conversation-app-teardown", "");
+    bin.hidden = true;
+    bin.inert = true;
+    bin.setAttribute("aria-hidden", "true");
+    document.body.append(bin);
+  }
+  return bin;
+}
+
+function isTeardownReply(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "jsonrpc" in data &&
+    data.jsonrpc === "2.0" &&
+    "id" in data &&
+    data.id === "teardown"
+  );
+}
 
 interface WaitingApproval {
   id: number;
@@ -134,10 +168,11 @@ function RunningApp({
   takeFocus: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const handleDraft = useEffectEvent(onDraft);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [approvals, setApprovals] = useState<WaitingApproval[]>([]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
     const { origin } = app;
@@ -197,7 +232,7 @@ function RunningApp({
         },
         draft: (text) => {
           requireUserAction();
-          if (!onDraft(text))
+          if (!handleDraft(text))
             throw new Error("The user is already writing a message");
         },
         updateContext: (context) => apps.updateContext(id, context),
@@ -210,10 +245,37 @@ function RunningApp({
     window.addEventListener("message", receive);
     return () => {
       window.removeEventListener("message", receive);
-      bridge.close("The conversation no longer shows this app");
       for (const approval of [...waiting.values()]) approval.decide(null);
+      if (!bridge.isStarted) return;
+      // Preserve the iframe browsing context briefly via atomic moveBefore so
+      // the async postMessage task for ui/resource-teardown actually executes
+      // before Chromium destroys the iframe.
+      const bin = getTeardownBin() as HTMLDivElement & AtomicMoveNode;
+      if (frame.isConnected && typeof bin.moveBefore === "function") {
+        bin.moveBefore(frame, null);
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          window.removeEventListener("message", onTeardownAck);
+          frame.remove();
+        };
+        const onTeardownAck = (event: MessageEvent<unknown>) => {
+          if (
+            event.source === frame.contentWindow &&
+            event.origin === origin &&
+            isTeardownReply(event.data)
+          ) {
+            finish();
+          }
+        };
+        const timer = setTimeout(finish, TEARDOWN_GRACE_MS);
+        window.addEventListener("message", onTeardownAck);
+      }
+      bridge.close("The conversation no longer shows this app");
     };
-  }, [app, apps, id, onDraft]);
+  }, [app, apps, id]);
 
   useEffect(() => {
     if (takeFocus && document.activeElement === document.body)
@@ -237,6 +299,7 @@ function RunningApp({
           </span>
         </p>
         <iframe
+          key={app.origin}
           ref={frameRef}
           src={`${app.origin}/`}
           title={`${label}, from ${app.connectionName}`}

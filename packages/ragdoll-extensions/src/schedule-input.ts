@@ -19,17 +19,35 @@ export const PAST_TIME_MESSAGE =
 
 const WEEK_IN_MINUTES = 7 * 24 * 60;
 
+export interface ScheduleArgs {
+  inMinutes?: number;
+  date?: string;
+  time?: string;
+  repeat?: "none" | Repeat;
+}
+
 /**
  * What the user has settled so far. Anything left out keeps its current value.
  * `inMinutes` stands for a date and time, and wins over them.
  */
-export const scheduleArgsSchema = z.strictObject({
+export const scheduleArgsSchema: z.ZodObject<{
+  inMinutes: z.ZodOptional<z.ZodInt>;
+  date: z.ZodOptional<z.ZodISODate>;
+  time: z.ZodOptional<z.ZodISOTime>;
+  repeat: z.ZodOptional<
+    z.ZodEnum<{
+      readonly none: "none";
+      readonly daily: "daily";
+      readonly weekdays: "weekdays";
+      readonly weekly: "weekly";
+    }>
+  >;
+}> = z.strictObject({
   inMinutes: z.int().min(1).max(WEEK_IN_MINUTES).optional(),
   date: localDateSchema.optional(),
   time: localTimeSchema.optional(),
   repeat: z.enum(["none", ...repeatSchema.options]).optional(),
 });
-export type ScheduleArgs = z.infer<typeof scheduleArgsSchema>;
 
 /** Describes `scheduleArgsSchema` to an agent. */
 export const SCHEDULE_PROPERTIES: Record<string, ToolPropertySchema> = {

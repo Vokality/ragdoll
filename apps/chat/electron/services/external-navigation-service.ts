@@ -1,7 +1,12 @@
+import { isLoopbackHost } from "../../shared/connections.js";
 import type { OperationResult } from "../../shared/operation.js";
 
 export class ExternalNavigationService {
-  constructor(private readonly openUrl: (url: string) => Promise<void>) {}
+  private readonly openUrl: (url: string) => Promise<void>;
+
+  constructor(openUrl: (url: string) => Promise<void>) {
+    this.openUrl = openUrl;
+  }
 
   /**
    * `allowLoopbackHttp` is for sign-in pages of MCP servers running on this
@@ -16,7 +21,7 @@ export class ExternalNavigationService {
       const loopbackHttp =
         options.allowLoopbackHttp === true &&
         parsed.protocol === "http:" &&
-        ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname);
+        isLoopbackHost(parsed.hostname);
       if (parsed.protocol !== "https:" && !loopbackHttp) {
         return { success: false, error: "Only HTTPS URLs may be opened" };
       }

@@ -10,25 +10,42 @@ export const gold = "#ffca49";
 export const teal = "#44d9bd";
 
 /** The red panda's fur. Themes other than the default recolour all of it. */
-export function pandaFur({ id, colors }: RagdollTheme) {
+export function pandaFur({ id, colors }: RagdollTheme): {
+  face: string;
+  tail: string;
+} {
   return id === "default"
     ? { face: "#fa7538", tail: "#f9863f" }
     : { face: colors.skin.mid, tail: colors.skin.mid };
 }
 
-type Fill = string | CanvasGradient;
+export type PaintFill = string | CanvasGradient;
 
 export class Paint {
-  constructor(readonly ctx: CanvasRenderingContext2D) {}
+  readonly ctx: CanvasRenderingContext2D;
 
-  gradient(top: number, bottom: number, light: string, dark: string) {
+  constructor(ctx: CanvasRenderingContext2D) {
+    this.ctx = ctx;
+  }
+
+  gradient(
+    top: number,
+    bottom: number,
+    light: string,
+    dark: string,
+  ): CanvasGradient {
     const fill = this.ctx.createLinearGradient(0, top, 0, bottom);
     fill.addColorStop(0, light);
     fill.addColorStop(1, dark);
     return fill;
   }
 
-  path(d: string, fill: Fill | null, stroke = ink, width = 3) {
+  path(
+    d: string,
+    fill: PaintFill | null,
+    stroke: string = ink,
+    width: number = 3,
+  ): void {
     let path = contours.get(d);
     if (!path) {
       path = new Path2D(d);
@@ -42,13 +59,13 @@ export class Paint {
     y: number,
     rx: number,
     ry: number,
-    fill: Fill | null,
-    stroke = ink,
-    width = 0,
-  ) {
-    const path = new Path2D();
-    path.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    this.paint(path, fill, stroke, width);
+    fill: PaintFill | null,
+    stroke: string = ink,
+    width: number = 0,
+  ): void {
+    this.ctx.beginPath();
+    this.ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    this.finishCurrentPath(fill, stroke, width);
   }
 
   box(
@@ -57,21 +74,37 @@ export class Paint {
     w: number,
     h: number,
     radius: number,
-    fill: Fill,
-    stroke = ink,
-    width = 3,
-  ) {
-    const path = new Path2D();
-    path.roundRect(x, y, w, h, radius);
-    this.paint(path, fill, stroke, width);
+    fill: PaintFill,
+    stroke: string = ink,
+    width: number = 3,
+  ): void {
+    this.ctx.beginPath();
+    this.ctx.roundRect(x, y, w, h, radius);
+    this.finishCurrentPath(fill, stroke, width);
+  }
+
+  private finishCurrentPath(
+    fill: PaintFill | null,
+    stroke: string,
+    width: number,
+  ): void {
+    if (fill) {
+      this.ctx.fillStyle = fill;
+      this.ctx.fill();
+    }
+    if (width) {
+      this.ctx.lineWidth = width;
+      this.ctx.strokeStyle = stroke;
+      this.ctx.stroke();
+    }
   }
 
   private paint(
     path: Path2D,
-    fill: Fill | null,
+    fill: PaintFill | null,
     stroke: string,
     width: number,
-  ) {
+  ): void {
     if (fill) {
       this.ctx.fillStyle = fill;
       this.ctx.fill(path);
@@ -84,7 +117,7 @@ export class Paint {
   }
 
   /** Draw a part on the right of the canvas, then its reflection on the left. */
-  mirror(draw: (side: "right" | "left") => void) {
+  mirror(draw: (side: "right" | "left") => void): void {
     this.ctx.save();
     draw("right");
     this.ctx.scale(-1, 1);

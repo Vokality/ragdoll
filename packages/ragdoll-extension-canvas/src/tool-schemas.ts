@@ -1,6 +1,7 @@
 import {
   z,
   canvasElementSchema,
+  type CanvasElement,
   type ToolPropertySchema,
   type ToolParameterSchema,
 } from "@vokality/ragdoll-extensions";
@@ -63,12 +64,19 @@ const element: ToolPropertySchema = {
     }),
   ],
 };
-export const emptySchema = z.object({}).strict();
-export const revisionSchema = z
+export const emptySchema: z.ZodType<Record<string, never>> = z
+  .object({})
+  .strict();
+export const revisionSchema: z.ZodType<{ expectedRevision: number }> = z
   .object({ expectedRevision: z.number().int().nonnegative() })
   .strict();
-export const editSchema = revisionSchema
-  .extend({
+export const editSchema: z.ZodType<{
+  expectedRevision: number;
+  elements: CanvasElement[];
+  removeIds: string[];
+}> = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
     elements: z.array(canvasElementSchema).max(100),
     removeIds: z.array(z.string().min(1).max(80)).max(100),
   })
@@ -79,8 +87,15 @@ export const editSchema = revisionSchema
       message: "Provide at least one element to draw or an ID to remove.",
     },
   );
-export const newSchema = revisionSchema
-  .extend({
+export const newSchema: z.ZodType<{
+  expectedRevision: number;
+  title: string;
+  width: number;
+  height: number;
+  background: string;
+}> = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
     title: z.string().trim().min(1).max(120),
     width: z.number().positive().max(10000),
     height: z.number().positive().max(10000),

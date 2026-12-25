@@ -13,6 +13,7 @@
 
 import {
   createExtension as defineExtension,
+  z,
   type RagdollExtension,
 } from "@vokality/ragdoll-extensions";
 import type {
@@ -115,7 +116,7 @@ export interface CharacterToolHandler {
   setExpression(args: SetExpressionArgs): Promise<ToolResult> | ToolResult;
   resetExpression(args: ResetExpressionArgs): Promise<ToolResult> | ToolResult;
   clearAction(): Promise<ToolResult> | ToolResult;
-  getCharacterState(): Promise<ToolResult> | ToolResult;
+  getCharacterState(signal?: AbortSignal): Promise<ToolResult> | ToolResult;
 }
 
 // =============================================================================
@@ -248,6 +249,14 @@ export function parseCharacterCommand(
   }
 }
 
+function parseNoArgs(args: Record<string, unknown>): Record<string, never> {
+  const keys = Object.keys(args);
+  if (keys.length > 0) {
+    throw new Error(`Unexpected argument: ${keys[0]}`);
+  }
+  return {};
+}
+
 function validateArguments<T>(
   parse: (args: Record<string, unknown>) => T,
   args: Record<string, unknown>,
@@ -259,8 +268,27 @@ function validateArguments<T>(
     return {
       valid: false,
       error: error instanceof Error ? error.message : String(error),
+      retryable: true,
     };
   }
+}
+
+function runParsed<T>(
+  parse: (args: Record<string, unknown>) => T,
+  args: Record<string, unknown>,
+  execute: (parsed: T) => Promise<ToolResult> | ToolResult,
+): Promise<ToolResult> | ToolResult {
+  let parsed: T;
+  try {
+    parsed = parse(args);
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+      retryable: true,
+    };
+  }
+  return execute(parsed);
 }
 
 // =============================================================================
@@ -295,7 +323,7 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
         },
       },
       handler: (args: Record<string, unknown>, _ctx) =>
-        handler.setMood(parseSetMood(args)),
+        runParsed(parseSetMood, args, (parsed) => handler.setMood(parsed)),
       validate: (args) => validateArguments(parseSetMood, args),
     },
     {
@@ -324,7 +352,10 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.triggerAction(parseTriggerAction(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseTriggerAction, args, (parsed) =>
+          handler.triggerAction(parsed),
+        ),
       validate: (args) => validateArguments(parseTriggerAction, args),
     },
     {
@@ -358,7 +389,10 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.setHeadPose(parseSetHeadPose(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseSetHeadPose, args, (parsed) =>
+          handler.setHeadPose(parsed),
+        ),
       validate: (args) => validateArguments(parseSetHeadPose, args),
     },
     {
@@ -430,7 +464,10 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
           },
         },
       },
-      handler: (args, _ctx) => handler.setExpression(parseSetExpression(args)),
+      handler: (args, _ctx) =>
+        runParsed(parseSetExpression, args, (parsed) =>
+          handler.setExpression(parsed),
+        ),
       validate: (args) => validateArguments(parseSetExpression, args),
     },
     {
@@ -459,7 +496,9 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
         },
       },
       handler: (args, _ctx) =>
-        handler.resetExpression(parseResetExpression(args)),
+        runParsed(parseResetExpression, args, (parsed) =>
+          handler.resetExpression(parsed),
+        ),
       validate: (args) => validateArguments(parseResetExpression, args),
     },
     {
@@ -469,22 +508,37 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
           name: "clearAction",
           description:
             "Stop the running wink, talk, nod, or shake now instead of waiting for its duration. Does nothing when no action is running.",
-          parameters: { type: "object", properties: {} },
+          parameters: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          },
         },
       },
-      handler: () => handler.clearAction(),
+      validate: (args) => validateArguments(parseNoArgs, args),
+      handler: (args) =>
+        runParsed(parseNoArgs, args, () => handler.clearAction()),
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
           name: "getCharacterState",
           description:
             "Read the character's current mood, running action, head pose in degrees, and the axes setExpression currently owns. Call it before adjusting a look you did not set this turn.",
-          parameters: { type: "object", properties: {} },
+          parameters: {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          },
         },
       },
-      handler: () => handler.getCharacterState(),
+      validate: (args) => validateArguments(parseNoArgs, args),
+      handler: (args, ctx) =>
+        runParsed(parseNoArgs, args, () =>
+          handler.getCharacterState(ctx.signal),
+        ),
     },
   ];
 }
@@ -496,19 +550,31 @@ function createCharacterTools(handler: CharacterToolHandler): ExtensionTool[] {
 const DEFAULT_EXTENSION_ID = "character";
 const CHARACTER_IPC_CHANNEL = `extension-tool:${DEFAULT_EXTENSION_ID}`;
 /** The host publishes the renderer's answer to a state request here. */
-export const CHARACTER_STATE_TOPIC = `${DEFAULT_EXTENSION_ID}:state`;
+export const CHARACTER_STATE_TOPIC: string = `${DEFAULT_EXTENSION_ID}:state`;
 const STATE_REPLY_TIMEOUT_MS = 2000;
 
-function isStateReply(
-  payload: unknown,
-): payload is { requestId: string; state: CharacterStateSnapshot } {
-  if (typeof payload !== "object" || payload === null) return false;
-  const requestId = Reflect.get(payload, "requestId");
-  const state = Reflect.get(payload, "state");
-  return (
-    typeof requestId === "string" && typeof state === "object" && state !== null
-  );
-}
+const expressionSnapshotSchema = z.strictObject({
+  smile: z.number().finite().optional(),
+  frown: z.number().finite().optional(),
+  brows: z.number().finite().optional(),
+  eyesOpen: z.number().finite().optional(),
+  jaw: z.number().finite().optional(),
+  gazeX: z.number().finite().optional(),
+  gazeY: z.number().finite().optional(),
+});
+
+const stateReplySchema = z.strictObject({
+  requestId: z.string().min(1),
+  state: z.strictObject({
+    mood: z.enum(VALID_MOODS),
+    action: z.enum(VALID_ACTIONS).nullable(),
+    headPose: z.strictObject({
+      yawDegrees: z.number().finite(),
+      pitchDegrees: z.number().finite(),
+    }),
+    expression: expressionSnapshotSchema,
+  }),
+});
 
 /**
  * Create runtime contributions for the character extension.
@@ -521,13 +587,24 @@ function createRuntime(
   if (!ipc || !timers)
     throw new Error("Character requires the ipc and timers host capabilities");
 
-  const forward = (command: CharacterCommand): ToolResult => {
-    ipc.publish(CHARACTER_IPC_CHANNEL, {
-      extensionId: DEFAULT_EXTENSION_ID,
-      tool: command.tool,
-      args: { ...command.args },
-    });
-    return { success: true, data: { forwarded: true } };
+  const forward = async (command: CharacterCommand): Promise<ToolResult> => {
+    try {
+      await ipc.publish(CHARACTER_IPC_CHANNEL, {
+        extensionId: DEFAULT_EXTENSION_ID,
+        tool: command.tool,
+        args: { ...command.args },
+      });
+      return { success: true, data: { forwarded: true } };
+    } catch (error) {
+      return {
+        success: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Could not deliver character command.",
+        retryable: false,
+      };
+    }
   };
 
   // The face lives in the renderer. A read travels the same ordered route as
@@ -535,15 +612,33 @@ function createRuntime(
   const pendingReads = new Map<string, (result: ToolResult) => void>();
   let reads = 0;
   const unsubscribe = ipc.subscribe(CHARACTER_STATE_TOPIC, (payload) => {
-    if (!isStateReply(payload)) return;
-    pendingReads.get(payload.requestId)?.({
+    const parsed = stateReplySchema.safeParse(payload);
+    if (!parsed.success) return;
+    pendingReads.get(parsed.data.requestId)?.({
       success: true,
-      data: { ...payload.state },
+      data: {
+        ...parsed.data.state,
+        headPose: { ...parsed.data.state.headPose },
+        expression: { ...parsed.data.state.expression },
+      },
     });
   });
-  const readState = (): Promise<ToolResult> =>
-    new Promise((resolve) => {
+  const readState = (signal?: AbortSignal): Promise<ToolResult> => {
+    if (signal?.aborted) {
+      return Promise.resolve({
+        success: false,
+        error: "Character state request was aborted.",
+        retryable: false,
+      });
+    }
+    return new Promise((resolve) => {
       const requestId = `state-${(reads += 1)}`;
+      const onAbort = () =>
+        settle({
+          success: false,
+          error: "Character state request was aborted.",
+          retryable: false,
+        });
       const timeout = timers.setTimeout(
         () =>
           settle({
@@ -556,11 +651,18 @@ function createRuntime(
       const settle = (result: ToolResult): void => {
         if (!pendingReads.delete(requestId)) return;
         timers.clearTimeout(timeout);
+        signal?.removeEventListener("abort", onAbort);
         resolve(result);
       };
       pendingReads.set(requestId, settle);
-      forward({ tool: "getCharacterState", args: { requestId } });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      void forward({ tool: "getCharacterState", args: { requestId } }).then(
+        (result) => {
+          if (!result.success) settle(result);
+        },
+      );
     });
+  };
 
   const handler: CharacterToolHandler = {
     setMood: (args) => forward({ tool: "setMood", args }),

@@ -3,13 +3,20 @@ import { createOperationQueue } from "./operation-queue.js";
 import type { ExtensionHostEnvironment } from "./types/host-environment.js";
 import { localDay, watchLocalTime } from "./daily-activity.js";
 
+export interface LocalStateStore<T> {
+  get(): T;
+  subscribe(callback: () => void): () => void;
+  update(reduce: (previous: T) => T): Promise<T>;
+  close(): Promise<void>;
+}
+
 /** Publish only validated, durable revisions. Compute the next value inside the queue. */
 export async function openLocalState<T>(
   host: ExtensionHostEnvironment,
   id: string,
   schema: z.ZodType<T>,
   initial: T,
-) {
+): Promise<LocalStateStore<T>> {
   const storage = host.storage;
   if (!storage) throw new Error("Storage required");
   const stored = await storage.read(id, "state");
@@ -49,11 +56,15 @@ export async function openLocalState<T>(
   };
 }
 
-export const reminderSchema = z.strictObject({
+export interface DailyReminder {
+  enabled: boolean;
+  lastDay?: string;
+}
+
+export const reminderSchema: z.ZodType<DailyReminder> = z.strictObject({
   enabled: z.boolean(),
   lastDay: z.iso.date().optional(),
 });
-export type DailyReminder = z.infer<typeof reminderSchema>;
 
 /** Keep reminders local. Catch up during the scheduled hour only, at most once per date. */
 export function scheduleReminder(
@@ -61,7 +72,7 @@ export function scheduleReminder(
   hour: number,
   claim: (day: string) => Promise<string | undefined>,
   title: string,
-) {
+): () => void {
   let disposed = false;
   function check() {
     if (disposed || !host.notifications || new Date().getHours() !== hour)

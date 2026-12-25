@@ -16,7 +16,11 @@ export type SetupGateway = Pick<
 >;
 
 export class SetupService {
-  constructor(private readonly api: SetupGateway) {}
+  private readonly api: SetupGateway;
+
+  constructor(api: SetupGateway) {
+    this.api = api;
+  }
 
   listProviders(): Promise<ModelProviderInfo[]> {
     return this.api.getModelProviders();

@@ -22,13 +22,19 @@ export interface MessageMaterials {
 }
 
 export class MessageMaterialService implements MessageMaterials {
+  private readonly attachments: Pick<
+    AttachmentService,
+    "getUnsent" | "markSent" | "retain"
+  >;
+  private readonly references: Pick<ReferenceService, "read">;
+
   constructor(
-    private readonly attachments: Pick<
-      AttachmentService,
-      "getUnsent" | "markSent" | "retain"
-    >,
-    private readonly references: Pick<ReferenceService, "read">,
-  ) {}
+    attachments: Pick<AttachmentService, "getUnsent" | "markSent" | "retain">,
+    references: Pick<ReferenceService, "read">,
+  ) {
+    this.attachments = attachments;
+    this.references = references;
+  }
 
   async collect(
     draft: ChatDraft,

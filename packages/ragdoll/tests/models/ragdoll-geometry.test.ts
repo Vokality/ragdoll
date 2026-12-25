@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { RagdollGeometry } from "../../src/models/ragdoll-geometry";
 import type { FacialMood } from "../../src/types";
-import { builtInVariants, getDefaultVariant } from "../../src/variants";
+import {
+  builtInVariants,
+  getDefaultVariant,
+  getVariant,
+} from "../../src/variants";
 import { expectValidExpression } from "../support/expression-invariants";
 
 const MOODS: readonly FacialMood[] = [
@@ -192,9 +196,13 @@ describe("RagdollGeometry", () => {
     });
 
     it("should apply variant dimension overrides", () => {
-      const einsteinVariant = getDefaultVariant();
+      const einsteinVariant = getVariant("einstein");
       const einsteinGeometry = new RagdollGeometry(einsteinVariant);
-      expect(einsteinGeometry.dimensions).toBeDefined();
+      expect(einsteinGeometry.dimensions.headHeight).toBe(176);
+      expect(einsteinGeometry.dimensions.eyeSpacing).toBe(68);
+      expect(einsteinGeometry.dimensions.headWidth).toBe(
+        geometry.dimensions.headWidth,
+      );
     });
   });
 

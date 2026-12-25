@@ -57,7 +57,11 @@ export type ExtensionManagementGateway = Pick<
 
 export class ExtensionManagementService {
   private toggleQueue: Promise<void> = Promise.resolve();
-  constructor(private readonly api: ExtensionManagementGateway) {}
+  private readonly api: ExtensionManagementGateway;
+
+  constructor(api: ExtensionManagementGateway) {
+    this.api = api;
+  }
 
   async loadOverview(): Promise<ExtensionOverview> {
     await this.toggleQueue;

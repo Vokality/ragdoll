@@ -24,10 +24,13 @@ export interface ExtensionHostDataStore {
 }
 
 export class ExtensionHostDataRepository implements ExtensionHostDataStore {
-  constructor(
-    private readonly storage: StorageRepository,
-    private readonly encryption: EncryptionService,
-  ) {}
+  private readonly storage: StorageRepository;
+  private readonly encryption: EncryptionService;
+
+  constructor(storage: StorageRepository, encryption: EncryptionService) {
+    this.storage = storage;
+    this.encryption = encryption;
+  }
 
   async loadConfig(
     extensionId: string,

@@ -242,8 +242,10 @@ async function createRuntime(
     schema: T,
     parameters: ToolParameterSchema,
     run: (args: z.output<T>) => Promise<ToolResult>,
+    options: Pick<ExtensionTool, "effect"> = {},
   ): ExtensionTool {
     return {
+      ...options,
       definition: {
         type: "function",
         function: { name, description, parameters },
@@ -315,6 +317,7 @@ async function createRuntime(
             success: true,
             data: structuredClone(state),
           })),
+        { effect: "read" },
       ),
     ],
     slots: [

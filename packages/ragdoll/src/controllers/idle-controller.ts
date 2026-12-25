@@ -303,6 +303,10 @@ export class IdleController {
     return this.enabled;
   }
 
+  public isSettled(): boolean {
+    return !this.enabled && this.bodyActivity === 0;
+  }
+
   public reset(): void {
     this.resetFace();
     this.breathPhase = 0;

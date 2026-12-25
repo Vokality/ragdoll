@@ -4,18 +4,47 @@ export type WeatherRequest = (
   url: string,
   init: RequestInit,
 ) => Promise<Response>;
-export const placeSchema = z.strictObject({
+export interface Place {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+const placeObjectSchema = z.strictObject({
   id: z.int().positive(),
   name: z.string().min(1).max(180),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
 });
-export type Place = z.infer<typeof placeSchema>;
+export const placeSchema: z.ZodType<Place> = placeObjectSchema;
 const time = z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/);
 const chance = z.number().min(0).max(100).nullable();
 const temperature = z.number().min(-120).max(90);
 const code = z.int().min(0).max(99);
-export const forecastSchema = z.strictObject({
+export interface HourlyForecast {
+  time: string;
+  temperature: number;
+  chance: number | null;
+  sky: Sky;
+}
+export interface DailyForecast {
+  date: string;
+  low: number;
+  high: number;
+  sky: Sky;
+  sunrise: string;
+  sunset: string;
+}
+export interface Forecast {
+  updated: number;
+  time: string;
+  night: boolean;
+  temperature: number;
+  sky: Sky;
+  hours: HourlyForecast[];
+  days: DailyForecast[];
+}
+export const forecastSchema: z.ZodType<Forecast> = z.strictObject({
   updated: z.number(),
   time,
   night: z.boolean(),
@@ -37,7 +66,6 @@ export const forecastSchema = z.strictObject({
     )
     .length(7),
 });
-export type Forecast = z.infer<typeof forecastSchema>;
 function sky(value: number): Sky {
   if (value <= 1) return "clear";
   if (value <= 3) return "cloud";
@@ -65,7 +93,7 @@ async function load(
 const locations = z.object({
   results: z
     .array(
-      placeSchema
+      placeObjectSchema
         .extend({
           admin1: z.string().optional(),
           country: z.string().optional(),
@@ -75,8 +103,7 @@ const locations = z.object({
     .max(5)
     .optional(),
 });
-export const NO_MATCHES_ERROR =
-  "No matches. Try the city name or postal code.";
+export const NO_MATCHES_ERROR = "No matches. Try the city name or postal code.";
 
 export async function findPlaces(
   request: WeatherRequest,
@@ -167,7 +194,10 @@ export async function getForecast(
   });
 }
 
-export function outlook(forecast: Forecast) {
+export function outlook(forecast: Forecast): {
+  rain: HourlyForecast | undefined;
+  outside: HourlyForecast | undefined;
+} {
   const hours = forecast.hours.slice(0, 4);
   const rain =
     hours.find((h) => h.sky === "storm") ??

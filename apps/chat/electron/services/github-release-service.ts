@@ -24,10 +24,11 @@ function parseSha256Digest(
 ): string | undefined {
   if (!digest) return undefined;
   const match = /^sha256:([a-fA-F0-9]{64})$/.exec(digest);
-  if (!match) {
+  const hash = match?.[1];
+  if (!hash) {
     throw new Error(`Unsupported GitHub asset digest '${digest}'`);
   }
-  return match[1].toLowerCase();
+  return hash.toLowerCase();
 }
 
 interface GitHubRepository {
@@ -37,12 +38,16 @@ interface GitHubRepository {
 }
 
 export class GitHubReleaseService {
+  private readonly request: (
+    input: string,
+    init?: RequestInit,
+  ) => Promise<Response>;
+
   constructor(
-    private readonly request: (
-      input: string,
-      init?: RequestInit,
-    ) => Promise<Response>,
-  ) {}
+    request: (input: string, init?: RequestInit) => Promise<Response>,
+  ) {
+    this.request = request;
+  }
 
   async resolve(sourceUrl: string): Promise<ExtensionRelease> {
     const direct = this.parseDirectDownloadUrl(sourceUrl);

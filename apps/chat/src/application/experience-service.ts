@@ -56,7 +56,11 @@ export class ExperienceService {
   private snapshot: ExperienceSnapshot | null = null;
   private version = 0;
   private readonly listeners = new Set<() => void>();
-  constructor(private readonly api: Gateway) {}
+  private readonly api: Gateway;
+
+  constructor(api: Gateway) {
+    this.api = api;
+  }
   readonly getSnapshot = () => this.snapshot;
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);

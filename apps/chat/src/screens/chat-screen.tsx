@@ -215,6 +215,15 @@ export function ChatScreen({
   );
 
   const recovery = getRecovery(visibleItems);
+  const handleRetry = useCallback(() => {
+    if (isLoading || recovery?.kind !== "retry") return;
+    composer.current?.focus();
+    void sendChatMessage(recovery.request);
+  }, [isLoading, recovery, sendChatMessage]);
+  const handleStop = useCallback(() => {
+    if (isChatLoading) void stopStreaming();
+    else void experience.cancel().catch(reportError);
+  }, [experience, isChatLoading, reportError, stopStreaming]);
   const visibleError =
     error && !(recovery && presentation.offline) ? error : null;
   const banner = getBanner();
@@ -307,11 +316,7 @@ export function ChatScreen({
           onAnswer: answerQuestion,
           onAnswered: focusComposer,
           recovery: isLoading ? undefined : recovery,
-          onRetry: () => {
-            if (isLoading || recovery?.kind !== "retry") return;
-            composer.current?.focus();
-            void sendChatMessage(recovery.request);
-          },
+          onRetry: handleRetry,
         }}
         watchActivity={experience.watchActivity}
         activeSlot={activeSlot}
@@ -356,10 +361,7 @@ export function ChatScreen({
         activeSlot={activeSlot}
         materials={draftMaterials}
         onSend={handleSendMessage}
-        onStop={() => {
-          if (isChatLoading) void stopStreaming();
-          else void experience.cancel().catch(reportError);
-        }}
+        onStop={handleStop}
         isBusy={isLoading}
         placeholder={
           presentation.offline ? "Offline · Write a draft…" : "Message Lumen…"

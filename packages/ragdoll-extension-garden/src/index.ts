@@ -55,13 +55,16 @@ const gardenSchema = z.strictObject({
 function meadow(growth: number, order: Flower[]) {
   const plot = growth === 0 ? 0 : ((growth - 1) % gardenSize) + 1;
   const active = Math.min(Math.floor(plot / steps), order.length - 1);
-  const focusId = order[active];
+  const focusId: Flower = order[active] ?? "Rose";
   // The current plant can be replaced until it earns its first step.
   const nextIndex = Math.ceil(plot / steps);
   const subjects = flower.options.map((label): SceneSubject => {
     const index = order.indexOf(label);
     const progress = plot - index * steps;
-    const art = progress < 0 ? "soil" : artByStep[Math.min(progress, steps)];
+    const art =
+      progress < 0
+        ? "soil"
+        : (artByStep[Math.min(progress, steps)] ?? "flower");
     const canPick = index > nextIndex;
     const detail =
       progress >= steps
@@ -82,7 +85,7 @@ function meadow(growth: number, order: Flower[]) {
           : undefined;
     return { id: label, label, hue: colors[label], art, detail, actionId };
   });
-  const changed = order[Math.max(0, Math.ceil(plot / steps) - 1)];
+  const changed = order[Math.max(0, Math.ceil(plot / steps) - 1)] ?? focusId;
   return { plot, subjects, focusId, changed, nextIndex };
 }
 
@@ -138,7 +141,11 @@ async function createRuntime(
         throw new Error("The meadow has changed. Choose a new spot.");
       const order = [...old.order];
       const index = order.indexOf(label);
-      [order[index], order[nextIndex]] = [order[nextIndex], label];
+      const displaced = order[nextIndex];
+      if (!displaced)
+        throw new Error("The meadow has changed. Choose a new spot.");
+      order[index] = displaced;
+      order[nextIndex] = label;
       return { ...old, order };
     });
   }
@@ -259,6 +266,7 @@ async function createRuntime(
         parameters,
         z.strictObject({}),
         garden,
+        { effect: "read" },
       ),
       validatedTool(
         "water_garden",

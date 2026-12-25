@@ -189,13 +189,8 @@ async function createRuntime(
 
   async function persist(notes: Note[]): Promise<void> {
     const parsed = notesStateSchema.parse({ notes });
-    const snapshotState = structuredClone(parsed);
-    await storage.write(
-      DEFAULT_EXTENSION_ID,
-      DEFAULT_STORAGE_KEY,
-      snapshotState,
-    );
-    state = snapshotState;
+    await storage.write(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY, parsed);
+    state = parsed;
   }
 
   function selectNote(noteId: string | null): Promise<ToolResult> {
@@ -362,6 +357,7 @@ async function createRuntime(
             success: true,
             data: snapshot(),
           })),
+        { effect: "read" },
       ),
       tool(
         "notes_get",
@@ -378,6 +374,7 @@ async function createRuntime(
             }
             return { success: true, data: structuredClone(note) };
           }),
+        { effect: "read" },
       ),
       tool(
         "notes_open",

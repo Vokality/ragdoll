@@ -59,9 +59,14 @@ for (const name of dependencyNames(ragdollPackage)) {
 
 const extensionsPackage = await readPackageJson("packages/ragdoll-extensions");
 for (const name of dependencyNames(extensionsPackage)) {
-  if (name.startsWith("@vokality/ragdoll-extension-") || name === "electron") {
+  if (
+    name.startsWith("@vokality/ragdoll-extension-") ||
+    name === "@vokality/ragdoll" ||
+    name === "electron" ||
+    name.startsWith("apps/")
+  ) {
     violations.push(
-      `packages/ragdoll-extensions/package.json: extension framework cannot depend on apps or first-party extensions (${name})`,
+      `packages/ragdoll-extensions/package.json: extension framework cannot depend on the character framework, apps, or first-party extensions (${name})`,
     );
   }
 }
@@ -83,6 +88,29 @@ for (const directory of extensionPackageDirs) {
     ) {
       violations.push(
         `${directory}/package.json: extension packages cannot depend on the character framework, apps, or other extensions (${name})`,
+      );
+    }
+  }
+}
+
+const examplePackageDirs = (
+  await Array.fromAsync(
+    new Bun.Glob("examples/*/package.json").scan({
+      cwd: workspaceRoot,
+    }),
+  )
+).map((manifest) => dirname(manifest));
+for (const directory of examplePackageDirs) {
+  const pkg = await readPackageJson(directory);
+  for (const name of dependencyNames(pkg)) {
+    if (
+      name.startsWith("@vokality/ragdoll-extension-") ||
+      name === "electron" ||
+      name === "@vokality/ragdoll" ||
+      name.startsWith("apps/")
+    ) {
+      violations.push(
+        `${directory}/package.json: example extensions cannot depend on the character framework, apps, Electron, or other extensions (${name})`,
       );
     }
   }
@@ -143,7 +171,8 @@ function checkChatImport(
   }
   if (
     (source === "apps/chat/electron/preload.ts" ||
-      source === "apps/chat/electron/extension-isolation/extension-preload.ts") &&
+      source ===
+        "apps/chat/electron/extension-isolation/extension-preload.ts") &&
     specifier !== "electron" &&
     target !== "apps/chat/shared/ipc.js"
   ) {
@@ -210,6 +239,7 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
       /<(button|input|textarea|select|datalist)(?=[\s/>])/g,
     )) {
       const element = match[1];
+      if (!element) continue;
       if (element === "select" || element === "datalist") {
         report(file, element, "Use the shared Select for cross-platform menus");
       } else if (!sharedControl) {
@@ -237,16 +267,49 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
     }
 
     if (
+      normalizedFile.startsWith("packages/ragdoll/src/variants/") &&
+      /^(react|react-dom)(\/|$)/.test(specifier)
+    ) {
+      report(
+        file,
+        specifier,
+        "character variants entrypoint must remain React-free",
+      );
+    }
+
+    if (
       normalizedFile.startsWith("packages/ragdoll-extensions/src/") &&
       (specifier.startsWith("@vokality/ragdoll-extension-") ||
+        specifier === "@vokality/ragdoll" ||
+        specifier.startsWith("@vokality/ragdoll/") ||
         specifier === "electron" ||
         target?.startsWith("apps/") ||
+        target === "packages/ragdoll" ||
+        target?.startsWith("packages/ragdoll/") ||
         target?.startsWith("packages/ragdoll-extension-"))
     ) {
       report(
         file,
         specifier,
-        "the extension framework cannot depend on apps or first-party extensions",
+        "the extension framework cannot depend on the character framework, apps, or first-party extensions",
+      );
+    }
+
+    if (
+      normalizedFile.startsWith("examples/") &&
+      (specifier.startsWith("@vokality/ragdoll-extension-") ||
+        specifier === "electron" ||
+        specifier === "@vokality/ragdoll" ||
+        specifier.startsWith("@vokality/ragdoll/") ||
+        target?.startsWith("apps/") ||
+        target === "packages/ragdoll" ||
+        target?.startsWith("packages/ragdoll/") ||
+        target?.startsWith("packages/ragdoll-extension-"))
+    ) {
+      report(
+        file,
+        specifier,
+        "example extensions cannot depend on the character framework, apps, Electron, or other extensions",
       );
     }
 
@@ -272,7 +335,10 @@ for await (const relativeFile of sourceGlob.scan({ cwd: workspaceRoot })) {
     if (
       normalizedFile.startsWith("packages/ragdoll-extensions/src/") &&
       !normalizedFile.startsWith("packages/ragdoll-extensions/src/ui/") &&
-      (specifier === "react" || specifier.startsWith("react/"))
+      (/^(react|react-dom)(\/|$)/.test(specifier) ||
+        specifier === "@phosphor-icons/react" ||
+        specifier.startsWith("@phosphor-icons/react/") ||
+        target?.startsWith("packages/ragdoll-extensions/src/ui/"))
     ) {
       report(
         file,

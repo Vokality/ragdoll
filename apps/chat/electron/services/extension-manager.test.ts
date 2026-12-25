@@ -1115,7 +1115,7 @@ describe("ExtensionManager built-in boundaries", () => {
         {
           descriptor: descriptor("oauth-built-in", ["tools"], {
             name: "OAuth built-in",
-            requiredCapabilities: ["oauth"],
+            requiredCapabilities: ["oauth", "config"],
             configSchema,
             oauth,
           }),
@@ -1124,7 +1124,7 @@ describe("ExtensionManager built-in boundaries", () => {
               id: "oauth-built-in",
               name: "OAuth built-in",
               version: "1.0.0",
-              requiredCapabilities: ["oauth"],
+              requiredCapabilities: ["oauth", "config"],
               onInitialize: (_context, environment) => {
                 receivedOAuth = Boolean(environment.oauth);
                 receivedConfig = Boolean(environment.config);

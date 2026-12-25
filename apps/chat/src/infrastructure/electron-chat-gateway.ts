@@ -43,9 +43,16 @@ export function createElectronChatGateway(api: ElectronAPI): ChatGateway {
       onStreamEnd,
       onConversationChanged,
     }: StreamingHandlers) {
-      api.onStreamingText(onText);
-      api.onStreamEnd(onStreamEnd);
-      api.onConversationChanged(onConversationChanged);
+      const unsubText = api.onStreamingText(onText);
+      const unsubEnd = api.onStreamEnd(onStreamEnd);
+      const unsubConversation = api.onConversationChanged(
+        onConversationChanged,
+      );
+      return () => {
+        unsubText();
+        unsubEnd();
+        unsubConversation();
+      };
     },
     onFunctionCall(callback) {
       return api.onFunctionCall(callback);

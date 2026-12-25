@@ -68,11 +68,19 @@ export interface AppHost {
 export class AppBridge {
   private started = false;
 
+  private readonly app: ConversationApp;
+  private readonly environment: AppEnvironment;
+  private readonly host: AppHost;
+
   constructor(
-    private readonly app: ConversationApp,
-    private readonly environment: AppEnvironment,
-    private readonly host: AppHost,
-  ) {}
+    app: ConversationApp,
+    environment: AppEnvironment,
+    host: AppHost,
+  ) {
+    this.app = app;
+    this.environment = environment;
+    this.host = host;
+  }
 
   /** Handle one message from the app's frame. */
   async receive(data: unknown): Promise<void> {
@@ -103,15 +111,20 @@ export class AppBridge {
     else this.host.send({ jsonrpc: "2.0", id, result });
   }
 
+  get isStarted(): boolean {
+    return this.started;
+  }
+
   /** Lets the app save its work before its frame goes away. */
-  close(reason: string): void {
-    if (this.started)
-      this.host.send({
-        jsonrpc: "2.0",
-        id: "teardown",
-        method: "ui/resource-teardown",
-        params: { reason },
-      });
+  close(reason: string): boolean {
+    if (!this.started) return false;
+    this.host.send({
+      jsonrpc: "2.0",
+      id: "teardown",
+      method: "ui/resource-teardown",
+      params: { reason },
+    });
+    return true;
   }
 
   private notified(method: string, params: unknown): void {

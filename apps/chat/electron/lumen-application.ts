@@ -104,19 +104,24 @@ export class LumenApplication {
   private readonly apiKeys;
   private readonly scheduledActions;
   private readonly notifications;
+  private readonly memorySummary;
   private readonly chat;
   private readonly conversationEvents;
   private readonly hostContext: HostContextService;
   private readonly stopObserving: () => void;
   private readonly messageBus: ExtensionMessageBus;
+  private readonly timers;
   private readonly unsubscribeConversationEvents: () => void;
   private disposeIpc: (() => Promise<void>) | null = null;
 
+  private readonly config: MainProcessConfig;
+
   private constructor(
-    private readonly config: MainProcessConfig,
+    config: MainProcessConfig,
     storage: StorageRepository,
     disabledExtensions: string[],
   ) {
+    this.config = config;
     this.storage = storage;
     this.conversationEvents = new ConversationEventService(storage, {
       createId: () => globalThis.crypto.randomUUID(),
@@ -146,13 +151,14 @@ export class LumenApplication {
         void this.chat.schedulePendingEventTurns();
       },
     );
-    const timers = createHostTimersCapability(
+    this.timers = createHostTimersCapability(
       (error) => console.error("A timer failed", error),
       (listener) =>
         this.hostContext.signals.lifecycle.subscribe((current, previous) => {
           if (current.wakeSequence !== previous.wakeSequence) listener();
         }),
     );
+    const timers = this.timers;
     this.oauthRedirects = new OAuthLoopbackService(
       config.oauth.callbackTimeoutMs,
       timers,
@@ -301,7 +307,7 @@ export class LumenApplication {
       this.attachments,
       this.references,
     );
-    const memorySummary = new MemorySummaryService(this.profile);
+    this.memorySummary = new MemorySummaryService(this.profile);
     this.chat = new ChatApplicationService(
       this.storage,
       this.materials,
@@ -312,7 +318,7 @@ export class LumenApplication {
           new PersonalAgent(
             storage,
             this.profile,
-            memorySummary,
+            this.memorySummary,
             this.experience,
             new ConnectionToolService(
               new WebToolService(
@@ -414,6 +420,7 @@ export class LumenApplication {
     this.oauthRedirects.destroy();
     await Promise.all([
       this.chat.destroy(),
+      this.memorySummary.destroy(),
       this.connections.destroy(),
       pendingIpc,
     ]);
@@ -422,6 +429,7 @@ export class LumenApplication {
     this.views.destroy();
     await this.extensions.destroy();
     this.sandbox.destroy();
+    this.timers.dispose();
   }
 
   private async initialize(): Promise<void> {

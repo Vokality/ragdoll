@@ -209,7 +209,8 @@ it("saves the task before asking for a time, and asks again if the answer has pa
       fields: { time: { default: "08:00" } },
     },
   });
-  expect(app.tasks()).toEqual([saved]);
+  expect(saved).toBeDefined();
+  expect(app.tasks()).toEqual([saved!]);
   expect(
     await answer({ date: "2026-12-25", time: "10:30", repeat: "weekly" }),
   ).toMatchObject({

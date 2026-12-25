@@ -1,7 +1,24 @@
 import { useCallback, useRef, useState, type FocusEvent } from "react";
 
+export interface PanelActionState {
+  run: (action: (() => void | Promise<void>) | undefined) => Promise<void>;
+  pending: boolean;
+  error: string;
+}
+
+export interface PendingControlAttributes {
+  "aria-busy"?: true;
+  "aria-disabled"?: true;
+}
+
+export interface ControlStateAttributes extends PendingControlAttributes {
+  disabled: boolean;
+  onFocus: () => void;
+  onBlur: (event: FocusEvent) => void;
+}
+
 /** Keeps a user action pending until it settles and exposes failures for retry. */
-export function usePanelAction() {
+export function usePanelAction(): PanelActionState {
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -29,7 +46,7 @@ export function usePanelAction() {
  * Marks a control whose action is still running. The native `disabled`
  * attribute would drop keyboard focus. `run` already ignores a second press.
  */
-export function pendingControl(pending: boolean) {
+export function pendingControl(pending: boolean): PendingControlAttributes {
   return pending ? { "aria-busy": true, "aria-disabled": true } : {};
 }
 
@@ -37,7 +54,10 @@ export function pendingControl(pending: boolean) {
  * For a control that can become unavailable because of its own action. It keeps
  * keyboard focus until the user moves on. The caller ignores presses meanwhile.
  */
-export function useControlState(disabled: boolean, pending: boolean) {
+export function useControlState(
+  disabled: boolean,
+  pending: boolean,
+): ControlStateAttributes {
   const [focused, setFocused] = useState(false);
   return {
     disabled: disabled && !focused,

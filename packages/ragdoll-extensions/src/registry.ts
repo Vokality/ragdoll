@@ -42,15 +42,18 @@ interface ToolEntry {
 }
 
 class RegistrationCleanupError extends AggregateError {
+  readonly cleanupError: unknown;
+
   constructor(
     extensionId: string,
     registrationError: unknown,
-    readonly cleanupError: unknown,
+    cleanupError: unknown,
   ) {
     super(
       [registrationError, cleanupError],
       `Extension '${extensionId}' registration and cleanup failed.`,
     );
+    this.cleanupError = cleanupError;
   }
 }
 
@@ -102,8 +105,11 @@ interface RegisteredExtension {
 class RegistryEventBus {
   private listeners: Map<RegistryEventType, Set<RegistryEventCallback>> =
     new Map();
+  private readonly onListenerError: (error: unknown) => void;
 
-  constructor(private readonly onListenerError: (error: unknown) => void) {}
+  constructor(onListenerError: (error: unknown) => void) {
+    this.onListenerError = onListenerError;
+  }
 
   on(
     eventType: RegistryEventType,
@@ -365,6 +371,7 @@ const DEFAULT_DEADLINES: ExtensionDeadlines = {
 };
 
 export class ExtensionRegistry {
+  private readonly dependencies: ExtensionRegistryDependencies;
   private readonly deadlines: ExtensionDeadlines;
   private readonly extensions = new Map<string, RegisteredExtension>();
   private readonly toolIndex = new Map<string, ToolEntry>();
@@ -374,9 +381,12 @@ export class ExtensionRegistry {
   private readonly eventBus: RegistryEventBus;
   private instanceCounter = 0;
   private readonly pendingRegistrations = new Map<string, Promise<void>>();
+  private readonly pendingUnregistrations = new Map<string, Promise<boolean>>();
+  private readonly activeToolCalls = new Map<string, Set<AbortController>>();
   private destroyed = false;
 
-  constructor(private readonly dependencies: ExtensionRegistryDependencies) {
+  constructor(dependencies: ExtensionRegistryDependencies) {
+    this.dependencies = dependencies;
     this.eventBus = new RegistryEventBus(dependencies.onListenerError);
     this.deadlines = { ...DEFAULT_DEADLINES, ...dependencies.deadlines };
   }
@@ -454,7 +464,7 @@ export class ExtensionRegistry {
       assertValidContribution(extensionId, contribution);
       this.ensureNoConflicts(extensionId, contribution);
 
-      if (existing) {
+      if (existing || this.pendingUnregistrations.has(extensionId)) {
         await this.unregister(extensionId).catch((error: unknown) => {
           // Too slow to stop is no reason to end up with neither version.
           if (!(error instanceof DeadlineError)) throw error;
@@ -479,9 +489,6 @@ export class ExtensionRegistry {
         capabilities,
       });
 
-      // Registered-event listeners may synchronously start another lifecycle
-      // operation. The activation reservation is no longer needed after commit.
-      this.pendingRegistrations.delete(extensionId);
       await this.emitCapabilityEvents(
         "capability:registered",
         extensionId,
@@ -516,39 +523,67 @@ export class ExtensionRegistry {
   }
 
   async unregister(extensionId: string): Promise<boolean> {
+    const inFlight = this.pendingUnregistrations.get(extensionId);
+    if (inFlight) {
+      return inFlight;
+    }
+
     const registered = this.extensions.get(extensionId);
     if (!registered) {
       return false;
     }
 
-    this.extensions.delete(extensionId);
-    registered.releaseSignals();
-    this.removeContributionIndices(extensionId, registered.contribution);
-    await this.emitCapabilityEvents(
-      "capability:removed",
-      extensionId,
-      registered.capabilities,
-    );
+    const operation = (async () => {
+      this.extensions.delete(extensionId);
+      this.abortActiveTools(
+        extensionId,
+        new Error(`Extension '${extensionId}' was unloaded.`),
+      );
+      registered.releaseSignals();
+      this.removeContributionIndices(extensionId, registered.contribution);
+      await this.emitCapabilityEvents(
+        "capability:removed",
+        extensionId,
+        registered.capabilities,
+      );
 
-    await this.eventBus.emit({
-      type: "extension:unregistered",
-      extensionId,
-      timestamp: Date.now(),
-    });
-    await this.eventBus.emit({
-      type: "tools:changed",
-      extensionId,
-      timestamp: Date.now(),
-    });
+      await this.eventBus.emit({
+        type: "extension:unregistered",
+        extensionId,
+        timestamp: Date.now(),
+      });
+      await this.eventBus.emit({
+        type: "tools:changed",
+        extensionId,
+        timestamp: Date.now(),
+      });
 
-    await deactivateExtension(
-      registered.extension,
-      registered.context,
-      registered.contribution,
-      this.deadlines.cleanupMs,
-    );
+      await deactivateExtension(
+        registered.extension,
+        registered.context,
+        registered.contribution,
+        this.deadlines.cleanupMs,
+      );
 
-    return true;
+      return true;
+    })();
+
+    this.pendingUnregistrations.set(extensionId, operation);
+    try {
+      return await operation;
+    } finally {
+      if (this.pendingUnregistrations.get(extensionId) === operation) {
+        this.pendingUnregistrations.delete(extensionId);
+      }
+    }
+  }
+
+  private abortActiveTools(extensionId: string, reason: Error): void {
+    const active = this.activeToolCalls.get(extensionId);
+    if (!active) return;
+    for (const controller of [...active]) {
+      controller.abort(reason);
+    }
   }
 
   private async activate(
@@ -761,6 +796,12 @@ export class ExtensionRegistry {
     const { toolMs, stoppedToolMs } = this.deadlines;
     const name = tool.definition.function.name;
     const expired = new AbortController();
+    let activeForExtension = this.activeToolCalls.get(extensionId);
+    if (!activeForExtension) {
+      activeForExtension = new Set();
+      this.activeToolCalls.set(extensionId, activeForExtension);
+    }
+    activeForExtension.add(expired);
     const signal = options.signal
       ? AbortSignal.any([options.signal, expired.signal])
       : expired.signal;
@@ -807,6 +848,10 @@ export class ExtensionRegistry {
         .finally(() => {
           clearTimeout(timer);
           signal.removeEventListener("abort", waitForStop);
+          activeForExtension.delete(expired);
+          if (activeForExtension.size === 0) {
+            this.activeToolCalls.delete(extensionId);
+          }
         });
     });
   }
@@ -862,6 +907,12 @@ export class ExtensionRegistry {
 
   async destroy(): Promise<void> {
     this.destroyed = true;
+    for (const extensionId of [...this.activeToolCalls.keys()]) {
+      this.abortActiveTools(
+        extensionId,
+        new Error("Extension registry was destroyed."),
+      );
+    }
     const registrations = await Promise.allSettled(
       this.pendingRegistrations.values(),
     );
@@ -875,8 +926,12 @@ export class ExtensionRegistry {
       }
     }
     // Together, so one extension that will not stop delays quitting only once.
+    const ids = new Set([
+      ...this.extensions.keys(),
+      ...this.pendingUnregistrations.keys(),
+    ]);
     const removals = await Promise.allSettled(
-      Array.from(this.extensions.keys(), (id) => this.unregister(id)),
+      Array.from(ids, (id) => this.unregister(id)),
     );
     for (const removal of removals) {
       if (removal.status === "rejected") errors.push(removal.reason);

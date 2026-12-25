@@ -1,7 +1,7 @@
 import type { RenderData } from "../../components/render-data";
 import { Paint, cream, gold, ink, pandaFur, teal } from "./paint";
 
-export function drawHuman(p: Paint, data: RenderData) {
+export function drawHuman(p: Paint, data: RenderData): void {
   const { hair, skin } = data.currentTheme.colors;
   const style = data.appearance.hairStyle;
   const hairFill = p.gradient(-98, -5, hair.light, hair.mid);
@@ -80,6 +80,14 @@ export function drawHuman(p: Paint, data: RenderData) {
       "#ffffff70",
       6,
     );
+  } else if (style === "short") {
+    p.path(
+      "M-77 2 Q-88 -54 -44 -82 Q0 -100 46 -80 Q88 -54 77 2 Q66 -26 42 -36 Q12 -48 -14 -46 Q-48 -44 -77 2Z",
+      hairFill,
+      ink,
+      3.5,
+    );
+    p.path("M-46 -56 Q-12 -74 36 -58", null, "#ffffff29", 6);
   } else {
     p.path(
       "M-79 7 Q-105 -34 -70 -61 L-87 -66 Q-72 -81 -47 -78 Q-38 -95 -9 -99 L-14 -86 C28 -108 74 -85 71 -57 Q94 -50 80 7 Q74 -19 49 -35 Q32 -23 2 -30 L14 -43 Q-10 -28 -46 -29 L-34 -41 Q-67 -40 -79 7Z",
@@ -102,7 +110,7 @@ export function drawHuman(p: Paint, data: RenderData) {
   }
 }
 
-export function drawRobot(p: Paint, data: RenderData) {
+export function drawRobot(p: Paint, data: RenderData): void {
   const { ctx } = p;
   const { id, colors } = data.currentTheme;
   const signal = id === "default" ? teal : colors.skin.mid;
@@ -139,7 +147,7 @@ export function drawRobot(p: Paint, data: RenderData) {
   p.mirror(() => p.oval(47, 54, 2.5, 2.5, "#57739c"));
 }
 
-export function drawPanda(p: Paint, data: RenderData) {
+export function drawPanda(p: Paint, data: RenderData): void {
   const fur = pandaFur(data.currentTheme).face;
   p.mirror(() => {
     p.path("M33 -54 Q74 -109 92 -87 Q106 -60 78 -17Z", cream, ink, 4);

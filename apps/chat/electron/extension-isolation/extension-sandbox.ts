@@ -15,7 +15,11 @@ import { basename, extname, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXTENSION_CONNECT_CHANNEL } from "../../shared/ipc.js";
 import { createRateLimit } from "../rate-limit.js";
-import { restrictNetwork } from "./extension-network.js";
+import {
+  restrictNetwork,
+  startExtensionEgressProxy,
+  type ExtensionEgressProxy,
+} from "./extension-network.js";
 import type { ExtensionCode, ExtensionProcess } from "./extension-process.js";
 import { findPackageFile } from "./package-files.js";
 
@@ -27,6 +31,7 @@ const PACKAGE_PREFIX = "/package/";
 const HEAP_LIMIT_MB = 256;
 const PROCESS_LIMIT_MB = 640;
 const MEASURE_MS = 500;
+const IDLE_MEASURE_MS = 2_000;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",
@@ -59,21 +64,38 @@ export class ExtensionSandbox {
   private readonly running = new Set<SandboxedProcess>();
   private readonly busy = new Set<SandboxedProcess>();
   private measuring: ReturnType<typeof setInterval> | undefined;
+  private measureIntervalMs = 0;
   private cachedMetrics:
-    | { at: number; metrics: readonly ProcessMetric[] }
-    | undefined;
+    { at: number; metrics: readonly ProcessMetric[] } | undefined;
   private runtime: Promise<Uint8Array<ArrayBuffer>> | undefined;
+  private egressProxy: Promise<ExtensionEgressProxy> | undefined;
+  private destroyed = false;
 
-  constructor(private readonly options: ExtensionSandboxOptions) {
+  private readonly options: ExtensionSandboxOptions;
+
+  constructor(options: ExtensionSandboxOptions) {
+    this.options = options;
     app.on("select-client-certificate", this.withholdCertificate);
   }
 
+  private getEgressProxy(): Promise<ExtensionEgressProxy> {
+    this.egressProxy ??= startExtensionEgressProxy();
+    return this.egressProxy;
+  }
+
   readonly start = (code: ExtensionCode): ExtensionProcess => {
+    if (this.destroyed) throw new Error("Extension sandbox is destroyed");
     const { packagePath } = code;
-    const owner =
-      this.packages.get(packagePath) ??
-      new PackageSession(packagePath, () => this.readRuntime());
-    this.packages.set(packagePath, owner);
+    let owner = this.packages.get(packagePath);
+    if (!owner) {
+      owner = new PackageSession(
+        packagePath,
+        () => this.readRuntime(),
+        () => this.getEgressProxy(),
+      );
+      this.packages.set(packagePath, owner);
+    }
+    owner.retain();
     const started = new SandboxedProcess(
       code,
       owner.session,
@@ -82,9 +104,15 @@ export class ExtensionSandbox {
       () => started.checkMemoryWith(this.getMetrics()),
     );
     this.running.add(started);
+    this.syncMeasureTimer();
     void started.ended.then(() => {
       this.running.delete(started);
-      this.updateBusy(started, false);
+      this.busy.delete(started);
+      this.syncMeasureTimer();
+      if (owner.release() === 0 && this.packages.get(packagePath) === owner) {
+        this.packages.delete(packagePath);
+        owner.dispose();
+      }
     });
     return started;
   };
@@ -92,13 +120,28 @@ export class ExtensionSandbox {
   private updateBusy(process: SandboxedProcess, isBusy: boolean): void {
     if (isBusy && this.running.has(process)) {
       this.busy.add(process);
-      this.measuring ??= setInterval(() => this.measureBusy(), MEASURE_MS);
-      return;
+    } else {
+      this.busy.delete(process);
     }
-    this.busy.delete(process);
-    if (this.busy.size === 0 && this.measuring) {
+    this.syncMeasureTimer();
+  }
+
+  private syncMeasureTimer(): void {
+    const desired =
+      this.running.size === 0
+        ? 0
+        : this.busy.size > 0
+          ? MEASURE_MS
+          : IDLE_MEASURE_MS;
+    if (desired === this.measureIntervalMs) return;
+    if (this.measuring) {
       clearInterval(this.measuring);
       this.measuring = undefined;
+    }
+    this.measureIntervalMs = desired;
+    if (desired > 0) {
+      this.measuring = setInterval(() => this.measureRunning(), desired);
+      this.measuring.unref();
     }
   }
 
@@ -110,10 +153,10 @@ export class ExtensionSandbox {
     return this.cachedMetrics.metrics;
   }
 
-  /** Samples active processes even during an endless loop that fills buffers. */
-  private measureBusy(): void {
+  /** Samples running processes so busy or idle off-heap allocations hit the cap promptly. */
+  private measureRunning(): void {
     const metrics = this.getMetrics();
-    for (const process of this.busy) process.checkMemoryWith(metrics);
+    for (const process of this.running) process.checkMemoryWith(metrics);
   }
 
   private readRuntime(): Promise<Uint8Array<ArrayBuffer>> {
@@ -138,30 +181,46 @@ export class ExtensionSandbox {
   };
 
   destroy(): void {
+    this.destroyed = true;
     app.off("select-client-certificate", this.withholdCertificate);
     if (this.measuring) {
       clearInterval(this.measuring);
       this.measuring = undefined;
+      this.measureIntervalMs = 0;
     }
     this.busy.clear();
-    for (const started of this.running) started.end();
-    for (const { session: used } of this.packages.values())
-      used.protocol.unhandle(EXTENSION_SCHEME);
+    for (const started of [...this.running]) started.end();
+    this.running.clear();
+    for (const owner of this.packages.values()) owner.dispose();
     this.packages.clear();
+    const proxy = this.egressProxy;
+    this.egressProxy = undefined;
+    if (proxy) {
+      void proxy.then((started) => started.close()).catch(() => undefined);
+    }
   }
 }
 
 /**
  * The browser session of one package, so none can use the sign-ins or cache of
- * another. Electron keeps it until the app quits, and each run gets the same.
+ * another. Reference-counted so uninstalled or stopped packages release hooks.
  */
 class PackageSession {
   readonly session: Session;
+  private readonly releaseNetwork: () => void;
+  private refs = 0;
+  private disposed = false;
+
+  private readonly packagePath: string;
+  private readonly readRuntime: () => Promise<Uint8Array<ArrayBuffer>>;
 
   constructor(
-    private readonly packagePath: string,
-    private readonly readRuntime: () => Promise<Uint8Array<ArrayBuffer>>,
+    packagePath: string,
+    readRuntime: () => Promise<Uint8Array<ArrayBuffer>>,
+    getEgressProxy: () => Promise<ExtensionEgressProxy>,
   ) {
+    this.packagePath = packagePath;
+    this.readRuntime = readRuntime;
     // Without "persist:" nothing of it reaches the disk.
     const created = session.fromPartition(`extension:${packagePath}`);
     created.protocol.handle(EXTENSION_SCHEME, (request) => this.serve(request));
@@ -171,8 +230,33 @@ class PackageSession {
     created.setPermissionCheckHandler(() => false);
     created.setDevicePermissionHandler(() => false);
     created.on("will-download", preventDefault);
-    restrictNetwork(created, `${EXTENSION_SCHEME}:`);
+    const proxyReady = getEgressProxy().then((proxy) =>
+      created.setProxy({
+        proxyRules: proxy.proxyRules,
+        proxyBypassRules: "<-loopback>",
+      }),
+    );
+    this.releaseNetwork = restrictNetwork(created, `${EXTENSION_SCHEME}:`, {
+      proxyReady,
+    });
     this.session = created;
+  }
+
+  retain(): void {
+    this.refs += 1;
+  }
+
+  release(): number {
+    this.refs = Math.max(0, this.refs - 1);
+    return this.refs;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.releaseNetwork();
+    this.session.off("will-download", preventDefault);
+    this.session.protocol.unhandle(EXTENSION_SCHEME);
   }
 
   private async serve({ url, method }: Request): Promise<Response> {
@@ -228,13 +312,18 @@ class SandboxedProcess implements ExtensionProcess {
   private readonly channel = new MessageChannelMain();
   private finish: (reason?: Error) => void = () => {};
 
+  readonly setBusy: (busy: boolean) => void;
+  readonly checkMemory: () => void;
+
   constructor(
     code: ExtensionCode,
     extensionSession: Session,
     { preloadPath, reportError }: ExtensionSandboxOptions,
-    readonly setBusy: (busy: boolean) => void,
-    readonly checkMemory: () => void,
+    setBusy: (busy: boolean) => void,
+    checkMemory: () => void,
   ) {
+    this.setBusy = setBusy;
+    this.checkMemory = checkMemory;
     this.moduleUrl = packageUrl(code);
     this.view = new WebContentsView({
       webPreferences: {

@@ -14,9 +14,11 @@ export class ToolActivityService {
   private current: ToolActivity | null = null;
   private owner: string | null = null;
 
-  constructor(
-    private readonly publish: (activity: ToolActivity | null) => void,
-  ) {}
+  private readonly publish: (activity: ToolActivity | null) => void;
+
+  constructor(publish: (activity: ToolActivity | null) => void) {
+    this.publish = publish;
+  }
 
   snapshot(): ToolActivity | null {
     return this.current;

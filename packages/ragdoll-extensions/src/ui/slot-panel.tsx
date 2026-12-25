@@ -23,6 +23,7 @@ import {
   useId,
   type CSSProperties,
   type FormEvent,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { SLOT_ANSWER_MAX_LENGTH } from "../slot-actions.js";
@@ -82,7 +83,7 @@ const focusFallbacks = [
  * Renders as a bottom sheet with the slot's panel configuration.
  * The panel contract is serializable so it can cross process boundaries.
  */
-export function SlotPanel({ slot, onClose }: SlotPanelProps) {
+export function SlotPanel({ slot, onClose }: SlotPanelProps): ReactElement {
   const state = useSlotState(slot);
 
   return (
@@ -101,7 +102,7 @@ export function InlineSlotPanel({
   slot,
   onClose,
   resizable = false,
-}: SlotPanelProps & { resizable?: boolean }) {
+}: SlotPanelProps & { resizable?: boolean }): ReactElement {
   const [expanded, setExpanded] = useState(false);
   const sizeButton = useRef<HTMLButtonElement>(null);
   const dismiss = useCallback(() => {
@@ -184,7 +185,9 @@ export function InlineSlotPanel({
         }
       }}
     >
-      <style>{panelStyles}</style>
+      <style href="ragdoll-slot-panel" precedence="default">
+        {panelStyles}
+      </style>
       <PanelIcon value={slot.icon}>
         <SizeControl value={sizeControl}>
           <PanelContent panel={state.panel} onClose={onClose} />
@@ -204,14 +207,16 @@ export function EmbeddedPanel({
 }: {
   panel: PanelConfig;
   icon?: PresetIconName | null;
-}) {
+}): ReactElement {
   return (
     <section
       className="inline-slot-panel embedded-slot-panel"
       data-panel={panel.type}
       aria-label={panel.title}
     >
-      <style>{panelStyles}</style>
+      <style href="ragdoll-slot-panel" precedence="default">
+        {panelStyles}
+      </style>
       <PanelIcon value={icon}>
         <PanelContent panel={panel} />
       </PanelIcon>
@@ -427,7 +432,11 @@ interface SlotPanelBaseProps {
 /**
  * Base panel component that can be used directly with a panel config.
  */
-export function SlotPanelBase({ isOpen, onClose, panel }: SlotPanelBaseProps) {
+export function SlotPanelBase({
+  isOpen,
+  onClose,
+  panel,
+}: SlotPanelBaseProps): ReactElement | null {
   const [mounted, setMounted] = useState(isOpen);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -472,7 +481,9 @@ export function SlotPanelBase({ isOpen, onClose, panel }: SlotPanelBaseProps) {
 
   return (
     <>
-      <style>{panelStyles}</style>
+      <style href="ragdoll-slot-panel" precedence="default">
+        {panelStyles}
+      </style>
 
       {/* Sheet */}
       <dialog

@@ -34,7 +34,7 @@
     "preview": "bun run scripts/preview.ts",
     "electron": "bunx --bun --no-install electron .",
     "electron:dev": "bun run scripts/dev.ts",
-    "typecheck": "bun run ../../scripts/run-typescript.ts --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.electron.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.preload.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.browser-tests.json --noEmit && bun run ../../scripts/run-typescript.ts -p scripts/tsconfig.json --noEmit",
+    "typecheck": "bun run ../../scripts/run-typescript.ts --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.test.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.electron.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.preload.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.extension-page.json --noEmit && bun run ../../scripts/run-typescript.ts -p tsconfig.browser-tests.json --noEmit && bun run ../../scripts/run-typescript.ts -p scripts/tsconfig.json --noEmit",
     "lint": "bun run ../../scripts/run-js-bin.ts oxlint .",
     "test": "bun test ./src ./electron ./scripts",
     "clean": "bun run ../../scripts/clean.ts dist",

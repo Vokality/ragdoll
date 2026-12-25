@@ -16,7 +16,11 @@ export type ConnectionGateway = Pick<
   | "onConnectionsChanged"
 >;
 export class ConnectionManagementService {
-  constructor(private readonly api: ConnectionGateway) {}
+  private readonly api: ConnectionGateway;
+
+  constructor(api: ConnectionGateway) {
+    this.api = api;
+  }
   searchCatalog(search: CatalogSearch) {
     return this.api.searchConnectionCatalog(search);
   }

@@ -379,6 +379,7 @@ function FeatureTogglesSection({
               {canToggle ? (
                 <Switch
                   checked={!isDisabled}
+                  disabled={extensions.pendingOperations.has(extension.id)}
                   onCheckedChange={() => void extensions.toggle(extension.id)}
                   aria-label={extension.name}
                 />

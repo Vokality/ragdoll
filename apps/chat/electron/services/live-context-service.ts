@@ -17,12 +17,22 @@ export interface LiveContextExtensions extends ExtensionCardSource {
 
 /** Describes what the user can see right now, read fresh for every turn. */
 export class LiveContextService {
+  private readonly extensions: LiveContextExtensions;
+  private readonly cards: { getActive(): string | null };
+  private readonly apps: { getContexts(): LiveContextSource[] };
+  private readonly logger: ServiceLogger;
+
   constructor(
-    private readonly extensions: LiveContextExtensions,
-    private readonly cards: { getActive(): string | null },
-    private readonly apps: { getContexts(): LiveContextSource[] },
-    private readonly logger: ServiceLogger,
-  ) {}
+    extensions: LiveContextExtensions,
+    cards: { getActive(): string | null },
+    apps: { getContexts(): LiveContextSource[] },
+    logger: ServiceLogger,
+  ) {
+    this.extensions = extensions;
+    this.cards = cards;
+    this.apps = apps;
+    this.logger = logger;
+  }
 
   async describe(): Promise<string> {
     const channels = await this.channels();

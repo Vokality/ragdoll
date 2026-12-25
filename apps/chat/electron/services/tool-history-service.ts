@@ -50,7 +50,11 @@ function startedExecution(
 
 /** Durable execution history shared by user turns and extension-event turns. */
 export class ToolHistoryService implements AgentToolHistory {
-  constructor(private readonly storage: StorageRepository) {}
+  private readonly storage: StorageRepository;
+
+  constructor(storage: StorageRepository) {
+    this.storage = storage;
+  }
 
   async start(call: ToolCall, origin: ToolExecutionOrigin): Promise<string> {
     const entry = toolExecutionSchema.parse({

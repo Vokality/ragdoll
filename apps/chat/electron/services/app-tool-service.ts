@@ -60,10 +60,13 @@ const CARD_TOOLS: ToolDefinition[] = [
 
 /** Adds host presentation tools without contributing an extension or altering its tools. */
 export class AppToolService implements AgentToolService {
-  constructor(
-    private readonly extensions: AgentToolService,
-    private readonly cards: ExtensionCardService,
-  ) {}
+  private readonly extensions: AgentToolService;
+  private readonly cards: ExtensionCardService;
+
+  constructor(extensions: AgentToolService, cards: ExtensionCardService) {
+    this.extensions = extensions;
+    this.cards = cards;
+  }
 
   getTools(): readonly ToolDefinition[] {
     const extensionTools = this.extensions.getTools();

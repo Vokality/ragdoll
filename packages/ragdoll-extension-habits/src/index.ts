@@ -43,10 +43,10 @@ const WEEKDAYS = [
   "saturday",
   "sunday",
 ] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
 const weekday = z.enum(WEEKDAYS);
-export type Weekday = z.infer<typeof weekday>;
 const frequency = z.enum(["daily", "weekdays", "weekends"]);
-export type HabitSchedule = z.infer<typeof frequency> | Weekday[];
+export type HabitSchedule = "daily" | "weekdays" | "weekends" | Weekday[];
 
 const DAY_BY_INDEX: readonly Weekday[] = [
   "sunday",
@@ -115,14 +115,29 @@ const scheduleProperty: ToolPropertySchema = {
     'Either "daily", "weekdays", "weekends", or specific days such as ["monday", "wednesday", "friday"].',
 };
 const title = z.string().trim().min(1).max(72);
-const habitSchema = z.strictObject({
+export interface Habit {
+  id: string;
+  name: string;
+  schedule: HabitSchedule;
+  started: string;
+  days: string[];
+}
+const habitSchema: z.ZodType<Habit> = z.strictObject({
   id: z.uuid(),
   name: title,
   schedule: habitScheduleSchema,
   started: z.iso.date(),
   days: z.array(z.iso.date()),
 });
-type Habit = z.infer<typeof habitSchema>;
+export interface HabitProgress {
+  id: string;
+  name: string;
+  schedule: HabitSchedule;
+  due: boolean;
+  checked: boolean;
+  streak: number;
+  week: number;
+}
 const stateSchema = z.strictObject({
   habits: z.array(habitSchema).max(100),
   reminder: reminderSchema,
@@ -131,7 +146,7 @@ function due(habit: Pick<Habit, "schedule">, date: Date): boolean {
   const day = DAY_BY_INDEX[date.getDay()];
   return day !== undefined && scheduleDays(habit.schedule).includes(day);
 }
-export function progress(habit: Habit, date = new Date()) {
+export function progress(habit: Habit, date: Date = new Date()): HabitProgress {
   const today = localDay(date);
   const cursor = new Date(date);
   const completed = new Set(habit.days);
@@ -331,15 +346,18 @@ async function createRuntime(
     }
     if (detail) {
       const custom = Array.isArray(detail.schedule);
-      const presetItems: ListPanelItem[] = frequency.options.map((schedule) => ({
-        id: detail.id + "-" + schedule,
-        label: schedule.charAt(0).toUpperCase() + schedule.slice(1),
-        status: detail.schedule === schedule ? "success" : "default",
-        actionLabel: detail.schedule === schedule ? "Selected" : "Set schedule",
-        onClick: async () => {
-          await change(detail.id, (h) => ({ ...h, schedule }));
-        },
-      }));
+      const presetItems: ListPanelItem[] = frequency.options.map(
+        (schedule) => ({
+          id: detail.id + "-" + schedule,
+          label: schedule.charAt(0).toUpperCase() + schedule.slice(1),
+          status: detail.schedule === schedule ? "success" : "default",
+          actionLabel:
+            detail.schedule === schedule ? "Selected" : "Set schedule",
+          onClick: async () => {
+            await change(detail.id, (h) => ({ ...h, schedule }));
+          },
+        }),
+      );
       const items: ListPanelItem[] = custom
         ? [
             {
@@ -452,8 +470,7 @@ async function createRuntime(
   const slot = createSlotState(card(), (error) =>
     host.logger?.error(String(error)),
   );
-  function render() {
-    slot.replaceState(card());
+  function publishSummary() {
     const { habits, label, remaining } = report();
     host.dailyActivity?.publish?.(
       habits.length
@@ -466,7 +483,11 @@ async function createRuntime(
         : null,
     );
   }
-  render();
+  function render() {
+    slot.replaceState(card());
+    publishSummary();
+  }
+  publishSummary();
   store.subscribe(render);
   const midnight = watchLocalTime(host, 0, render);
   const stop = scheduleReminder(

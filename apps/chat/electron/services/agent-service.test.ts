@@ -89,7 +89,11 @@ class ScriptedResponseSession implements AgentResponseSession {
   readonly toolNames: string[][] = [];
   readonly messages: ModelInput[][] = [];
 
-  constructor(private readonly rounds: (ResponseRound | Error)[]) {}
+  private readonly rounds: (ResponseRound | Error)[];
+
+  constructor(rounds: (ResponseRound | Error)[]) {
+    this.rounds = rounds;
+  }
 
   async respond(
     request: Parameters<AgentResponseSession["respond"]>[0],

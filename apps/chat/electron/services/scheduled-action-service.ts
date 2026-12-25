@@ -41,14 +41,22 @@ export class ScheduledActionService {
   /** Runs the user already knows are stuck. */
   private readonly reported = new Set<string>();
 
+  private readonly storage: StorageRepository;
+  private readonly host: Pick<
+    ExtensionHostEnvironment,
+    "timers" | "lifecycle" | "logger"
+  >;
+  private readonly dependencies: ScheduledActionDependencies;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly host: Pick<
-      ExtensionHostEnvironment,
-      "timers" | "lifecycle" | "logger"
-    >,
-    private readonly dependencies: ScheduledActionDependencies,
-  ) {}
+    storage: StorageRepository,
+    host: Pick<ExtensionHostEnvironment, "timers" | "lifecycle" | "logger">,
+    dependencies: ScheduledActionDependencies,
+  ) {
+    this.storage = storage;
+    this.host = host;
+    this.dependencies = dependencies;
+  }
 
   /** Begin watching the clock, and queue what came due while Lumen was closed. */
   async start(): Promise<void> {

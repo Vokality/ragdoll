@@ -445,14 +445,27 @@ export type SerializedGridPanelConfig = Omit<
   actions?: SerializedPanelAction[];
 };
 
-/** Cards panel data with executable callbacks removed. */
-export type SerializedCardsPanelConfig = Omit<
-  CardsPanelConfig,
+/** Cards panel data (front phase) safe to send across a process boundary. */
+export type SerializedCardsPanelFront = Omit<
+  CardsPanelFront,
   "actions" | "onSubmitAnswer"
 > & {
   actions?: SerializedPanelAction[];
   canSubmit: boolean;
 };
+
+/** Cards panel data (revealed phase) safe to send across a process boundary. */
+export type SerializedCardsPanelRevealed = Omit<
+  CardsPanelRevealed,
+  "actions" | "onSubmitAnswer"
+> & {
+  actions?: SerializedPanelAction[];
+  canSubmit: false;
+};
+
+/** Cards panel data with executable callbacks removed. */
+export type SerializedCardsPanelConfig =
+  SerializedCardsPanelFront | SerializedCardsPanelRevealed;
 
 /** Panel data safe to send across a process boundary. */
 export type SerializedCanvasPanelConfig = Omit<CanvasPanelConfig, "actions"> & {
@@ -535,14 +548,31 @@ function canSubmitCardsAnswer(panel: CardsPanelConfig): boolean {
   );
 }
 
+function isFrontCardsPanel(panel: CardsPanelConfig): panel is CardsPanelFront {
+  return panel.card.face === "front";
+}
+
 function serializeCardsPanel(
   panel: CardsPanelConfig,
 ): SerializedCardsPanelConfig {
-  const { onSubmitAnswer: _onSubmitAnswer, actions, ...rest } = panel;
+  const actions = panel.actions?.map(serializeAction);
+  if (isFrontCardsPanel(panel)) {
+    const {
+      onSubmitAnswer: _onSubmitAnswer,
+      actions: _actions,
+      ...rest
+    } = panel;
+    return {
+      ...rest,
+      actions,
+      canSubmit: canSubmitCardsAnswer(panel),
+    };
+  }
+  const { onSubmitAnswer: _onSubmitAnswer, actions: _actions, ...rest } = panel;
   return {
     ...rest,
-    actions: actions?.map(serializeAction),
-    canSubmit: canSubmitCardsAnswer(panel),
+    actions,
+    canSubmit: false,
   };
 }
 
@@ -706,16 +736,36 @@ export function createDerivedSlotState<TSource>(
 ): SlotStateStore {
   const { getSourceState, subscribeToSource, deriveState } = options;
 
-  // Version number that increments on each subscription notification
+  // Track active subscribers and source reference so unsubscribed reads always
+  // reflect source mutations while subscribed reads remain referentially stable
+  // for useSyncExternalStore.
   let version = 0;
   let cachedVersion = -1;
+  let subscriberCount = 0;
+  let hasCachedSource = false;
+  let cachedSourceState: TSource | undefined;
   let cachedSlotState: SlotState | undefined;
 
-  // getState must return a stable reference for useSyncExternalStore
   const getState = (): SlotState => {
-    if (version !== cachedVersion || cachedSlotState === undefined) {
+    if (subscriberCount > 0) {
+      if (version !== cachedVersion || cachedSlotState === undefined) {
+        cachedVersion = version;
+        cachedSourceState = getSourceState();
+        hasCachedSource = true;
+        cachedSlotState = deriveState(cachedSourceState);
+      }
+      return cachedSlotState;
+    }
+
+    const sourceState = getSourceState();
+    if (
+      !hasCachedSource ||
+      !Object.is(sourceState, cachedSourceState) ||
+      cachedSlotState === undefined
+    ) {
+      cachedSourceState = sourceState;
+      hasCachedSource = true;
       cachedVersion = version;
-      const sourceState = getSourceState();
       cachedSlotState = deriveState(sourceState);
     }
     return cachedSlotState;
@@ -724,10 +774,21 @@ export function createDerivedSlotState<TSource>(
   return {
     getState,
     subscribe(callback: SlotStateCallback): () => void {
-      return subscribeToSource(() => {
+      if (subscriberCount === 0) {
+        version++;
+      }
+      subscriberCount++;
+      let active = true;
+      const unsubscribe = subscribeToSource(() => {
         version++;
         callback();
       });
+      return () => {
+        if (!active) return;
+        active = false;
+        subscriberCount--;
+        unsubscribe();
+      };
     },
   };
 }

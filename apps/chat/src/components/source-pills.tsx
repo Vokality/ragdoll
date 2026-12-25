@@ -10,25 +10,24 @@ export function SourcePills({
 }: {
   sources: readonly SourceCitation[];
 }) {
-  const safeSources = sources.filter(
-    (source) => sourceCitationSchema.safeParse(source).success,
-  );
+  const safeSources: { source: SourceCitation; url: URL }[] = [];
+  for (const source of sources) {
+    if (!sourceCitationSchema.safeParse(source).success) continue;
+    safeSources.push({ source, url: new URL(source.url) });
+  }
   if (!safeSources.length) return null;
   return (
     <div className="source-pills" aria-label="Sources">
-      {safeSources.map((source) => (
+      {safeSources.map(({ source, url }) => (
         <a
           key={source.url}
           className="source-pill"
           href={source.url}
           target="_blank"
           rel="noopener noreferrer"
-          title={`${source.title} — ${new URL(source.url).hostname}`}
+          title={`${source.title} — ${url.hostname}`}
         >
-          <SourceIcon
-            key={new URL(source.url).origin}
-            origin={new URL(source.url).origin}
-          />
+          <SourceIcon key={url.origin} hostname={url.hostname} />
           <span>{source.title}</span>
           <Icon name="external" size={10} />
         </a>
@@ -37,14 +36,14 @@ export function SourcePills({
   );
 }
 
-function SourceIcon({ origin }: { origin: string }) {
+function SourceIcon({ hostname }: { hostname: string }) {
   const [failed, setFailed] = useState(false);
   return failed ? (
     <Icon name="globe" size={12} />
   ) : (
     <img
       className="source-favicon"
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(new URL(origin).hostname)}&sz=32`}
+      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=32`}
       width="14"
       height="14"
       alt=""

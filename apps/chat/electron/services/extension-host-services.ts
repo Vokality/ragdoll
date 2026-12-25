@@ -57,9 +57,14 @@ export interface ExtensionHostServicesConfig {
 export class ExtensionHostServices {
   private readonly oauthManagers = new Map<string, OAuthManager>();
   private readonly configManagers = new Map<string, ConfigManager>();
+  private readonly extensionTimers = new Map<string, () => void>();
   private readonly daily = new DailyActivityService();
 
-  constructor(private readonly config: ExtensionHostServicesConfig) {}
+  private readonly config: ExtensionHostServicesConfig;
+
+  constructor(config: ExtensionHostServicesConfig) {
+    this.config = config;
+  }
 
   async initializePackage(info: ExtensionPackageDescriptor): Promise<void> {
     if (info.configSchema) {
@@ -162,27 +167,34 @@ export class ExtensionHostServices {
       ipc: grant("ipc", builtIn && requested.has("ipc"), () =>
         this.config.messageBus.forExtension(extensionId),
       ),
-      timers: grant(
-        "timers",
-        requested.has("timers"),
-        () => this.config.timers,
+      timers: grant("timers", requested.has("timers"), () =>
+        this.createScopedTimers(extensionId),
       ),
       scheduler: grant("scheduler", requested.has("scheduler"), () =>
         createHostSchedulerCapability(this.config.timers),
       ),
-      oauth: grant("oauth", Boolean(packageInfo?.oauth), () =>
-        packageInfo?.oauth
-          ? this.getOrCreateOAuthManager(
-              extensionId,
-              packageInfo.oauth,
-              packageInfo.configSchema,
-            )
-          : undefined,
+      oauth: grant(
+        "oauth",
+        Boolean(packageInfo?.oauth) && requested.has("oauth"),
+        () =>
+          packageInfo?.oauth
+            ? this.getOrCreateOAuthManager(
+                extensionId,
+                packageInfo.oauth,
+                packageInfo.configSchema,
+              )
+            : undefined,
       ),
-      config: grant("config", Boolean(packageInfo?.configSchema), () =>
-        packageInfo?.configSchema
-          ? this.getOrCreateConfigManager(extensionId, packageInfo.configSchema)
-          : undefined,
+      config: grant(
+        "config",
+        Boolean(packageInfo?.configSchema) && requested.has("config"),
+        () =>
+          packageInfo?.configSchema
+            ? this.getOrCreateConfigManager(
+                extensionId,
+                packageInfo.configSchema,
+              )
+            : undefined,
       ),
     };
   }
@@ -253,11 +265,13 @@ export class ExtensionHostServices {
   }
 
   releaseRuntime(extensionId: string): void {
+    this.extensionTimers.get(extensionId)?.();
+    this.extensionTimers.delete(extensionId);
     this.daily.release(extensionId);
   }
 
   evict(extensionId: string): void {
-    this.daily.release(extensionId);
+    this.releaseRuntime(extensionId);
     this.configManagers.get(extensionId)?.destroy();
     this.configManagers.delete(extensionId);
     this.oauthManagers.get(extensionId)?.destroy();
@@ -265,12 +279,53 @@ export class ExtensionHostServices {
   }
 
   destroy(): void {
+    for (const dispose of this.extensionTimers.values()) dispose();
+    this.extensionTimers.clear();
     for (const manager of this.oauthManagers.values()) manager.destroy();
     for (const manager of this.configManagers.values()) manager.destroy();
     this.oauthManagers.clear();
     this.configManagers.clear();
     this.config.messageBus.clear();
     this.daily.destroy();
+  }
+
+  private createScopedTimers(extensionId: string): HostTimersCapability {
+    this.extensionTimers.get(extensionId)?.();
+    const base = this.config.timers;
+    const handles = new Map<unknown, "timeout" | "interval">();
+    const clearHandle = (handle: unknown): void => {
+      const kind = handles.get(handle);
+      if (!kind) return;
+      handles.delete(handle);
+      if (kind === "interval") base.clearInterval(handle);
+      else base.clearTimeout(handle);
+    };
+    const scoped: HostTimersCapability = {
+      onResume: base.onResume,
+      setTimeout(callback, delayMs) {
+        const handle = base.setTimeout(() => {
+          handles.delete(handle);
+          callback();
+        }, delayMs);
+        handles.set(handle, "timeout");
+        return handle;
+      },
+      clearTimeout: clearHandle,
+      setInterval(callback, intervalMs) {
+        const handle = base.setInterval(callback, intervalMs);
+        handles.set(handle, "interval");
+        return handle;
+      },
+      clearInterval: clearHandle,
+    };
+    this.extensionTimers.set(extensionId, () => {
+      for (const [handle, kind] of handles) {
+        if (kind === "interval") base.clearInterval(handle);
+        else base.clearTimeout(handle);
+      }
+      handles.clear();
+    });
+    return scoped;
   }
 
   /** An extension can only point a notification at one of its own cards. */

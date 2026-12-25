@@ -90,49 +90,88 @@ export class OAuthManager implements HostOAuthCapability {
   private readonly listeners = new Set<OAuthStateListener>();
   private refreshTimer: unknown | null = null;
   private refreshPromise: Promise<void> | null = null;
+  private initializing: Promise<void> | null = null;
+  private sessionGeneration = 0;
+  private unsubscribeResume: (() => void) | undefined;
   private authorizationCompletion: Promise<void> | null = null;
   private pendingAuthorization: PendingAuthorization | null = null;
   private initialized = false;
   private readonly lifetime = new AbortController();
   private authorizationAttempt: symbol | null = null;
 
-  constructor(private readonly config: OAuthManagerConfig) {}
+  private readonly config: OAuthManagerConfig;
 
-  async initialize(): Promise<void> {
-    this.lifetime.signal.throwIfAborted();
-    if (this.initialized) return;
-    this.initialized = true;
+  constructor(config: OAuthManagerConfig) {
+    this.config = config;
+    this.unsubscribeResume = config.timers.onResume?.(() => {
+      this.handleResume();
+    });
+  }
 
-    try {
-      const tokens = await this.config.loadTokens();
-      this.lifetime.signal.throwIfAborted();
-      this.tokens = tokens;
-      if (!this.tokens) return;
-
-      if (!this.isExpired(this.tokens)) {
-        this.setState({
-          status: "connected",
-          isAuthenticated: true,
-          expiresAt: this.tokens.expiresAt,
-          error: undefined,
-        });
-        this.scheduleTokenRefresh();
-        return;
-      }
-
+  private handleResume(): void {
+    if (this.lifetime.signal.aborted || !this.tokens) return;
+    if (this.isExpired(this.tokens, TOKEN_EXPIRY_SKEW_MS)) {
       if (this.tokens.refreshToken) {
-        // App startup awaits this method before opening a window, so the
-        // network refresh runs behind it. Token requests join the same
-        // refresh, and a failure records and announces itself.
+        void this.refreshAccessToken().catch((error) => {
+          this.log("error", "OAuth token refresh on resume failed", error);
+        });
+      } else {
         this.setState({ status: "expired", isAuthenticated: false });
-        void this.refreshAccessToken().catch(() => undefined);
-        return;
       }
-
-      this.setState({ status: "expired", isAuthenticated: false });
-    } catch (error) {
-      if (!this.lifetime.signal.aborted) this.fail(error);
+      return;
     }
+    this.scheduleTokenRefresh();
+  }
+
+  initialize(): Promise<void> {
+    this.lifetime.signal.throwIfAborted();
+    if (this.initialized) return this.initializing ?? Promise.resolve();
+    this.initialized = true;
+    const generation = this.sessionGeneration;
+
+    const task = (async () => {
+      try {
+        const tokens = await this.config.loadTokens();
+        this.lifetime.signal.throwIfAborted();
+        if (generation !== this.sessionGeneration) return;
+        this.tokens = tokens;
+        if (!this.tokens) return;
+
+        if (!this.isExpired(this.tokens)) {
+          this.setState({
+            status: "connected",
+            isAuthenticated: true,
+            expiresAt: this.tokens.expiresAt,
+            error: undefined,
+          });
+          this.scheduleTokenRefresh();
+          return;
+        }
+
+        if (this.tokens.refreshToken) {
+          // App startup awaits this method before opening a window, so the
+          // network refresh runs behind it. Token requests join the same
+          // refresh, and a failure records and announces itself.
+          this.setState({ status: "expired", isAuthenticated: false });
+          void this.refreshAccessToken().catch(() => undefined);
+          return;
+        }
+
+        this.setState({ status: "expired", isAuthenticated: false });
+      } catch (error) {
+        if (
+          !this.lifetime.signal.aborted &&
+          generation === this.sessionGeneration
+        ) {
+          this.fail(error);
+        }
+      }
+    })();
+    this.initializing = task;
+    void task.finally(() => {
+      if (this.initializing === task) this.initializing = null;
+    });
+    return task;
   }
 
   getState(): OAuthState {
@@ -235,8 +274,10 @@ export class OAuthManager implements HostOAuthCapability {
   }
 
   async disconnect(): Promise<void> {
+    this.sessionGeneration += 1;
     this.clearRefreshTimer();
     this.cancelPendingAuthorization();
+    await this.initializing?.catch(() => undefined);
     await this.authorizationCompletion?.catch(() => undefined);
     await this.refreshPromise?.catch(() => undefined);
     this.clearRefreshTimer();
@@ -259,6 +300,9 @@ export class OAuthManager implements HostOAuthCapability {
   }
 
   destroy(): void {
+    this.sessionGeneration += 1;
+    this.unsubscribeResume?.();
+    this.unsubscribeResume = undefined;
     this.lifetime.abort(new Error("OAuth manager was destroyed"));
     this.clearRefreshTimer();
     this.cancelPendingAuthorization();
@@ -485,15 +529,21 @@ export class OAuthManager implements HostOAuthCapability {
   }
 }
 
+const oauthErrorBodySchema = z.object({
+  error: z.string().optional(),
+  error_description: z.string().optional(),
+});
+
 async function readOAuthError(response: Response): Promise<string> {
   const body = await response.text();
   if (!body) return response.statusText || "unknown error";
   try {
-    const parsed = JSON.parse(body) as {
-      error?: string;
-      error_description?: string;
-    };
-    return parsed.error_description ?? parsed.error ?? "unknown error";
+    const raw: unknown = JSON.parse(body);
+    const parsed = oauthErrorBodySchema.safeParse(raw);
+    if (!parsed.success) return "unknown error";
+    return (
+      parsed.data.error_description ?? parsed.data.error ?? "unknown error"
+    );
   } catch {
     return "provider returned a non-JSON error";
   }

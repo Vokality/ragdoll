@@ -1,6 +1,7 @@
 interface OnScreenItem<State> {
   state: State;
   listeners: Set<() => void>;
+  loadVersion: number;
 }
 
 export interface OnScreenSource<State> {
@@ -10,7 +11,9 @@ export interface OnScreenSource<State> {
   /** Hears about changes while anything is on screen. Returns how to stop. */
   listen(): () => void;
   /** Whether a load that just finished may replace what an item shows now. */
-  canReplace(current: State): boolean;
+  canReplace(current: State, next: State): boolean;
+  /** Whether `reload()` should re-fetch this item. Defaults to true. */
+  shouldReload?: (current: State) => boolean;
 }
 
 /** State of items in the conversation, loaded and kept while on screen. */
@@ -18,7 +21,11 @@ export class OnScreenStore<State> {
   private readonly items = new Map<string, OnScreenItem<State>>();
   private stopListening: (() => void) | null = null;
 
-  constructor(private readonly source: OnScreenSource<State>) {}
+  private readonly source: OnScreenSource<State>;
+
+  constructor(source: OnScreenSource<State>) {
+    this.source = source;
+  }
 
   get(id: string): State {
     return this.items.get(id)?.state ?? this.source.initial;
@@ -28,7 +35,11 @@ export class OnScreenStore<State> {
     this.stopListening ??= this.source.listen();
     let item = this.items.get(id);
     if (!item) {
-      item = { state: this.source.initial, listeners: new Set() };
+      item = {
+        state: this.source.initial,
+        listeners: new Set(),
+        loadVersion: 0,
+      };
       this.items.set(id, item);
       void this.load(id);
     }
@@ -48,6 +59,7 @@ export class OnScreenStore<State> {
   set(id: string, state: State): void {
     const item = this.items.get(id);
     if (!item) return;
+    item.loadVersion += 1;
     item.state = state;
     for (const listener of item.listeners) listener();
   }
@@ -55,14 +67,21 @@ export class OnScreenStore<State> {
   async load(id: string): Promise<void> {
     const item = this.items.get(id);
     if (!item) return;
+    const version = (item.loadVersion += 1);
     const state = await this.source.load(id);
-    if (this.items.get(id) === item && this.source.canReplace(item.state))
+    if (
+      this.items.get(id) === item &&
+      item.loadVersion === version &&
+      this.source.canReplace(item.state, state)
+    ) {
       this.set(id, state);
+    }
   }
 
-  /** Load every item again that a new result may replace. */
+  /** Load every item again whose state is eligible for reload. */
   reload(): void {
-    for (const [id, { state }] of this.items)
-      if (this.source.canReplace(state)) void this.load(id);
+    for (const [id, { state }] of this.items) {
+      if (this.source.shouldReload?.(state) ?? true) void this.load(id);
+    }
   }
 }

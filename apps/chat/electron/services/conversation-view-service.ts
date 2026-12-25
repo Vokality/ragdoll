@@ -45,12 +45,22 @@ interface OpenView {
 export class ConversationViewService {
   private readonly views = new Map<string, OpenView>();
 
+  private readonly storage: StorageRepository;
+  private readonly extensions: ExtensionViewSource;
+  private readonly changed: (change: ConversationViewChange) => void;
+  private readonly logger: ServiceLogger;
+
   constructor(
-    private readonly storage: StorageRepository,
-    private readonly extensions: ExtensionViewSource,
-    private readonly changed: (change: ConversationViewChange) => void,
-    private readonly logger: ServiceLogger,
-  ) {}
+    storage: StorageRepository,
+    extensions: ExtensionViewSource,
+    changed: (change: ConversationViewChange) => void,
+    logger: ServiceLogger,
+  ) {
+    this.storage = storage;
+    this.extensions = extensions;
+    this.changed = changed;
+    this.logger = logger;
+  }
 
   async getState(id: string): Promise<SerializedSlotState | null> {
     const view = await this.open(id);

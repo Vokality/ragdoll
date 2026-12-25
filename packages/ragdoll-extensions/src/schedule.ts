@@ -2,26 +2,35 @@ import { z } from "zod";
 import { localDay } from "./daily-activity.js";
 import type { ExtensionHostEnvironment } from "./types/host-environment.js";
 
-export const localDateSchema = z.iso.date("Choose a date");
+export const localDateSchema: z.ZodISODate = z.iso.date("Choose a date");
 /** Hours and minutes on a 24-hour clock, such as 15:00. */
-export const localTimeSchema = z.iso.time({
+export const localTimeSchema: z.ZodISOTime = z.iso.time({
   precision: -1,
   error: "Choose a time",
 });
-export const repeatSchema = z.enum(["daily", "weekdays", "weekly"]);
-export type Repeat = z.infer<typeof repeatSchema>;
+export type Repeat = "daily" | "weekdays" | "weekly";
+export const repeatSchema: z.ZodEnum<{
+  readonly daily: "daily";
+  readonly weekdays: "weekdays";
+  readonly weekly: "weekly";
+}> = z.enum(["daily", "weekdays", "weekly"]);
+
+export interface Schedule {
+  readonly date: string;
+  readonly time: string;
+  readonly repeat?: Repeat;
+}
 
 /**
  * One occurrence in the device's own time, and how it repeats. Local values keep
  * 3 pm at 3 pm after a time zone or daylight saving change. Weekly schedules
  * repeat on the weekday of `date`.
  */
-export const scheduleSchema = z.strictObject({
+export const scheduleSchema: z.ZodType<Schedule> = z.strictObject({
   date: localDateSchema,
   time: localTimeSchema,
   repeat: repeatSchema.optional(),
 });
-export type Schedule = Readonly<z.infer<typeof scheduleSchema>>;
 
 /** The instant this occurrence is due. A time skipped by daylight saving moves later. */
 export function scheduledAt({ date, time }: Schedule): number {
@@ -66,16 +75,18 @@ export function occurrenceAfter(
   schedule: Schedule,
   after: number,
 ): Schedule | undefined {
-  if (!schedule.repeat)
-    return scheduledAt(schedule) > after ? schedule : undefined;
+  const baseAt = scheduledAt(schedule);
+  if (!Number.isFinite(after) || !Number.isFinite(baseAt)) return undefined;
+  if (!schedule.repeat) return baseAt > after ? schedule : undefined;
   const earliest = localDay(new Date(after));
   let date = schedule.date > earliest ? schedule.date : earliest;
-  for (;;) {
+  for (let steps = 0; steps < 366; steps++) {
     const occurrence = { ...schedule, date };
     if (repeatsOn(schedule, date) && scheduledAt(occurrence) > after)
       return occurrence;
     date = addDays(date, 1);
   }
+  return undefined;
 }
 
 /** The most recent occurrence that has come due, skipping any older ones. */
@@ -83,12 +94,14 @@ export function latestOccurrence(
   schedule: Schedule,
   now: number,
 ): Schedule | undefined {
-  if (scheduledAt(schedule) > now) return undefined;
+  const baseAt = scheduledAt(schedule);
+  if (!Number.isFinite(now) || !Number.isFinite(baseAt)) return undefined;
+  if (baseAt > now) return undefined;
   if (!schedule.repeat) return schedule;
   for (
-    let date = localDay(new Date(now));
-    date > schedule.date;
-    date = addDays(date, -1)
+    let date = localDay(new Date(now)), steps = 0;
+    date > schedule.date && steps < 366;
+    date = addDays(date, -1), steps++
   ) {
     const occurrence = { ...schedule, date };
     if (repeatsOn(schedule, date) && scheduledAt(occurrence) <= now)
@@ -162,7 +175,13 @@ export function watchDeadline(
     cancel?.();
     cancel = undefined;
     const deadline = next();
-    if (stopped || deadline === undefined || !timers) return;
+    if (
+      stopped ||
+      deadline === undefined ||
+      !Number.isFinite(deadline) ||
+      !timers
+    )
+      return;
     const delay = Math.min(deadline - Date.now(), LONGEST_WAIT_MS);
     const handle = timers.setTimeout(refresh, Math.max(delay, least));
     cancel = () => timers.clearTimeout(handle);
@@ -187,7 +206,12 @@ export function watchDeadline(
   function refresh() {
     if (stopped || claiming) return;
     const deadline = next();
-    if (deadline !== undefined && deadline <= Date.now()) void claimDue();
+    if (
+      deadline !== undefined &&
+      Number.isFinite(deadline) &&
+      deadline <= Date.now()
+    )
+      void claimDue();
     else wait(0);
   }
 

@@ -34,10 +34,13 @@ export const connectionCredentialsSchema = z.strictObject({
 export type ConnectionCredentials = z.infer<typeof connectionCredentialsSchema>;
 
 export class ConnectionCredentialRepository {
-  constructor(
-    private readonly storage: StorageRepository,
-    private readonly encryption: EncryptionService,
-  ) {}
+  private readonly storage: StorageRepository;
+  private readonly encryption: EncryptionService;
+
+  constructor(storage: StorageRepository, encryption: EncryptionService) {
+    this.storage = storage;
+    this.encryption = encryption;
+  }
   async load(id: string): Promise<ConnectionCredentials> {
     const encrypted = (await this.storage.read()).connectionCredentials[id];
     if (!encrypted) return {};

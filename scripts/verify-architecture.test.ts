@@ -43,6 +43,36 @@ it.each([
     "must remain React-free",
   ],
   [
+    "packages/ragdoll-extensions/src/slots.ts",
+    `import { createPortal } from "react-dom";`,
+    "must remain React-free",
+  ],
+  [
+    "packages/ragdoll-extensions/src/slots.ts",
+    `import { Star } from "@phosphor-icons/react";`,
+    "must remain React-free",
+  ],
+  [
+    "packages/ragdoll-extensions/src/slots.ts",
+    `import { useSlotState } from "./ui/hooks.js";`,
+    "must remain React-free",
+  ],
+  [
+    "packages/ragdoll-extensions/src/registry.ts",
+    `import "@vokality/ragdoll";`,
+    "the extension framework cannot depend on",
+  ],
+  [
+    "packages/ragdoll/src/variants/built-ins.ts",
+    `import { useState } from "react";`,
+    "character variants entrypoint must remain React-free",
+  ],
+  [
+    "examples/extension-weather/src/index.ts",
+    `import "electron";`,
+    "example extensions cannot depend on",
+  ],
+  [
     "packages/ragdoll-extension-a/src/index.ts",
     `export { b } from "../../ragdoll-extension-b/src/index.js";`,
     "extension packages cannot depend on",

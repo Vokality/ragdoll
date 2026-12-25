@@ -58,6 +58,11 @@ async function run(): Promise<void> {
   await verifyProductionRenderer(preload, renderer, extensionPaths);
   await verifyProviderIpc(preload);
   await verifyChatIpc(preload);
+  const ignoredBrowserError =
+    "ResizeObserver loop completed with undelivered notifications.";
+  const allowConsoleErrors = new Set([
+    "apps/chat/tests/contained-failures.html",
+  ]);
   for (const page of browserPages) {
     const window = new BrowserWindow({
       // Linux still delivers hidden-window animation frames at 1 Hz despite
@@ -76,7 +81,9 @@ async function run(): Promise<void> {
     // A page that fails while loading never reports a result, only this.
     const errors: string[] = [];
     window.webContents.on("console-message", ({ level, message }) => {
-      if (level === "error") errors.push(message);
+      if (level === "error" && message !== ignoredBrowserError) {
+        errors.push(message);
+      }
     });
     const deadline = setTimeout(() => {
       console.error(`${page}: timed out after 30 seconds`, ...errors);
@@ -86,6 +93,11 @@ async function run(): Promise<void> {
       await window.loadURL(new URL(page, `${origin}/`).href);
       if (page === designSystemPage) {
         await verifyDesignSystem(window);
+        if (errors.length > 0) {
+          throw new Error(
+            `${page}: unexpected console error(s): ${errors.join(" | ")}`,
+          );
+        }
         console.log(
           "PASS: design system layout, nested menu keyboard navigation and focus restoration",
         );
@@ -100,21 +112,35 @@ async function run(): Promise<void> {
       }
       const result: unknown = await window.webContents.executeJavaScript(`
         new Promise((resolve, reject) => {
+          const cleanup = () => {
+            observer.disconnect();
+            window.removeEventListener("error", onError);
+          };
+          const onError = (event) => {
+            if (event.message === ${JSON.stringify(ignoredBrowserError)}) return;
+            cleanup();
+            reject(new Error(event.message));
+          };
           const read = () => {
             const result = document.getElementById("result")?.textContent ?? "";
             if (result.startsWith("PASS:") || result.startsWith("FAIL:")) {
-              observer.disconnect();
+              cleanup();
               resolve(result);
             }
           };
           const observer = new MutationObserver(read);
           observer.observe(document.body, {childList:true,subtree:true,characterData:true});
+          window.addEventListener("error", onError);
           read();
-          window.addEventListener("error", event => reject(new Error(event.message)), {once:true});
         })
       `);
       if (typeof result !== "string" || !result.startsWith("PASS:")) {
         throw new Error(`${page}: ${String(result)}`);
+      }
+      if (!allowConsoleErrors.has(page) && errors.length > 0) {
+        throw new Error(
+          `${page}: unexpected console error(s): ${errors.join(" | ")}`,
+        );
       }
       console.log(`${page}: ${result}`);
     } finally {

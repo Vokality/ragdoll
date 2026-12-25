@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { NewspaperIcon as BriefingGlyph } from "@phosphor-icons/react/dist/csr/Newspaper";
 import { TargetIcon as HabitGlyph } from "@phosphor-icons/react/dist/csr/Target";
 import { PlantIcon as SproutGlyph } from "@phosphor-icons/react/dist/csr/Plant";
@@ -35,60 +36,60 @@ function SlotGlyph({
   );
 }
 
-export function ChecklistIcon(props: IconProps) {
+export function ChecklistIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={ListChecksGlyph} />;
 }
-export function TimerIcon(props: IconProps) {
+export function TimerIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={TimerGlyph} />;
 }
-export function CalendarIcon(props: IconProps) {
+export function CalendarIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={CalendarBlankGlyph} />;
 }
-export function BellIcon(props: IconProps) {
+export function BellIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={BellGlyph} />;
 }
-export function SettingsIcon(props: IconProps) {
+export function SettingsIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={GearSixGlyph} />;
 }
-export function BookmarkIcon(props: IconProps) {
+export function BookmarkIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={BookmarkSimpleGlyph} />;
 }
-export function FlagIcon(props: IconProps) {
+export function FlagIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={FlagGlyph} />;
 }
-export function StarIcon(props: IconProps) {
+export function StarIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={StarGlyph} />;
 }
-export function MusicIcon(props: IconProps) {
+export function MusicIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={MusicNotesGlyph} />;
 }
-export function GridIcon(props: IconProps) {
+export function GridIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={GridFourGlyph} />;
 }
-export function CanvasIcon(props: IconProps) {
+export function CanvasIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={PaletteGlyph} />;
 }
-export function NotebookIcon(props: IconProps) {
+export function NotebookIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={NotebookGlyph} />;
 }
-export function CardsIcon(props: IconProps) {
+export function CardsIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={CardsThreeGlyph} />;
 }
-export function ListIcon(props: IconProps) {
+export function ListIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={ListBulletsGlyph} />;
 }
-export function GameIcon(props: IconProps) {
+export function GameIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={GameControllerGlyph} />;
 }
-export function ForecastIcon(props: IconProps) {
+export function ForecastIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={ForecastGlyph} />;
 }
-export function SproutIcon(props: IconProps) {
+export function SproutIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={SproutGlyph} />;
 }
-export function HabitIcon(props: IconProps) {
+export function HabitIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={HabitGlyph} />;
 }
-export function BriefingIcon(props: IconProps) {
+export function BriefingIcon(props: IconProps): ReactElement {
   return <SlotGlyph {...props} glyph={BriefingGlyph} />;
 }

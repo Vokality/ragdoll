@@ -22,10 +22,15 @@ export type ConversationPanel =
 export class ConversationPanelService {
   private readonly panels: OnScreenStore<ConversationPanel>;
 
+  private readonly api: ConversationPanelGateway;
+  private readonly reportError: (error: unknown) => void;
+
   constructor(
-    private readonly api: ConversationPanelGateway,
-    private readonly reportError: (error: unknown) => void,
+    api: ConversationPanelGateway,
+    reportError: (error: unknown) => void,
   ) {
+    this.api = api;
+    this.reportError = reportError;
     this.panels = new OnScreenStore({
       initial: { status: "loading" },
       load: (id) => this.read(id),

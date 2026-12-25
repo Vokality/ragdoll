@@ -1,6 +1,7 @@
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { slotActionRequestSchema } from "@vokality/ragdoll-extensions/slots";
 import {
+  configValuesSchema,
   marketplaceSelection,
   slotTargetSchema,
 } from "../../shared/extensions.js";
@@ -12,8 +13,6 @@ import type { IpcRegistrar } from "./registrar.js";
 
 const idSchema = z.string().min(1);
 const idsSchema = z.array(idSchema);
-const configValueSchema = z.union([z.string(), z.number(), z.boolean()]);
-const configValuesSchema = z.record(z.string(), configValueSchema);
 
 async function operation(
   callback: () => Promise<void>,

@@ -1,5 +1,10 @@
+export interface OperationQueue {
+  enqueue<T>(operation: () => T | Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
 /** Serialize operations within one activation, including reads that depend on preceding writes. */
-export function createOperationQueue() {
+export function createOperationQueue(): OperationQueue {
   let tail = Promise.resolve();
   let closed = false;
   function enqueue<T>(operation: () => T | Promise<T>): Promise<T> {

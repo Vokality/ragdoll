@@ -51,4 +51,4 @@ export const appContextSchema = z
   );
 export type AppContext = z.infer<typeof appContextSchema>;
 
-export const appResourceUriSchema = z.string().min(1).max(2_000);
+export const appResourceUriSchema = z.string().startsWith("ui://").max(2_000);

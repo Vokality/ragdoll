@@ -29,7 +29,11 @@ const toDegrees = (radians: number): number =>
 export class CharacterCommandService {
   private explicitReaction = false;
 
-  constructor(private readonly replyState: CharacterStateReply) {}
+  private readonly replyState: CharacterStateReply;
+
+  constructor(replyState: CharacterStateReply) {
+    this.replyState = replyState;
+  }
 
   react(controller: CharacterCommands, reaction: CharacterReaction): void {
     if (reaction === "working") {

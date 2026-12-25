@@ -142,7 +142,9 @@ it("supports custom weekday schedules from chat, preserves streaks across rest d
     },
   });
   const gymId = (created.data as { id: string }).id;
-  expect(panel().items?.[0]?.sublabel).toBe("Mon, Wed, Fri · Ready today · 0 in 7 days");
+  expect(panel().items?.[0]?.sublabel).toBe(
+    "Mon, Wed, Fri · Ready today · 0 in 7 days",
+  );
   await runTool("check_habit", { id: gymId, done: true });
 
   // Tuesday is a rest day: not due, check_habit rejects, streak preserved.
@@ -215,9 +217,7 @@ it("computes streaks and 7-day counts accurately for custom weekday habits", () 
     id: crypto.randomUUID(),
     name: "Gym",
     schedule: ["monday", "wednesday", "friday"] as (
-      | "monday"
-      | "wednesday"
-      | "friday"
+      "monday" | "wednesday" | "friday"
     )[],
     started: "2026-12-07",
     days: ["2026-12-07", "2026-12-09", "2026-12-11"],
@@ -362,12 +362,13 @@ it("edits specific days from the card form, rejects empty days, and persists acr
     .actions?.find((a) => a.label === "Pick days")
     ?.onClick();
   expect(second.formPanel().title).toBe("Habit days");
-  const [{ id }] = (
+  const [firstHabit] = (
     (await second.runTool("list_habits", {})).data as {
       habits: { id: string }[];
     }
   ).habits;
-  await second.runTool("remove_habit", { id });
+  if (!firstHabit) throw new Error("Expected a habit to remove");
+  await second.runTool("remove_habit", { id: firstHabit.id });
   expect(second.panel().title).toBe("Habit companion");
   expect(second.panel().items).toEqual([]);
   await second.stop?.();

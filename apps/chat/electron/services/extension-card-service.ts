@@ -14,10 +14,16 @@ export interface ExtensionCardSource {
 export class ExtensionCardService {
   private activeCard: string | null = null;
 
+  private readonly source: ExtensionCardSource;
+  private readonly onChange: (slotId: string | null) => void;
+
   constructor(
-    private readonly source: ExtensionCardSource,
-    private readonly onChange: (slotId: string | null) => void,
-  ) {}
+    source: ExtensionCardSource,
+    onChange: (slotId: string | null) => void,
+  ) {
+    this.source = source;
+    this.onChange = onChange;
+  }
 
   list(): Omit<SlotInfo, "instanceId">[] {
     return this.source

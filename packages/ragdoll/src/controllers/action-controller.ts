@@ -209,6 +209,18 @@ export class ActionController {
     this.bodyPose = settled ? BODY_AT_REST : next;
   }
 
+  /** Whether all active gestures, release tails, and body offsets are at rest. */
+  public isSettled(): boolean {
+    return (
+      this.actionState === null &&
+      this.releasingActions.length === 0 &&
+      this.headOffset.yaw === 0 &&
+      this.headOffset.pitch === 0 &&
+      this.headOffset.roll === 0 &&
+      this.bodyPose === BODY_AT_REST
+    );
+  }
+
   /**
    * Get the active action
    */

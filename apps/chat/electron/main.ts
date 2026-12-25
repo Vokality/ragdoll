@@ -10,10 +10,20 @@ import { reportFailedStart } from "./system-dialogs.js";
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 let application: LumenApplication | null = null;
 let initialization = Promise.resolve();
+let destroyed = false;
+
+async function destroyApplication(): Promise<void> {
+  if (destroyed || !application) return;
+  destroyed = true;
+  const current = application;
+  application = null;
+  await current.destroy();
+}
+
 const shutdown = new QuitCoordinator(
   async () => {
     await initialization;
-    await application?.destroy();
+    await destroyApplication();
   },
   () => app.quit(),
   (error) => reportFailure("Application shutdown failed", error),
@@ -35,10 +45,15 @@ if (!app.requestSingleInstanceLock()) {
   initialization = app
     .whenReady()
     .then(async () => {
+      if (shutdown.isQuitting) return;
       const config = createMainProcessConfig(app, moduleDirectory);
       app.dock?.setIcon(config.appIconPath);
-      application = await LumenApplication.create(config);
-      if (shutdown.isQuitting) return;
+      const created = await LumenApplication.create(config);
+      if (shutdown.isQuitting) {
+        await created?.destroy();
+        return;
+      }
+      application = created;
       if (!application) {
         app.quit();
         return;

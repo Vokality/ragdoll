@@ -85,7 +85,10 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
           visibleFacts={visibleFacts}
           onShowMore={() => setVisibleFacts((count) => count + 20)}
           onSubmit={submit}
-          onCancel={() => setEdit(null)}
+          onCancel={() => {
+            setEdit(null);
+            setError(null);
+          }}
           onReload={begin}
         />
       ) : (

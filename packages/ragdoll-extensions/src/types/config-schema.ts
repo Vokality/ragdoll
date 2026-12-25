@@ -13,81 +13,144 @@ import { formatDate, localDateSchema, localTimeSchema } from "../schedule.js";
 // JSON Config Schema (for package.json declarations)
 // =============================================================================
 
+export type ConfigField =
+  | {
+      type: "string";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: string;
+      secret?: boolean;
+      placeholder?: string;
+      minLength?: number;
+      maxLength?: number;
+    }
+  | {
+      type: "number";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: number;
+      secret?: boolean;
+      placeholder?: string;
+      min?: number;
+      max?: number;
+      step?: number;
+    }
+  | {
+      type: "boolean";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: boolean;
+    }
+  | {
+      type: "select";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: string;
+      options: Array<{
+        value: string;
+        label: string;
+      }>;
+    }
+  | {
+      type: "date";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: string;
+      min?: string;
+      max?: string;
+    }
+  | {
+      type: "time";
+      label: string;
+      description?: string;
+      required?: boolean;
+      default?: string;
+    };
+
 /**
  * JSON-serializable config field definition (for package.json)
  * This is parsed and converted to a Zod schema at runtime.
  */
-export const ConfigFieldSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("string"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: z.string().optional(),
-    secret: z.boolean().optional(),
-    placeholder: z.string().optional(),
-    minLength: z.number().optional(),
-    maxLength: z.number().optional(),
-  }),
-  z.object({
-    type: z.literal("number"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: z.number().optional(),
-    secret: z.boolean().optional(),
-    placeholder: z.string().optional(),
-    min: z.number().optional(),
-    max: z.number().optional(),
-    step: z.number().optional(),
-  }),
-  z.object({
-    type: z.literal("boolean"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: z.boolean().optional(),
-  }),
-  z.object({
-    type: z.literal("select"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: z.string().optional(),
-    options: z.array(
-      z.object({
-        value: z.string(),
-        label: z.string(),
-      }),
-    ),
-  }),
-  /** A calendar day, such as 2027-01-08. */
-  z.object({
-    type: z.literal("date"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: localDateSchema.optional(),
-    min: localDateSchema.optional(),
-    max: localDateSchema.optional(),
-  }),
-  /** A time on the device's clock, such as 15:00. */
-  z.object({
-    type: z.literal("time"),
-    label: z.string(),
-    description: z.string().optional(),
-    required: z.boolean().optional(),
-    default: localTimeSchema.optional(),
-  }),
-]);
-
-export type ConfigField = z.infer<typeof ConfigFieldSchema>;
+export const ConfigFieldSchema: z.ZodType<ConfigField> = z.discriminatedUnion(
+  "type",
+  [
+    z.object({
+      type: z.literal("string"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: z.string().optional(),
+      secret: z.boolean().optional(),
+      placeholder: z.string().optional(),
+      minLength: z.number().optional(),
+      maxLength: z.number().optional(),
+    }),
+    z.object({
+      type: z.literal("number"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: z.number().optional(),
+      secret: z.boolean().optional(),
+      placeholder: z.string().optional(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+      step: z.number().optional(),
+    }),
+    z.object({
+      type: z.literal("boolean"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: z.boolean().optional(),
+    }),
+    z.object({
+      type: z.literal("select"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: z.string().optional(),
+      options: z.array(
+        z.object({
+          value: z.string(),
+          label: z.string(),
+        }),
+      ),
+    }),
+    /** A calendar day, such as 2027-01-08. */
+    z.object({
+      type: z.literal("date"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: localDateSchema.optional(),
+      min: localDateSchema.optional(),
+      max: localDateSchema.optional(),
+    }),
+    /** A time on the device's clock, such as 15:00. */
+    z.object({
+      type: z.literal("time"),
+      label: z.string(),
+      description: z.string().optional(),
+      required: z.boolean().optional(),
+      default: localTimeSchema.optional(),
+    }),
+  ],
+);
 
 /**
  * Configuration schema - map of field names to field definitions
  */
-export const ConfigSchemaSchema = z.record(z.string(), ConfigFieldSchema);
-export type ConfigSchema = z.infer<typeof ConfigSchemaSchema>;
+export type ConfigSchema = Record<string, ConfigField>;
+export const ConfigSchemaSchema: z.ZodType<ConfigSchema> = z.record(
+  z.string(),
+  ConfigFieldSchema,
+);
 
 // =============================================================================
 // OAuth Configuration Types
@@ -103,7 +166,28 @@ const secureOAuthEndpointSchema = z
     message: "OAuth endpoints must use HTTPS",
   });
 
-export const OAuthConfigSchema = z.strictObject({
+export interface OAuthConfig {
+  /** Provider identifier (used in redirect URL) */
+  provider: string;
+  /** OAuth authorization endpoint URL */
+  authorizationUrl: string;
+  /** OAuth token exchange endpoint URL */
+  tokenUrl: string;
+  /** OAuth scopes to request */
+  scopes: string[];
+  /** Configuration field containing the public OAuth client ID */
+  clientIdConfigKey: string;
+  /** Fixed loopback callback port when required by the provider */
+  callbackPort?: number;
+  /** Native extension OAuth always uses PKCE */
+  pkce: true;
+  /** Additional authorization parameters */
+  additionalAuthParams?: Record<string, string>;
+  /** Additional token request parameters */
+  additionalTokenParams?: Record<string, string>;
+}
+
+export const OAuthConfigSchema: z.ZodType<OAuthConfig> = z.strictObject({
   /** Provider identifier (used in redirect URL) */
   provider: z.string(),
   /** OAuth authorization endpoint URL */
@@ -129,12 +213,18 @@ export const OAuthConfigSchema = z.strictObject({
   additionalTokenParams: z.record(z.string(), z.string()).optional(),
 });
 
-export type OAuthConfig = z.infer<typeof OAuthConfigSchema>;
+export interface OAuthTokens {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  scope?: string;
+  tokenType?: string;
+}
 
 /**
  * OAuth tokens schema
  */
-export const OAuthTokensSchema = z.object({
+export const OAuthTokensSchema: z.ZodType<OAuthTokens> = z.object({
   accessToken: z.string(),
   refreshToken: z.string().optional(),
   expiresAt: z.number().optional(),
@@ -142,32 +232,31 @@ export const OAuthTokensSchema = z.object({
   tokenType: z.string().optional(),
 });
 
-export type OAuthTokens = z.infer<typeof OAuthTokensSchema>;
+export type OAuthConnectionStatus =
+  "disconnected" | "connecting" | "connected" | "error" | "expired";
 
 /**
  * OAuth connection status
  */
-export const OAuthConnectionStatusSchema = z.enum([
-  "disconnected",
-  "connecting",
-  "connected",
-  "error",
-  "expired",
-]);
+export const OAuthConnectionStatusSchema: z.ZodType<OAuthConnectionStatus> =
+  z.enum(["disconnected", "connecting", "connected", "error", "expired"]);
 
-export type OAuthConnectionStatus = z.infer<typeof OAuthConnectionStatusSchema>;
+export interface OAuthState {
+  status: OAuthConnectionStatus;
+  isAuthenticated: boolean;
+  error?: string;
+  expiresAt?: number;
+}
 
 /**
  * OAuth state schema
  */
-export const OAuthStateSchema = z.object({
+export const OAuthStateSchema: z.ZodType<OAuthState> = z.object({
   status: OAuthConnectionStatusSchema,
   isAuthenticated: z.boolean(),
   error: z.string().optional(),
   expiresAt: z.number().optional(),
 });
-
-export type OAuthState = z.infer<typeof OAuthStateSchema>;
 
 // =============================================================================
 // Host OAuth Capability Types
@@ -282,11 +371,11 @@ export function configFieldToZod(
  */
 export function configSchemaToZod(
   schema: ConfigSchema,
-): z.ZodObject<Record<string, z.ZodTypeAny>> {
-  const shape: Record<string, z.ZodTypeAny> = {};
+): z.ZodObject<Record<string, z.ZodType>> {
+  const shape: Record<string, z.ZodType> = {};
 
   for (const [key, field] of Object.entries(schema)) {
-    let fieldSchema: z.ZodTypeAny = configFieldToZod(field);
+    let fieldSchema: z.ZodType = configFieldToZod(field);
 
     // Handle optional/required and defaults
     if (field.default !== undefined) {
@@ -302,6 +391,14 @@ export function configSchemaToZod(
   return z.object(shape);
 }
 
+function isConfigPrimitive(value: unknown): value is string | number | boolean {
+  return (
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "boolean"
+  );
+}
+
 /**
  * Validate config values against a config schema.
  * Returns { success: true, data } or { success: false, error }.
@@ -314,7 +411,13 @@ export function validateConfigValues(
   const result = zodSchema.safeParse(values);
 
   if (result.success) {
-    return { success: true, data: result.data as ConfigValues };
+    const data: ConfigValues = {};
+    for (const [key, value] of Object.entries(result.data)) {
+      if (isConfigPrimitive(value)) {
+        data[key] = value;
+      }
+    }
+    return { success: true, data };
   }
 
   // Format Zod errors into a readable message
@@ -354,11 +457,17 @@ export function applyConfigDefaults(
   schema: ConfigSchema,
   values: Record<string, unknown>,
 ): ConfigValues {
-  const result: ConfigValues = { ...values } as ConfigValues;
+  const result: ConfigValues = {};
 
   for (const [key, field] of Object.entries(schema)) {
-    if (result[key] === undefined && field.default !== undefined) {
-      result[key] = field.default as string | number | boolean;
+    const raw = values[key];
+    if (isConfigPrimitive(raw)) {
+      result[key] = raw;
+    } else if (
+      field.default !== undefined &&
+      isConfigPrimitive(field.default)
+    ) {
+      result[key] = field.default;
     }
   }
 

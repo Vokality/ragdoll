@@ -16,16 +16,25 @@ export interface ProviderAgentContext {
 
 /** Bind credentials and all model services once, before any work in a turn. */
 export class ProviderAgentFactory implements ConfiguredAgent {
+  private readonly credentials: {
+    getCredentials(): Promise<ProviderKey>;
+    provider(id: ProviderKey["provider"]): ModelProvider;
+  };
+  private readonly config: Omit<AgentModelConfig, "model">;
+  private readonly createRunner: (context: ProviderAgentContext) => AgentRunner;
+
   constructor(
-    private readonly credentials: {
+    credentials: {
       getCredentials(): Promise<ProviderKey>;
       provider(id: ProviderKey["provider"]): ModelProvider;
     },
-    private readonly config: Omit<AgentModelConfig, "model">,
-    private readonly createRunner: (
-      context: ProviderAgentContext,
-    ) => AgentRunner,
-  ) {}
+    config: Omit<AgentModelConfig, "model">,
+    createRunner: (context: ProviderAgentContext) => AgentRunner,
+  ) {
+    this.credentials = credentials;
+    this.config = config;
+    this.createRunner = createRunner;
+  }
 
   async create(): Promise<{ runner: AgentRunner; key: string }> {
     const { provider: id, key } = await this.credentials.getCredentials();

@@ -10,7 +10,8 @@ import type {
   ToolResultView,
 } from "./types.js";
 
-export const skySchema = z.enum([
+export type Sky = "clear" | "cloud" | "rain" | "storm" | "snow" | "fog";
+export const skySchema: z.ZodType<Sky> = z.enum([
   "clear",
   "cloud",
   "rain",
@@ -18,19 +19,26 @@ export const skySchema = z.enum([
   "snow",
   "fog",
 ]);
-export type Sky = z.infer<typeof skySchema>;
-export const dailySummarySchema = z.strictObject({
+export interface DailySummary {
+  readonly title: string;
+  readonly detail: string;
+  readonly sky?: Sky;
+  readonly night?: boolean;
+}
+export const dailySummarySchema: z.ZodType<DailySummary> = z.strictObject({
   title: z.string().min(1).max(60),
   detail: z.string().min(1).max(300),
   sky: skySchema.optional(),
   night: z.boolean().optional(),
 });
-export type DailySummary = Readonly<z.infer<typeof dailySummarySchema>>;
-export const milestoneSchema = z.strictObject({
+export interface Milestone {
+  readonly id: string;
+  readonly kind: "task" | "focus" | "review" | "habit";
+}
+export const milestoneSchema: z.ZodType<Milestone> = z.strictObject({
   id: z.string().min(1).max(160),
   kind: z.enum(["task", "focus", "review", "habit"]),
 });
-export type Milestone = Readonly<z.infer<typeof milestoneSchema>>;
 export interface HostDailyActivity {
   publish?(summary: DailySummary | null): void;
   celebrate?(event: Milestone): Promise<void>;
@@ -40,7 +48,7 @@ export interface HostDailyActivity {
 }
 
 /** Local civil dates remain stable across daylight saving transitions. */
-export function localDay(date = new Date()) {
+export function localDay(date: Date = new Date()): string {
   return [
     date.getFullYear(),
     String(date.getMonth() + 1).padStart(2, "0"),
@@ -59,7 +67,7 @@ export function watchLocalTime(
   host: ExtensionHostEnvironment,
   hour: number,
   reconcile: () => void,
-) {
+): () => void {
   let since = Date.now();
   const { stop } = watchDeadline(host, {
     next: () => {
@@ -86,14 +94,16 @@ export function validatedTool<T extends z.ZodType, R>(
   schema: T,
   execute: (args: z.output<T>, context: ToolExecutionContext) => Promise<R> | R,
   options: {
+    activity?: ExtensionTool["activity"];
     effect?: ToolEffect;
     confirmation?: (args: z.output<T>) => string;
     /** Show the finished call in the conversation. */
     view?: (data: R, args: z.output<T>) => ToolResultView | undefined;
   } = {},
 ): ExtensionTool {
-  const { effect, confirmation, view } = options;
+  const { activity, effect, confirmation, view } = options;
   return {
+    ...(activity !== undefined ? { activity } : {}),
     effect,
     ...(confirmation
       ? { confirmation: (args) => confirmation(schema.parse(args)) }

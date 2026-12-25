@@ -64,7 +64,11 @@ function check({ name, mediaType, data }: AttachmentUpload): void {
 export class AttachmentService {
   private readonly unsent = new Map<string, Attachment>();
 
-  constructor(private readonly files: AttachmentRepository) {}
+  private readonly files: AttachmentRepository;
+
+  constructor(files: AttachmentRepository) {
+    this.files = files;
+  }
 
   /** Rejects with a message for the user when the file cannot be used. */
   async add(upload: AttachmentUpload): Promise<Attachment> {

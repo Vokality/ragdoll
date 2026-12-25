@@ -43,6 +43,7 @@ import {
   FlashCardManager,
   isDurableFlashCardState,
   type DurableFlashCardState,
+  type FlashCardViewState,
   type Rating,
   type ReviewSummary,
 } from "./flash-card-manager.js";
@@ -224,8 +225,27 @@ function validateArguments<T>(
     return {
       valid: false,
       error: error instanceof Error ? error.message : String(error),
+      retryable: true,
     };
   }
+}
+
+function runParsed<T>(
+  parse: (args: Record<string, unknown>) => T,
+  args: Record<string, unknown>,
+  execute: (parsed: T) => Promise<ToolResult> | ToolResult,
+): Promise<ToolResult> | ToolResult {
+  let parsed: T;
+  try {
+    parsed = parse(args);
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+      retryable: true,
+    };
+  }
+  return execute(parsed);
 }
 
 const DECK_PARAMETERS = {
@@ -254,7 +274,8 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseAddDeck, args),
-      handler: (args) => handler.addDeck(parseAddDeck(args)),
+      handler: (args) =>
+        runParsed(parseAddDeck, args, (parsed) => handler.addDeck(parsed)),
     },
     {
       definition: {
@@ -279,9 +300,11 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseAddCard, args),
-      handler: (args) => handler.addCard(parseAddCard(args)),
+      handler: (args) =>
+        runParsed(parseAddCard, args, (parsed) => handler.addCard(parsed)),
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -293,6 +316,7 @@ export function createFlashCardTools(
       handler: () => handler.listDecks({}),
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -302,7 +326,8 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseDeck, args),
-      handler: (args) => handler.listCards(parseDeck(args)),
+      handler: (args) =>
+        runParsed(parseDeck, args, (parsed) => handler.listCards(parsed)),
     },
     {
       definition: {
@@ -321,7 +346,10 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseRenameDeck, args),
-      handler: (args) => handler.renameDeck(parseRenameDeck(args)),
+      handler: (args) =>
+        runParsed(parseRenameDeck, args, (parsed) =>
+          handler.renameDeck(parsed),
+        ),
     },
     {
       definition: {
@@ -346,7 +374,10 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseUpdateCard, args),
-      handler: (args) => handler.updateCard(parseUpdateCard(args)),
+      handler: (args) =>
+        runParsed(parseUpdateCard, args, (parsed) =>
+          handler.updateCard(parsed),
+        ),
     },
     {
       effect: "destructive",
@@ -363,7 +394,8 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseDeck, args),
-      handler: (args) => handler.removeDeck(parseDeck(args)),
+      handler: (args) =>
+        runParsed(parseDeck, args, (parsed) => handler.removeDeck(parsed)),
     },
     {
       effect: "destructive",
@@ -384,9 +416,11 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseCard, args),
-      handler: (args) => handler.removeCard(parseCard(args)),
+      handler: (args) =>
+        runParsed(parseCard, args, (parsed) => handler.removeCard(parsed)),
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -404,7 +438,10 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseDeckFilter, args),
-      handler: (args) => handler.listDueCards(parseDeckFilter(args)),
+      handler: (args) =>
+        runParsed(parseDeckFilter, args, (parsed) =>
+          handler.listDueCards(parsed),
+        ),
     },
     {
       definition: {
@@ -430,7 +467,10 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseStartReview, args),
-      handler: (args) => handler.startReview(parseStartReview(args)),
+      handler: (args) =>
+        runParsed(parseStartReview, args, (parsed) =>
+          handler.startReview(parsed),
+        ),
     },
     {
       definition: {
@@ -453,9 +493,13 @@ export function createFlashCardTools(
         },
       },
       validate: (args) => validateArguments(parseAnswer, args),
-      handler: (args) => handler.answerReviewCard(parseAnswer(args)),
+      handler: (args) =>
+        runParsed(parseAnswer, args, (parsed) =>
+          handler.answerReviewCard(parsed),
+        ),
     },
     {
+      effect: "read",
       definition: {
         type: "function",
         function: {
@@ -540,7 +584,7 @@ async function loadDurableState(
   logger: HostLoggerCapability,
 ): Promise<DurableFlashCardState> {
   const raw = await storage.read(DEFAULT_EXTENSION_ID, DEFAULT_STORAGE_KEY);
-  if (raw === undefined || raw === null) return EMPTY_DURABLE_STATE;
+  if (raw === undefined) return EMPTY_DURABLE_STATE;
   if (isDurableFlashCardState(raw)) return raw;
   logger.error(
     `[${DEFAULT_EXTENSION_ID}] Unsupported or corrupt flash card storage payload`,
@@ -565,7 +609,7 @@ function deriveSlotState(
     return {
       badge: dueCount || null,
       visible: true,
-      panel: deriveReviewPanel(manager, enqueue, publishReviewCompleted),
+      panel: deriveReviewPanel(manager, state, enqueue, publishReviewCompleted),
     };
   }
 
@@ -634,13 +678,13 @@ function deriveSlotState(
 
 function deriveReviewPanel(
   manager: FlashCardManager,
+  state: FlashCardViewState,
   enqueue: <T>(operation: () => Promise<T> | T) => Promise<T>,
   publishReviewCompleted: (
     summary: ReviewSummary,
     turnPolicy: "record-only" | "start-turn",
   ) => Promise<void>,
 ): CardsPanelConfig {
-  const state = manager.getState();
   const session = state.session;
   const card = manager.getCurrentCard();
   if (!card || !session.attemptId) {
@@ -800,6 +844,7 @@ async function createRuntime(
         kind: "review",
         id: summary.sessionId,
       });
+      if (disposed) return;
       const practice = summary.attempts.find((a) => !a.correct);
       recap = {
         id: `review-${summary.sessionId}`,
@@ -900,10 +945,7 @@ async function createRuntime(
   };
 
   const handler: FlashCardToolHandler = {
-    addDeck: async ({ name }) => {
-      const deck = await enqueue(() => manager.addDeck(name));
-      return { success: true, data: deck };
-    },
+    addDeck: ({ name }) => attempt(() => enqueue(() => manager.addDeck(name))),
     addCard: ({ deckId, front, back }) =>
       attempt(() => enqueue(() => manager.addCard(deckId, front, back))),
     listDecks: () => {
@@ -985,14 +1027,15 @@ async function createRuntime(
         return { ...checked, finished: toReviewEventPayload(summary) };
       }),
     getReviewState: () => ({ success: true, data: question() }),
-    endReview: async () => {
-      const summary = await enqueue(() => manager.endReview());
-      if (summary) {
-        // Agent is already mid-turn; keep history without nesting another turn.
-        await publishReviewCompleted(summary, "record-only");
-      }
-      return { success: true, data: summary };
-    },
+    endReview: () =>
+      attempt(async () => {
+        const summary = await enqueue(() => manager.endReview());
+        if (summary) {
+          // Agent is already mid-turn; keep history without nesting another turn.
+          await publishReviewCompleted(summary, "record-only");
+        }
+        return summary;
+      }),
   };
 
   const references: ExtensionReferenceProvider = {

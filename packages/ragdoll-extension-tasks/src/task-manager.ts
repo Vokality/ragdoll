@@ -80,11 +80,10 @@ export class TaskManager {
   private activeTaskId: string | null = null;
   private isExpanded: boolean = false;
   private listeners: Set<TaskEventCallback> = new Set();
+  private readonly dependencies: TaskManagerDependencies;
 
-  constructor(
-    initialState: TaskState,
-    private readonly dependencies: TaskManagerDependencies,
-  ) {
+  constructor(initialState: TaskState, dependencies: TaskManagerDependencies) {
+    this.dependencies = dependencies;
     this.loadState(initialState);
   }
 
@@ -113,7 +112,7 @@ export class TaskManager {
    */
   getState(): TaskState {
     return {
-      tasks: Array.from(this.tasks.values()),
+      tasks: Array.from(this.tasks.values(), (task) => ({ ...task })),
       activeTaskId: this.activeTaskId,
       isExpanded: this.isExpanded,
     };
@@ -123,7 +122,7 @@ export class TaskManager {
    * Get all tasks.
    */
   getTasks(): Task[] {
-    return Array.from(this.tasks.values());
+    return Array.from(this.tasks.values(), (task) => ({ ...task }));
   }
 
   /**
@@ -289,19 +288,20 @@ export class TaskManager {
     if (!task || task.status === "done") return null;
 
     // Also set status to in_progress if it was todo
+    let updated = task;
     if (task.status === "todo") {
-      task.status = "in_progress";
-      this.tasks.set(taskId, task);
+      updated = { ...task, status: "in_progress" };
+      this.tasks.set(taskId, updated);
     }
 
     const previousActiveId = this.activeTaskId;
     this.activeTaskId = taskId;
 
     if (previousActiveId !== taskId) {
-      this.emit("task:active-changed", task);
+      this.emit("task:active-changed", { ...updated });
     }
 
-    return task;
+    return { ...updated };
   }
 
   /**

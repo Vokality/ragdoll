@@ -1,7 +1,7 @@
 import type { HeadPose } from "../types";
 import { RagdollSkeleton } from "../models/ragdoll-skeleton";
 
-export const MAX_YAW = (35 * Math.PI) / 180;
+export const MAX_YAW: number = (35 * Math.PI) / 180;
 const MAX_PITCH = (20 * Math.PI) / 180;
 // Below this distance and speed the spring is visually at rest.
 const SETTLE_EPSILON = 1e-5;
@@ -74,6 +74,15 @@ export class HeadPoseController {
 
   public getPose(): HeadPose {
     return { ...this.currentPose };
+  }
+
+  public isSettled(): boolean {
+    return (
+      this.currentPose.yaw === this.targetPose.yaw &&
+      this.currentPose.pitch === this.targetPose.pitch &&
+      this.velocity.yaw === 0 &&
+      this.velocity.pitch === 0
+    );
   }
 
   private applyPose(pose: HeadPose): void {

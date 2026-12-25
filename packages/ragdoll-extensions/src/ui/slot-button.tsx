@@ -2,7 +2,7 @@
  * SlotButton - Renders an extension UI slot as a clickable button with badge.
  */
 
-import { createElement, type CSSProperties } from "react";
+import { createElement, type CSSProperties, type ReactElement } from "react";
 import { useSlotState } from "./hooks.js";
 import { getSlotIcon } from "./slot-icons.js";
 import type {
@@ -30,7 +30,7 @@ export function SlotButton({
   slot,
   isActive = false,
   onClick,
-}: SlotButtonProps) {
+}: SlotButtonProps): ReactElement | null {
   const state = useSlotState(slot);
 
   // Don't render if slot is not visible
@@ -76,7 +76,7 @@ export function SlotButtonStateless({
   badge?: number | string | null;
   isActive?: boolean;
   onClick?: () => void;
-}) {
+}): ReactElement {
   return (
     <SlotButtonView
       icon={icon}
@@ -111,7 +111,7 @@ function SlotButtonView({
 
   return (
     <>
-      <style>{`
+      <style href="ragdoll-slot-button" precedence="default">{`
         @keyframes slotButtonEnter {
           from {
             opacity: 0;

@@ -28,9 +28,13 @@ it("rejects malformed arguments before invoking domain handlers", async () => {
     if (!tool) throw new Error(`Missing tool: ${name}`);
     const validation = await tool.validate?.(args);
     expect(validation?.valid).toBe(false);
-    expect(() => tool.handler(args, toolContext("tasks"))).toThrow(
-      validation?.error,
-    );
+    expect(validation?.retryable).toBe(true);
+    const result = await tool.handler(args, toolContext("tasks"));
+    expect(result).toEqual({
+      success: false,
+      error: validation?.error,
+      retryable: true,
+    });
   }
   expect(writes()).toBe(before);
   await runtime.dispose?.();

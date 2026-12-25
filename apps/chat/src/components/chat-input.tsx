@@ -11,6 +11,7 @@ import type { SentMaterials } from "../domain/chat";
 import { DraftMaterialList } from "./draft-materials";
 import { MentionPopover } from "./mention-popover";
 import {
+  memo,
   useLayoutEffect,
   useImperativeHandle,
   type Ref,
@@ -68,7 +69,7 @@ interface ChatInputProps {
   placeholder: string;
 }
 
-export function ChatInput({
+export const ChatInput = memo(function ChatInput({
   ref,
   activeSlot,
   materials,
@@ -327,7 +328,7 @@ export function ChatInput({
       </p>
     </form>
   );
-}
+});
 
 const styles: Record<string, CSSProperties> = {
   form: {

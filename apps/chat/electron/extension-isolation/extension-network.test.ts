@@ -1,8 +1,12 @@
 import { expect, it } from "bun:test";
+import { connect, createServer } from "node:net";
 import {
   isLocalAddress,
   isPageHeader,
   isPublicUrl,
+  resolvePublicEndpoint,
+  restrictNetwork,
+  startExtensionEgressProxy,
 } from "./extension-network.js";
 
 it("recognizes this computer and the networks behind it", () => {
@@ -68,23 +72,139 @@ it("lets an extension reach the public internet only", async () => {
   ] as const)
     expect([url, await isPublicUrl(url, route(false))]).toEqual([url, allowed]);
 
-  // A name this computer cannot look up is left to the proxy, if there is one.
+  // Unresolved and empty DNS results fail closed by default, even behind a proxy.
   const unknown = "https://unknown.example.com/";
-  expect(await isPublicUrl(unknown, route(true))).toBe(true);
+  expect(await isPublicUrl(unknown, route(true))).toBe(false);
   expect(await isPublicUrl(unknown, route(false))).toBe(false);
+  expect(
+    await isPublicUrl(unknown, route(true), { allowUnresolvedViaProxy: true }),
+  ).toBe(true);
   expect(await isPublicUrl("https://localhost/", route(true))).toBe(false);
 
-  // Empty DNS results never pass as public without a proxy.
+  // Empty DNS results fail closed by default.
   const emptyRoute = (proxied: boolean) => ({
     addresses: async () => [],
     usesProxy: async () => proxied,
   });
-  expect(await isPublicUrl("https://empty.example.com/", emptyRoute(false))).toBe(
-    false,
+  expect(
+    await isPublicUrl("https://empty.example.com/", emptyRoute(false)),
+  ).toBe(false);
+  expect(
+    await isPublicUrl("https://empty.example.com/", emptyRoute(true)),
+  ).toBe(false);
+});
+
+it("resolves DNS once and blocks local or rebinding endpoints in the egress proxy", async () => {
+  expect(
+    await resolvePublicEndpoint("rebind.example", async () => [
+      { address: "93.184.216.34", family: 4 },
+      { address: "127.0.0.1", family: 4 },
+    ]),
+  ).toBeNull();
+  expect(
+    await resolvePublicEndpoint("public.example", async () => [
+      { address: "93.184.216.34", family: 4 },
+    ]),
+  ).toEqual({ address: "93.184.216.34", family: 4 });
+
+  const localTarget = createServer((socket) => socket.end("secret"));
+  await new Promise<void>((resolve) =>
+    localTarget.listen(0, "127.0.0.1", () => resolve()),
   );
-  expect(await isPublicUrl("https://empty.example.com/", emptyRoute(true))).toBe(
-    true,
+  const targetPort = (localTarget.address() as { port: number }).port;
+
+  let lookups = 0;
+  let dialed: { address: string; port: number } | undefined;
+  const proxy = await startExtensionEgressProxy({
+    lookup: async (hostname) => {
+      lookups += 1;
+      if (hostname === "local.example") {
+        return [{ address: "127.0.0.1", family: 4 }];
+      }
+      if (hostname === "rebind.example") {
+        return [{ address: "93.184.216.34", family: 4 }];
+      }
+      return [];
+    },
+    dial: (endpoint, port) => {
+      dialed = { address: endpoint.address, port };
+      // Simulate a socket that somehow lands on loopback — peer check must still reject!
+      return connect({ host: "127.0.0.1", port: targetPort });
+    },
+  });
+
+  const sendConnect = (authority: string): Promise<string> =>
+    new Promise((resolve) => {
+      const client = connect({ host: "127.0.0.1", port: proxy.port }, () => {
+        client.write(
+          `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`,
+        );
+      });
+      let data = "";
+      client.on("data", (chunk) => {
+        data += chunk.toString();
+      });
+      client.on("end", () => resolve(data));
+      client.on("close", () => resolve(data));
+    });
+
+  try {
+    expect(await sendConnect(`local.example:${targetPort}`)).toContain("403");
+    expect(dialed).toBeUndefined();
+
+    // Even if lookup returns a public IP, peer remoteAddress check catches loopback!
+    expect(await sendConnect(`rebind.example:${targetPort}`)).toContain("403");
+    expect(dialed).toEqual({ address: "93.184.216.34", port: targetPort });
+    expect(lookups).toBe(2);
+  } finally {
+    await proxy.close();
+    localTarget.close();
+  }
+});
+
+it("wires restrictNetwork hooks onto an Electron session and detaches cleanly", async () => {
+  type BeforeRequestHandler = (
+    details: { url: string },
+    callback: (response: { cancel?: boolean }) => void,
+  ) => void;
+  let beforeRequest: BeforeRequestHandler | null = null;
+  let beforeSendHeaders: unknown = null;
+  let headersReceived: unknown = null;
+  const fakeSession = {
+    resolveHost: async (hostname: string) => ({
+      endpoints:
+        hostname === "public.example"
+          ? [{ address: "93.184.216.34" }]
+          : [{ address: "127.0.0.1" }],
+    }),
+    resolveProxy: async () => "PROXY 10.0.0.1:8080",
+    webRequest: {
+      onBeforeRequest: (handler: BeforeRequestHandler | null) => {
+        beforeRequest = handler;
+      },
+      onBeforeSendHeaders: (handler: unknown) => {
+        beforeSendHeaders = handler;
+      },
+      onHeadersReceived: (handler: unknown) => {
+        headersReceived = handler;
+      },
+    },
+  };
+  const detach = restrictNetwork(
+    fakeSession as unknown as Parameters<typeof restrictNetwork>[0],
+    "lumen-extension:",
   );
+  const check = (url: string) =>
+    new Promise<{ cancel?: boolean }>((resolve) => {
+      beforeRequest?.({ url }, resolve);
+    });
+  expect(await check("lumen-extension://package/index.js")).toEqual({});
+  expect(await check("https://public.example/data")).toEqual({ cancel: false });
+  expect(await check("https://private.example/data")).toEqual({ cancel: true });
+  detach();
+  expect(beforeRequest).toBeNull();
+  expect(beforeSendHeaders).toBeNull();
+  expect(headersReceived).toBeNull();
 });
 
 it("leaves out what a page says about itself, but not what opens a socket", () => {

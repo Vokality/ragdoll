@@ -33,13 +33,24 @@ export class HostContextService {
   private reading = 0;
   private readonly stop: () => void;
 
+  private readonly sample: () => DeviceReading;
+  private readonly preferences: () => Promise<TransferPreferences>;
+  private readonly onPresentation: (value: HostPresentation) => void;
+  private readonly onFocus: (focused: boolean) => void;
+  private readonly onReconnect: () => void;
+
   constructor(
-    private readonly sample: () => DeviceReading,
-    private readonly preferences: () => Promise<TransferPreferences>,
-    private readonly onPresentation: (value: HostPresentation) => void,
-    private readonly onFocus: (focused: boolean) => void,
-    private readonly onReconnect: () => void,
+    sample: () => DeviceReading,
+    preferences: () => Promise<TransferPreferences>,
+    onPresentation: (value: HostPresentation) => void,
+    onFocus: (focused: boolean) => void,
+    onReconnect: () => void,
   ) {
+    this.sample = sample;
+    this.preferences = preferences;
+    this.onPresentation = onPresentation;
+    this.onFocus = onFocus;
+    this.onReconnect = onReconnect;
     this.refresh();
     this.stop = this.context.snapshot.subscribe((current, previous) => {
       const next = hostPresentation(current);

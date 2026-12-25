@@ -34,7 +34,7 @@ export class TurnResultBudget {
     this.remaining -= Math.min(text.length, limit);
     const shortError =
       result.error && result.error.length > ERROR_LIMIT
-        ? { error: `${result.error.slice(0, ERROR_LIMIT)}…` }
+        ? { error: `${startOfText(result.error, ERROR_LIMIT)}…` }
         : {};
     if (text.length <= limit) return { ...result, ...shortError };
     return {
@@ -42,7 +42,7 @@ export class TurnResultBudget {
       ...shortError,
       data: {
         incomplete: `This result was too long. Only the first ${limit} of ${text.length} characters are here. Ask the tool for less, or for one part at a time, if you need the rest.`,
-        start: text.slice(0, limit),
+        start: startOfText(text, limit),
       },
     };
   }

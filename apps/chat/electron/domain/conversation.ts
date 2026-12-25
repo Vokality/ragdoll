@@ -12,10 +12,7 @@ import {
   type ConversationInputItem,
 } from "../../shared/tool-input.js";
 import { conversationEventInputSchema } from "../../shared/conversation-event.js";
-import {
-  presetIconSchema,
-  scheduleSchema,
-} from "@vokality/ragdoll-extensions";
+import { presetIconSchema, scheduleSchema } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 
 export { conversationEventInputSchema };
@@ -172,16 +169,50 @@ export const conversationViewSchema = z.strictObject({
 });
 export type ConversationView = Readonly<z.infer<typeof conversationViewSchema>>;
 
-/** Saved entries never change in place. `replaceEntry` swaps in a new one. */
-export const conversationEntrySchema = z
-  .union([
-    conversationViewSchema,
-    conversationMessageSchema,
-    extensionConversationEventSchema,
-    appConversationEventSchema,
-    toolExecutionSchema,
-  ])
-  .readonly();
+type ConversationEntryValue =
+  | Readonly<z.infer<typeof conversationViewSchema>>
+  | Readonly<z.infer<typeof conversationMessageSchema>>
+  | Readonly<z.infer<typeof extensionConversationEventSchema>>
+  | Readonly<z.infer<typeof appConversationEventSchema>>
+  | Readonly<z.infer<typeof toolExecutionSchema>>;
+
+/**
+ * Saved entries never change in place. `replaceEntry` swaps in a new one.
+ * Dispatches directly on `kind` in O(1) instead of retrying a 5-branch union.
+ */
+export const conversationEntrySchema: z.ZodType<ConversationEntryValue> = z
+  .unknown()
+  .transform((raw, ctx): ConversationEntryValue => {
+    const kind =
+      raw && typeof raw === "object" ? Reflect.get(raw, "kind") : undefined;
+    const schema =
+      kind === "view"
+        ? conversationViewSchema
+        : kind === "extension-event"
+          ? extensionConversationEventSchema
+          : kind === "app-event"
+            ? appConversationEventSchema
+            : kind === "tool-execution"
+              ? toolExecutionSchema
+              : kind === undefined
+                ? conversationMessageSchema
+                : undefined;
+    if (!schema) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Unsupported conversation entry kind: ${String(kind)}`,
+      });
+      return z.NEVER;
+    }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({ ...issue });
+      }
+      return z.NEVER;
+    }
+    return parsed.data;
+  });
 
 export const pendingAgentTurnSchema = z.strictObject({
   triggerEventId: z.string().min(1),

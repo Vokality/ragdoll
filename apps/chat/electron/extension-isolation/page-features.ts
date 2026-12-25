@@ -159,10 +159,22 @@ function keepOnly(target: object, names: readonly string[]): void {
     if (!kept.has(name)) Reflect.deleteProperty(target, name);
 }
 
+export interface PageFeatureTargets {
+  globalObject: object;
+  documentObject: object;
+  navigatorPrototype: object;
+}
+
 /** Runs before any code of the extension, which cannot get anything back. */
-export function keepOnlySafeFeatures(): void {
+export function keepOnlySafeFeatures(
+  targets: PageFeatureTargets = {
+    globalObject: globalThis,
+    documentObject: document,
+    navigatorPrototype: Navigator.prototype,
+  },
+): void {
   // Browsers do not allow deleting `document`. Without a prototype it can do nothing.
-  Object.setPrototypeOf(document, null);
-  keepOnly(Navigator.prototype, NAVIGATOR);
-  keepOnly(globalThis, [...LANGUAGE, ...WEB]);
+  Object.setPrototypeOf(targets.documentObject, null);
+  keepOnly(targets.navigatorPrototype, NAVIGATOR);
+  keepOnly(targets.globalObject, [...LANGUAGE, ...WEB]);
 }

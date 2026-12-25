@@ -2,9 +2,10 @@
  * FlashCardManager - Decks, SRS scheduling, and ephemeral review sessions.
  */
 
+import { z } from "@vokality/ragdoll-extensions";
 import { SLOT_ANSWER_MAX_LENGTH } from "@vokality/ragdoll-extensions/slots";
 
-export function answerText(value: string) {
+export function answerText(value: string): string {
   const answer = value.trim().replace(/[\r\n]+/g, " ");
   if (!answer || answer.length > SLOT_ANSWER_MAX_LENGTH)
     throw new Error(
@@ -231,29 +232,60 @@ function gradeAnswer(answer: string, back: string): ReviewResult {
   };
 }
 
+const flashCardSchema = z.strictObject({
+  id: z.string().min(1),
+  front: z.string().min(1),
+  back: z.string().min(1),
+  dueAt: z.number().finite(),
+  intervalMs: z.number().finite().positive(),
+  ease: z.number().finite().min(1.3),
+});
+
+const flashDeckSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  cards: z.array(flashCardSchema),
+  createdAt: z.number().finite(),
+});
+
+const durableFlashCardStateSchema: z.ZodType<DurableFlashCardState> = z
+  .strictObject({
+    version: z.literal(FLASH_CARDS_STORAGE_VERSION),
+    decks: z.array(flashDeckSchema),
+  })
+  .superRefine((state, ctx) => {
+    const deckIds = new Set<string>();
+    const cardIds = new Set<string>();
+    for (let d = 0; d < state.decks.length; d++) {
+      const deck = state.decks[d]!;
+      if (deckIds.has(deck.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["decks", d, "id"],
+          message: `Duplicate deck id: ${deck.id}`,
+        });
+      } else {
+        deckIds.add(deck.id);
+      }
+      for (let c = 0; c < deck.cards.length; c++) {
+        const card = deck.cards[c]!;
+        if (cardIds.has(card.id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["decks", d, "cards", c, "id"],
+            message: `Duplicate card id: ${card.id}`,
+          });
+        } else {
+          cardIds.add(card.id);
+        }
+      }
+    }
+  });
+
 export function isDurableFlashCardState(
   value: unknown,
 ): value is DurableFlashCardState {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as DurableFlashCardState;
-  if (candidate.version !== FLASH_CARDS_STORAGE_VERSION) return false;
-  if (!Array.isArray(candidate.decks)) return false;
-  return candidate.decks.every(
-    (deck) =>
-      typeof deck?.id === "string" &&
-      typeof deck?.name === "string" &&
-      typeof deck?.createdAt === "number" &&
-      Array.isArray(deck.cards) &&
-      deck.cards.every(
-        (card) =>
-          typeof card?.id === "string" &&
-          typeof card?.front === "string" &&
-          typeof card?.back === "string" &&
-          typeof card?.dueAt === "number" &&
-          typeof card?.intervalMs === "number" &&
-          typeof card?.ease === "number",
-      ),
-  );
+  return durableFlashCardStateSchema.safeParse(value).success;
 }
 
 export class FlashCardManager {
@@ -262,11 +294,13 @@ export class FlashCardManager {
   private pending = false;
   private saved: DurableFlashCardState | null = null;
   private listeners = new Set<FlashCardEventCallback>();
+  private readonly dependencies: FlashCardManagerDependencies;
 
   constructor(
     initialState: DurableFlashCardState,
-    private readonly dependencies: FlashCardManagerDependencies,
+    dependencies: FlashCardManagerDependencies,
   ) {
+    this.dependencies = dependencies;
     this.loadDurable(initialState);
     this.markSaved();
   }
@@ -349,7 +383,10 @@ export class FlashCardManager {
     return this.getDurableState().decks;
   }
 
-  countDueCards(deckId?: string, now = this.dependencies.now()): number {
+  countDueCards(
+    deckId?: string,
+    now: number = this.dependencies.now(),
+  ): number {
     const decks = deckId
       ? this.durable.decks.filter((deck) => deck.id === deckId)
       : this.durable.decks;
@@ -360,7 +397,10 @@ export class FlashCardManager {
     );
   }
 
-  listDueCards(deckId?: string, now = this.dependencies.now()): FlashCard[] {
+  listDueCards(
+    deckId?: string,
+    now: number = this.dependencies.now(),
+  ): FlashCard[] {
     const decks = deckId
       ? this.durable.decks.filter((deck) => deck.id === deckId)
       : this.durable.decks;

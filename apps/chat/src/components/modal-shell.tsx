@@ -29,9 +29,6 @@ export function ModalShell({
   closeLabel,
 }: ModalShellProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    headingRef.current?.focus({ preventScroll: true });
-  }, [title]);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -49,6 +46,10 @@ export function ModalShell({
       }
     };
   }, []);
+
+  useLayoutEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, [title]);
 
   return (
     <dialog

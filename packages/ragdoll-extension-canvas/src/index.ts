@@ -126,7 +126,7 @@ async function createRuntime(
       revision: state.revision + 1,
       document: canvasDocumentSchema.parse(document),
     };
-    await storage.write("canvas", "state", structuredClone(next));
+    await storage.write("canvas", "state", next);
     state = next;
     history = nextHistory;
     slotState.replaceState(project(ids));
@@ -172,10 +172,10 @@ async function createRuntime(
     schema: T,
     parameters: ToolParameterSchema,
     run: (args: z.output<T>) => Promise<ToolResult>,
-    activity?: ExtensionTool["activity"],
+    options: Pick<ExtensionTool, "activity" | "effect"> = {},
   ): ExtensionTool {
     return {
-      activity,
+      ...options,
       definition: {
         type: "function",
         function: { name, description, parameters },
@@ -221,6 +221,7 @@ async function createRuntime(
             success: true,
             data: structuredClone(state),
           })),
+        { effect: "read" },
       ),
       tool(
         "canvas_new",
@@ -256,7 +257,7 @@ async function createRuntime(
             },
             elements.map(({ id }) => id),
           ),
-        { label: "Drawing", slotId: "canvas.main" },
+        { activity: { label: "Drawing", slotId: "canvas.main" } },
       ),
       tool(
         "canvas_clear",
@@ -289,6 +290,7 @@ async function createRuntime(
               svg: serializeCanvasSvg(state.document),
             },
           })),
+        { effect: "read" },
       ),
     ],
     dispose: close,

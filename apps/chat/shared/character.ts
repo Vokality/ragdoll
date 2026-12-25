@@ -6,9 +6,12 @@ export const CHARACTER_THEME_IDS = [
   "alien",
   "monochrome",
 ] as const;
-export const CHARACTER_VARIANT_IDS = builtInVariants.map(({ id }) => id);
+export type CharacterVariantId = (typeof builtInVariants)[number]["id"];
+export const CHARACTER_VARIANT_IDS: readonly [
+  CharacterVariantId,
+  ...CharacterVariantId[],
+] = [builtInVariants[0].id, ...builtInVariants.slice(1).map(({ id }) => id)];
 export type CharacterThemeId = (typeof CHARACTER_THEME_IDS)[number];
-export type CharacterVariantId = (typeof CHARACTER_VARIANT_IDS)[number];
 
 export interface CharacterSettings {
   theme: CharacterThemeId;

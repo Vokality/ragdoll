@@ -28,10 +28,13 @@ export class OAuthLoopbackService implements OAuthRedirectService {
   private readonly servers = new Map<Server, () => void>();
   private stopped = false;
 
-  constructor(
-    private readonly callbackTimeoutMs: number,
-    private readonly timers: HostTimersCapability,
-  ) {}
+  private readonly callbackTimeoutMs: number;
+  private readonly timers: HostTimersCapability;
+
+  constructor(callbackTimeoutMs: number, timers: HostTimersCapability) {
+    this.callbackTimeoutMs = callbackTimeoutMs;
+    this.timers = timers;
+  }
 
   async createSession(
     extensionId: string,

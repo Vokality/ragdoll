@@ -26,8 +26,18 @@ const APP_HTML = `<!doctype html>
   const notify = (method, params = {}) =>
     parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
   addEventListener("message", ({ data }) => {
-    if (data.method) window.received.push(data);
-    else { pending.get(data.id)?.(data); pending.delete(data.id); }
+    if (data.method) {
+      window.received.push(data);
+      if (data.method === "ui/resource-teardown") {
+        localStorage.setItem("teardown", JSON.stringify(data.params ?? null));
+        if (data.id !== undefined) {
+          parent.postMessage({ jsonrpc: "2.0", id: data.id, result: {} }, "*");
+        }
+      }
+    } else {
+      pending.get(data.id)?.(data);
+      pending.delete(data.id);
+    }
   });
   const run = (id, method, params) => {
     document.getElementById(id).onclick = async () => {
@@ -253,6 +263,41 @@ export async function verifyConversationApp(
         `An app overflows at ${width}`,
       );
     }
+
+    // Disconnecting a ready app unmounts its iframe cleanly.
+    await inPage(`
+      fixture.states.broken = {
+        status: "unavailable",
+        reason: "Atlas isn’t connected.",
+        canRetry: false,
+      };
+      fixture.connectionsChanged();
+      undefined
+    `);
+    await until(
+      () =>
+        inPage(
+          `!document.querySelector("iframe") && document.body.innerText.includes("Atlas isn’t connected.")`,
+        ),
+      "Disconnecting a ready app left its iframe mounted",
+    );
+
+    // Remounting the app and unmounting delivers ui/resource-teardown before detachment.
+    await inPage(`
+      fixture.states.broken = fixture.ready("broken");
+      fixture.connectionsChanged();
+      undefined
+    `);
+    const remounted = await appFrame("broken");
+    const priorTeardown: unknown = await remounted.executeJavaScript(
+      `localStorage.getItem("teardown")`,
+    );
+    assert.equal(
+      priorTeardown,
+      JSON.stringify({ reason: "The conversation no longer shows this app" }),
+      "Unmounting a mounted MCP App must deliver ui/resource-teardown before detachment",
+    );
+    await inPage("fixture.clear(); undefined");
   } finally {
     stopServing();
   }
