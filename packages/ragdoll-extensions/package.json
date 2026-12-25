@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extensions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Extension framework for Ragdoll - register tools, handlers, and plugins that integrate with AI agents",
   "type": "module",
   "license": "MIT",

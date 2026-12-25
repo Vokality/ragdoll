@@ -699,7 +699,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Character",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Facial expressions and animations",
     requiredCapabilities: ["ipc", "timers"],
     optionalCapabilities: [],

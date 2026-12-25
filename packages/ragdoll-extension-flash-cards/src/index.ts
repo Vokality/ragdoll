@@ -1096,7 +1096,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Flash Cards",
-    version: "0.3.0",
+    version: "0.4.1",
     description: "Learn with study decks and spaced repetition",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: ["lifecycle", "dailyActivity"],

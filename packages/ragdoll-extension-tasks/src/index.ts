@@ -1135,7 +1135,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Task Manager",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Keep track of tasks and mark them complete",
     requiredCapabilities: REQUIRED_HOST_CAPABILITIES,
     optionalCapabilities: OPTIONAL_HOST_CAPABILITIES,

@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-flash-cards",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Flash cards extension with typed-answer review for Ragdoll",
   "type": "module",
   "license": "MIT",
