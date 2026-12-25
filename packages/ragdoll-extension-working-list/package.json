@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-working-list",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Short working list the agent fills from tools or connections",
   "type": "module",
   "license": "MIT",

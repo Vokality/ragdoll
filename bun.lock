@@ -66,7 +66,7 @@
     },
     "packages/ragdoll": {
       "name": "@vokality/ragdoll",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "devDependencies": {
         "@types/react": "catalog:",
         "typescript": "catalog:",
@@ -77,7 +77,7 @@
     },
     "packages/ragdoll-extension-canvas": {
       "name": "@vokality/ragdoll-extension-canvas",
-      "version": "0.1.1",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -87,7 +87,7 @@
     },
     "packages/ragdoll-extension-character": {
       "name": "@vokality/ragdoll-extension-character",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -97,7 +97,7 @@
     },
     "packages/ragdoll-extension-daily-briefing": {
       "name": "@vokality/ragdoll-extension-daily-briefing",
-      "version": "0.1.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -107,7 +107,7 @@
     },
     "packages/ragdoll-extension-flash-cards": {
       "name": "@vokality/ragdoll-extension-flash-cards",
-      "version": "0.3.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -117,7 +117,7 @@
     },
     "packages/ragdoll-extension-garden": {
       "name": "@vokality/ragdoll-extension-garden",
-      "version": "0.1.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -127,7 +127,7 @@
     },
     "packages/ragdoll-extension-habits": {
       "name": "@vokality/ragdoll-extension-habits",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -137,7 +137,7 @@
     },
     "packages/ragdoll-extension-notes": {
       "name": "@vokality/ragdoll-extension-notes",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -147,7 +147,7 @@
     },
     "packages/ragdoll-extension-pomodoro": {
       "name": "@vokality/ragdoll-extension-pomodoro",
-      "version": "0.3.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -157,7 +157,7 @@
     },
     "packages/ragdoll-extension-tasks": {
       "name": "@vokality/ragdoll-extension-tasks",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -167,7 +167,7 @@
     },
     "packages/ragdoll-extension-tic-tac-toe": {
       "name": "@vokality/ragdoll-extension-tic-tac-toe",
-      "version": "0.3.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -177,7 +177,7 @@
     },
     "packages/ragdoll-extension-weather-companion": {
       "name": "@vokality/ragdoll-extension-weather-companion",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -187,7 +187,7 @@
     },
     "packages/ragdoll-extension-working-list": {
       "name": "@vokality/ragdoll-extension-working-list",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@vokality/ragdoll-extensions": "workspace:*",
       },
@@ -197,7 +197,7 @@
     },
     "packages/ragdoll-extensions": {
       "name": "@vokality/ragdoll-extensions",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@phosphor-icons/react": "^2.1.10",
         "zod": "catalog:",

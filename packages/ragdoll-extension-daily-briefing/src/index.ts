@@ -22,7 +22,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id,
     name: "Daily briefing",
-    version: "0.1.0",
+    version: "0.4.1",
     description: "See your weather, priorities and routines in one place",
     requiredCapabilities: ["logger", "timers", "storage"],
     optionalCapabilities: ["dailyActivity", "lifecycle", "notifications"],

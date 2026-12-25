@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-daily-briefing",
-  "version": "0.1.0",
+  "version": "0.4.1",
   "description": "See your weather, priorities and routines in one place",
   "type": "module",
   "license": "MIT",

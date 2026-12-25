@@ -424,7 +424,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Notes",
-    version: "0.1.0",
+    version: "0.1.1",
     description: "Save longer writing on a card so chat stays short",
     requiredCapabilities: [...REQUIRED_HOST_CAPABILITIES],
     optionalCapabilities: [],

@@ -21,7 +21,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id,
     name: "Virtual garden",
-    version: "0.1.0",
+    version: "0.4.1",
     description: "Grow a tiny garden by watering and finishing activities",
     requiredCapabilities: ["storage", "logger", "timers"],
     optionalCapabilities: ["dailyActivity", "lifecycle"],

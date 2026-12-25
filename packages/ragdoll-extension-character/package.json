@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll-extension-character",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Character expression extension for the Ragdoll framework",
   "type": "module",
   "license": "MIT",

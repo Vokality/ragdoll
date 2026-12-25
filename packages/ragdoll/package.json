@@ -1,6 +1,6 @@
 {
   "name": "@vokality/ragdoll",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "An animated character framework with facial expressions, head poses, and themes. Built with React and Canvas 2D.",
   "type": "module",
   "license": "MIT",

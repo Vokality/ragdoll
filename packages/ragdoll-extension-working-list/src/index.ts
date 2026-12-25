@@ -337,7 +337,7 @@ export function createExtension(): RagdollExtension {
   return defineExtension({
     id: DEFAULT_EXTENSION_ID,
     name: "Working List",
-    version: "0.1.0",
+    version: "0.1.1",
     description:
       "A short list the agent fills from tools or connections, then shows as a card",
     requiredCapabilities: [...REQUIRED_HOST_CAPABILITIES],
