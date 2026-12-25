@@ -12,7 +12,7 @@ export interface SettingsNotice {
   text: string;
 }
 
-type ExtensionOperation = "retry" | "update" | "uninstall";
+type ExtensionOperation = "retry" | "toggle" | "update" | "uninstall";
 
 type OverviewLoad =
   { status: "loading" | "ready" } | { status: "error"; message: string };
@@ -208,6 +208,7 @@ export function useExtensionSettings(
 
   const toggle = useCallback(
     async (extensionId: string) => {
+      if (!beginOperation(extensionId, "toggle")) return;
       const generation = ++refreshGeneration.current;
       try {
         const next = await service.toggle(extensionId);
@@ -219,12 +220,14 @@ export function useExtensionSettings(
           await loadOverview();
         }
       } catch (error) {
-        if (generation !== refreshGeneration.current) return;
         setNotice({ tone: "error", text: getErrorMessage(error) });
-        await refresh();
+        if (generation === refreshGeneration.current) await refresh();
+        else await loadOverview();
+      } finally {
+        finishOperation(extensionId);
       }
     },
-    [loadOverview, refresh, service],
+    [beginOperation, finishOperation, loadOverview, refresh, service],
   );
 
   return {

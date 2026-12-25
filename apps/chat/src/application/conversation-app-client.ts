@@ -21,13 +21,24 @@ type ConversationAppGateway = Pick<
 export class ConversationAppClient {
   private readonly apps: OnScreenStore<ConversationAppState>;
 
-  constructor(private readonly gateway: ConversationAppGateway) {
+  private readonly gateway: ConversationAppGateway;
+
+  constructor(gateway: ConversationAppGateway) {
+    this.gateway = gateway;
     this.apps = new OnScreenStore({
       initial: { status: "waiting" },
       load: (id) => this.open(id),
       listen: () => gateway.onConnectionsChanged(() => this.apps.reload()),
-      // A running app must not restart because an earlier attempt finished late.
-      canReplace: ({ status }) => status !== "ready",
+      // Recheck every on-screen app when connections change so disconnected or
+      // removed servers tear down mounted iframes, without restarting an app
+      // whose connection is still serving the same origin.
+      shouldReload: () => true,
+      canReplace: (current, next) =>
+        !(
+          current.status === "ready" &&
+          next.status === "ready" &&
+          current.app.origin === next.app.origin
+        ),
     });
   }
 

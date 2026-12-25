@@ -49,26 +49,40 @@ function setup(states: Promise<ConversationAppState>[]) {
   };
 }
 
-test("opens an app once its connection returns, then leaves it running", async () => {
+test("opens an app once its connection returns, leaves it running while connected, and unmounts if disconnected", async () => {
   const { apps, reconnect, isListening, getOpened } = setup([
     Promise.resolve(unavailable),
     Promise.resolve(ready),
+    Promise.resolve({ ...ready, app: { ...ready.app } }),
+    Promise.resolve(unavailable),
   ]);
-  const stop = apps.subscribe("map", () => {});
+  let changes = 0;
+  const stop = apps.subscribe("map", () => {
+    changes += 1;
+  });
   expect(apps.getSnapshot("map")).toEqual({ status: "waiting" });
   await Bun.sleep(0);
   expect(apps.getSnapshot("map")).toEqual(unavailable);
   reconnect();
   await Bun.sleep(0);
   expect(apps.getSnapshot("map")).toBe(ready);
+  const readyChanges = changes;
   reconnect();
-  expect(getOpened()).toBe(2);
+  await Bun.sleep(0);
+  // Same ready origin stays referentially identical so the running iframe is not restarted.
+  expect(apps.getSnapshot("map")).toBe(ready);
+  expect(changes).toBe(readyChanges);
+  expect(getOpened()).toBe(3);
+  reconnect();
+  await Bun.sleep(0);
+  // Disconnecting tears down the ready app instead of leaving a stale iframe mounted.
+  expect(apps.getSnapshot("map")).toEqual(unavailable);
   stop();
   expect(isListening()).toBe(false);
   expect(apps.getSnapshot("map")).toEqual({ status: "waiting" });
 });
 
-test("ignores an earlier attempt that finishes after the app opened", async () => {
+test("ignores an earlier attempt that finishes after a newer retry", async () => {
   const slow = Promise.withResolvers<ConversationAppState>();
   const { apps } = setup([slow.promise, Promise.resolve(ready)]);
   let changes = 0;
@@ -78,4 +92,19 @@ test("ignores an earlier attempt that finishes after the app opened", async () =
   await Bun.sleep(0);
   expect(apps.getSnapshot("map")).toBe(ready);
   expect(changes).toBe(1);
+});
+
+test("ignores a slower unavailable attempt that finishes after a newer unavailable retry", async () => {
+  const older = Promise.withResolvers<ConversationAppState>();
+  const newer: ConversationAppState = {
+    status: "unavailable",
+    reason: "Newest failure",
+    canRetry: true,
+  };
+  const { apps } = setup([older.promise, Promise.resolve(newer)]);
+  apps.subscribe("map", () => {});
+  await apps.retry("map");
+  older.resolve(unavailable);
+  await Bun.sleep(0);
+  expect(apps.getSnapshot("map")).toEqual(newer);
 });

@@ -138,6 +138,7 @@ export function ConversationBubbles({
   }, [
     follow,
     items.length,
+    lastItem?.id,
     isStreaming,
     lastMessage?.role,
     openQuestion,

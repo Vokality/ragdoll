@@ -25,7 +25,7 @@ export interface ChatGateway {
     response: InputResponse,
   ): Promise<ChatSendResult>;
   cancelMessage(): Promise<void>;
-  subscribeToStreaming(handlers: StreamingHandlers): void;
+  subscribeToStreaming(handlers: StreamingHandlers): () => void;
   onFunctionCall(
     callback: (name: string, args: Record<string, unknown>) => void,
   ): () => void;

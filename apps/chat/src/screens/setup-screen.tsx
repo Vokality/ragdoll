@@ -18,6 +18,7 @@ import {
   CharacterController,
   getDefaultTheme,
 } from "@vokality/ragdoll";
+import { RenderBoundary } from "@vokality/ragdoll-extensions/ui";
 import { useTimedConfirm } from "../hooks/use-timed-confirm";
 import { ApiKeyInput } from "../components/api-key-input";
 import type { SetupService } from "../application/setup-service";
@@ -168,12 +169,14 @@ export function SetupScreen({
         data-compact={provider?.configured}
       >
         <Sky />
-        <RagdollCharacter
-          onControllerReady={handleControllerReady}
-          onEventSubscriberError={reportError}
-          theme={theme}
-          variant="human"
-        />
+        <RenderBoundary fallback={null}>
+          <RagdollCharacter
+            onControllerReady={handleControllerReady}
+            onEventSubscriberError={reportError}
+            theme={theme}
+            variant="human"
+          />
+        </RenderBoundary>
       </div>
 
       {/* Setup card */}

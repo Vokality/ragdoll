@@ -39,11 +39,12 @@ export class ChatService {
   private snapshot: ChatSnapshot;
   private readonly listeners = new Set<() => void>();
   private activeSend: symbol | null = null;
+  private unsubscribeStreaming: (() => void) | null = null;
 
-  constructor(
-    private readonly gateway: ChatGateway,
-    initialSettings: ChatSettings,
-  ) {
+  private readonly gateway: ChatGateway;
+
+  constructor(gateway: ChatGateway, initialSettings: ChatSettings) {
+    this.gateway = gateway;
     this.snapshot = {
       settings: initialSettings,
       visibleItems: [],
@@ -63,7 +64,8 @@ export class ChatService {
 
   /** Loads the chat and follows it for as long as the window is open. */
   async start(): Promise<void> {
-    this.gateway.subscribeToStreaming({
+    this.unsubscribeStreaming?.();
+    this.unsubscribeStreaming = this.gateway.subscribeToStreaming({
       onText: (text, messageId) => {
         this.streamingMessage = {
           id: messageId,
@@ -93,6 +95,12 @@ export class ChatService {
     } catch (error) {
       this.reportError(error);
     }
+  }
+
+  stop(): void {
+    this.unsubscribeStreaming?.();
+    this.unsubscribeStreaming = null;
+    this.listeners.clear();
   }
 
   readonly sendMessage = async (
@@ -225,7 +233,10 @@ export class ChatService {
       this.gateway.fetchConversation(),
     ]);
     // Anything that changed the conversation in the meantime is newer.
-    if (!this.snapshot.isReady) this.items = items;
+    if (!this.snapshot.isReady) {
+      this.items = items;
+      this.dropStreamingContentIfPersisted();
+    }
     this.publish({
       isReady: true,
       settings: {

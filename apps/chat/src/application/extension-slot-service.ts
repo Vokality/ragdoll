@@ -34,6 +34,10 @@ function targetOf({ slotId, instanceId }: SlotTarget): SlotTarget {
   return { slotId, instanceId };
 }
 
+function slotInstanceKey(slotId: string, instanceId: string): string {
+  return `${slotId}\0${instanceId}`;
+}
+
 export class ExtensionSlotService {
   private bindings = new Map<string, SlotBinding>();
   private readonly listeners = new Set<() => void>();
@@ -48,10 +52,16 @@ export class ExtensionSlotService {
   private startPromise: Promise<void> | null = null;
   private loadingStates: Map<string, SlotChangeEvent> | null = null;
 
+  private readonly api: ExtensionSlotGateway;
+  private readonly reportError: (error: unknown) => void;
+
   constructor(
-    private readonly api: ExtensionSlotGateway,
-    private readonly reportError: (error: unknown) => void,
-  ) {}
+    api: ExtensionSlotGateway,
+    reportError: (error: unknown) => void,
+  ) {
+    this.api = api;
+    this.reportError = reportError;
+  }
 
   readonly getActiveCardSnapshot = (): string | null => this.activeCard;
 
@@ -84,7 +94,10 @@ export class ExtensionSlotService {
     );
     this.unsubscribe = this.api.onSlotStateChanged((event) => {
       if (generation !== this.generation) return;
-      this.loadingStates?.set(event.slotId, event);
+      this.loadingStates?.set(
+        slotInstanceKey(event.slotId, event.instanceId),
+        event,
+      );
       const binding = this.bindings.get(event.slotId);
       if (!binding || binding.info.instanceId !== event.instanceId) return;
       const previous = binding.slot;
@@ -154,9 +167,8 @@ export class ExtensionSlotService {
       snapshots.forEach((snapshot, index) => {
         const binding = missing[index]!;
         const { slotId, instanceId } = binding.info;
-        const update = updates.get(slotId);
-        if (update?.instanceId === instanceId)
-          this.applyState(binding, update.state);
+        const update = updates.get(slotInstanceKey(slotId, instanceId));
+        if (update) this.applyState(binding, update.state);
         else if (snapshot.status === "rejected")
           this.reportError(snapshot.reason);
         else if (snapshot.value) this.applyState(binding, snapshot.value);

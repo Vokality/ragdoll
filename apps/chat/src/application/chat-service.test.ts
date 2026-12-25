@@ -37,6 +37,9 @@ function createGateway() {
     answerQuestion: async () => ({ success: true }),
     subscribeToStreaming: (handlers) => {
       streamingHandlers = handlers;
+      return () => {
+        if (streamingHandlers === handlers) streamingHandlers = null;
+      };
     },
     onFunctionCall: () => () => undefined,
   };
@@ -472,4 +475,26 @@ it("says when the conversation is in place, so that only new replies are announc
     { id: "old", role: "assistant", content: "Earlier" },
   ]);
   expect(failed.getSnapshot().isReady).toBe(true);
+});
+
+it("drops an early streamed bubble once initial hydration loads the persisted reply, and unsubscribes on stop", async () => {
+  const { gateway, getStreamingHandlers } = createGateway();
+  const history = Promise.withResolvers<ChatMessage[]>();
+  gateway.fetchConversation = () => history.promise;
+  const service = new ChatService(gateway, {
+    theme: "default",
+    variant: "human",
+  });
+  const starting = service.start();
+  getStreamingHandlers()?.onText("Already saved", "assistant-early");
+  history.resolve([
+    { id: "assistant-early", role: "assistant", content: "Already saved" },
+  ]);
+  await starting;
+  expect(service.getSnapshot().visibleItems).toEqual([
+    { id: "assistant-early", role: "assistant", content: "Already saved" },
+  ]);
+
+  service.stop();
+  expect(getStreamingHandlers()).toBeNull();
 });

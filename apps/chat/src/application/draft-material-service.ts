@@ -15,11 +15,19 @@ type DraftMaterialGateway = Pick<
 
 /** Files and extension items for the message the user is writing. */
 export class DraftMaterialService {
+  private readonly gateway: DraftMaterialGateway;
+  private readonly prepare: (file: File) => Promise<AttachmentUpload>;
+  private readonly reportError: (error: unknown) => void;
+
   constructor(
-    private readonly gateway: DraftMaterialGateway,
-    private readonly prepare: (file: File) => Promise<AttachmentUpload>,
-    private readonly reportError: (error: unknown) => void,
-  ) {}
+    gateway: DraftMaterialGateway,
+    prepare: (file: File) => Promise<AttachmentUpload>,
+    reportError: (error: unknown) => void,
+  ) {
+    this.gateway = gateway;
+    this.prepare = prepare;
+    this.reportError = reportError;
+  }
 
   /** Rejects with a message for the user when the file cannot be used. */
   readonly attach = async (file: File): Promise<Attachment> =>

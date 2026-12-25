@@ -64,6 +64,8 @@ export function useDraft(
   const [adding, setAdding] = useState<{ id: number; name: string }[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const nextId = useRef(0);
+  const currentAttachmentsRef = useRef<Attachment[]>([]);
+  const pendingAttachmentsRef = useRef(0);
   const request = toRequest(draft);
   const canSend = !isEmptyDraft(request) && adding.length === 0;
 
@@ -72,11 +74,23 @@ export function useDraft(
     setAdding((files) => [...files, { id, name: file.name }]);
     try {
       const attachment = await materials.attach(file);
+      pendingAttachmentsRef.current = Math.max(
+        0,
+        pendingAttachmentsRef.current - 1,
+      );
+      currentAttachmentsRef.current = [
+        ...currentAttachmentsRef.current,
+        attachment,
+      ];
       setDraft((current) => ({
         ...current,
         attachments: [...current.attachments, attachment],
       }));
     } catch (error) {
+      pendingAttachmentsRef.current = Math.max(
+        0,
+        pendingAttachmentsRef.current - 1,
+      );
       const reason = error instanceof Error ? error.message : String(error);
       // Several files can be refused at once, each for its own reason.
       setProblem((current) => (current ? `${current} ${reason}` : reason));
@@ -94,17 +108,29 @@ export function useDraft(
     dismissProblem: () => setProblem(null),
     setText: (text: string) => setDraft((current) => ({ ...current, text })),
     attach(files: readonly File[]) {
-      const room = MAX_ATTACHMENTS - draft.attachments.length - adding.length;
+      const room = Math.max(
+        0,
+        MAX_ATTACHMENTS -
+          currentAttachmentsRef.current.length -
+          pendingAttachmentsRef.current,
+      );
       setProblem(
         files.length > room
           ? `A message can have up to ${MAX_ATTACHMENTS} files.`
           : null,
       );
-      for (const file of files.slice(0, Math.max(0, room)))
-        void attachFile(file);
+      const accepted = files.slice(0, room);
+      pendingAttachmentsRef.current += accepted.length;
+      for (const file of accepted) void attachFile(file);
     },
     removeAttachment(id: string) {
-      materials.discard(id);
+      const had = currentAttachmentsRef.current.some((file) => file.id === id);
+      if (had) {
+        currentAttachmentsRef.current = currentAttachmentsRef.current.filter(
+          (file) => file.id !== id,
+        );
+        materials.discard(id);
+      }
       setProblem(null);
       setDraft((current) => ({
         ...current,
@@ -134,23 +160,30 @@ export function useDraft(
       }));
     },
     async send() {
+      const sentDraft = draft;
+      currentAttachmentsRef.current = [];
       setDraft(EMPTY);
       setProblem(null);
-      if (await onSend(request, toMaterials(draft))) return;
+      if (await onSend(request, toMaterials(sentDraft))) return;
       // Give the message back, in front of what the user typed since.
+      const combined = [
+        ...sentDraft.attachments,
+        ...currentAttachmentsRef.current,
+      ];
+      const kept = combined.slice(0, MAX_ATTACHMENTS);
+      const dropped = combined.slice(MAX_ATTACHMENTS);
+      currentAttachmentsRef.current = kept;
+      for (const file of dropped) materials.discard(file.id);
       setDraft((current) => ({
-        text: [draft.text, current.text]
+        text: [sentDraft.text, current.text]
           .filter((text) => text.trim())
           .join("\n\n"),
-        attachments: [...draft.attachments, ...current.attachments].slice(
-          0,
-          MAX_ATTACHMENTS,
-        ),
+        attachments: kept,
         references: [
-          ...draft.references,
+          ...sentDraft.references,
           ...current.references.filter(
             (item) =>
-              !draft.references.some((entry) => isSameItem(entry, item)),
+              !sentDraft.references.some((entry) => isSameItem(entry, item)),
           ),
         ].slice(0, MAX_REFERENCES),
       }));

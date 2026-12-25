@@ -242,7 +242,7 @@ it("keeps slot updates that arrive before initial state resolves", async () => {
   ).not.toThrow();
   state.resolve(initialState);
   await started;
-  expect(service.getSnapshot()[0].state.getState().badge).toBe(3);
+  expect(service.getSnapshot()[0]?.state.getState().badge).toBe(3);
   expect(errors).toEqual([]);
   service.stop();
 });
@@ -254,6 +254,7 @@ it("retains a live store while another extension fails, recovers and unloads", a
     errors.push(error),
   );
   const [tasks] = await client.gateway.getExtensionSlots();
+  if (!tasks) throw new Error("Expected tasks slot");
   const other = {
     ...tasks,
     slotId: "other",
@@ -270,6 +271,7 @@ it("retains a live store while another extension fails, recovers and unloads", a
   await service.start();
   expect(errors).toHaveLength(1);
   const [healthy] = service.getSnapshot();
+  if (!healthy) throw new Error("Expected healthy slot");
   expect(service.getSnapshot().map((slot) => slot.id)).toEqual(["tasks.main"]);
   client.getListener()?.({ ...other, state: initialState });
   expect(service.getSnapshot()).toHaveLength(2);
@@ -293,8 +295,10 @@ it("ignores stale slot events after a replacement and binds clicks to the new in
     throw error;
   });
   const [original] = await client.gateway.getExtensionSlots();
+  if (!original) throw new Error("Expected original slot");
   await service.start();
-  const first = service.getSnapshot()[0].state;
+  const first = service.getSnapshot()[0]?.state;
+  if (!first) throw new Error("Expected first store");
   const next = { ...original, instanceId: "tasks-2" };
   client.gateway.getExtensionSlots = async () => [next];
   const published = Promise.withResolvers<void>();
@@ -305,7 +309,8 @@ it("ignores stale slot events after a replacement and binds clicks to the new in
     ...original,
     state: { ...initialState, badge: 99 },
   });
-  const current = service.getSnapshot()[0].state;
+  const current = service.getSnapshot()[0]?.state;
+  if (!current) throw new Error("Expected current store");
   expect(current).not.toBe(first);
   expect(current.getState().badge).toBeNull();
   const targets: string[] = [];
@@ -316,7 +321,7 @@ it("ignores stale slot events after a replacement and binds clicks to the new in
   for (const store of [first, current]) {
     const { panel } = store.getState();
     if (panel.type !== "list") throw new Error("Expected list");
-    await panel.items?.[0].onClick?.();
+    await panel.items?.[0]?.onClick?.();
   }
   expect(targets).toEqual(["tasks-1", "tasks-2"]);
   service.stop();
@@ -417,5 +422,45 @@ it("restores canvas footer callbacks after IPC serialization", async () => {
   expect(panel?.type).toBe("canvas");
   await panel?.actions?.[0]?.onClick();
   expect(actions).toEqual([{ actionType: "panel-action", actionId: "undo" }]);
+  service.stop();
+});
+
+it("does not let a retiring instance teardown overwrite a replacement instance live update during reload", async () => {
+  const client = createGateway(initialState);
+  const service = new ExtensionSlotService(client.gateway, (error) => {
+    throw error;
+  });
+  const [original] = await client.gateway.getExtensionSlots();
+  if (!original) throw new Error("Expected original slot");
+  await service.start();
+
+  const replacement = { ...original, instanceId: "tasks-2" };
+  const snapshot = Promise.withResolvers<SerializedSlotState | null>();
+  client.gateway.getExtensionSlots = async () => [replacement];
+  client.gateway.getSlotState = () => snapshot.promise;
+
+  const published = Promise.withResolvers<void>();
+  let snapshotResolved = false;
+  service.subscribe(() => {
+    if (snapshotResolved) published.resolve();
+  });
+  client.changeSlots();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // New instance publishes live state, then retiring instance emits teardown null.
+  client.getListener()?.({
+    ...replacement,
+    state: { ...initialState, badge: 7 },
+  });
+  client.getListener()?.({
+    ...original,
+    state: null,
+  });
+
+  snapshotResolved = true;
+  snapshot.resolve(initialState);
+  await published.promise;
+  expect(service.getSnapshot()[0]?.state.getState().badge).toBe(7);
   service.stop();
 });

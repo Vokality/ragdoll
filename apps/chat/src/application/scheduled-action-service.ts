@@ -7,7 +7,11 @@ type Gateway = Pick<
 
 /** What Lumen will do later, as Settings shows it. */
 export class ScheduledActionService {
-  constructor(private readonly api: Gateway) {}
+  private readonly api: Gateway;
+
+  constructor(api: Gateway) {
+    this.api = api;
+  }
 
   list() {
     return this.api.getScheduledActions();
