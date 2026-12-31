@@ -1,20 +1,23 @@
 import {
   isLoopbackHost,
   type ConnectionRecord,
+  type RemoteConnectionRecord,
 } from "../../shared/connections.js";
 import { z } from "zod";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
-import type {
-  Tool,
-  CallToolResult,
-  Progress,
-  ReadResourceResult,
-} from "@modelcontextprotocol/sdk/types.js";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+  UnauthorizedError,
+  type FetchLike,
+  type Transport,
+  type Tool,
+  type CallToolResult,
+  type Progress,
+  type ReadResourceResult,
+} from "@modelcontextprotocol/client";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
+import { ToolSchema } from "@modelcontextprotocol/core";
+import { prepareStdio, type ConfirmStdioLaunch } from "./stdio-launch.js";
 import { withDeadline, type PanelProgress } from "@vokality/ragdoll-extensions";
 import type { AgentToolCallOptions } from "../domain/tool-outcome.js";
 import { APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
@@ -27,11 +30,51 @@ import {
 
 export class ConnectionToolInputError extends Error {}
 
-function createClient(): Client {
-  return new Client(
+// The wire type permits any JSON value here. JSON Schema only accepts
+// a boolean or a schema object as a property definition.
+const toolInputSchema = ToolSchema.shape.inputSchema.extend({
+  properties: z
+    .record(z.string(), z.union([z.boolean(), z.looseObject({})]))
+    .optional(),
+});
+
+interface PreparedTransport {
+  create(): Transport;
+  provider?: ConnectionOAuthProvider;
+}
+
+/** The SDK negotiates the protocol and owns all message framing and pagination. */
+async function openClient(
+  transport: Transport,
+  connectMs: number,
+  signal: AbortSignal,
+): Promise<Client> {
+  signal.throwIfAborted();
+  const client = new Client(
     { name: "Lumen", version: "1.0.0" },
-    { capabilities: APP_CLIENT_CAPABILITIES },
+    {
+      capabilities: APP_CLIENT_CAPABILITIES,
+      versionNegotiation: { mode: "auto", probe: { timeoutMs: 10_000 } },
+      listMaxPages: 101,
+    },
   );
+  const aborted = Promise.withResolvers<never>();
+  const cancel = () => aborted.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await withDeadline(
+      Promise.race([client.connect(transport, { signal }), aborted.promise]),
+      connectMs,
+      "The server took too long to connect",
+    );
+    return client;
+  } catch (error) {
+    // During negotiation the SDK may not yet have attached the transport to the client.
+    await transport.close();
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 export type ConnectionCallOptions = Pick<
@@ -73,6 +116,8 @@ export interface McpConnectionClient {
     options?: ConnectionCallOptions,
   ): Promise<CallToolResult>;
   readResource(uri: string, signal?: AbortSignal): Promise<ReadResourceResult>;
+  /** Resolves if the server ends the session, including an idle child process exit. */
+  closed?: Promise<void>;
   close(): Promise<void>;
 }
 export interface McpConnectionFactory {
@@ -90,6 +135,7 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
   private readonly credentials: ConnectionCredentialRepository;
   private readonly redirects: OAuthRedirectService;
   private readonly openExternal: (url: string) => Promise<void>;
+  private readonly confirmLaunch: ConfirmStdioLaunch;
   private readonly fetcher: FetchLike;
   private readonly connectMs;
 
@@ -97,36 +143,33 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
     credentials: ConnectionCredentialRepository,
     redirects: OAuthRedirectService,
     openExternal: (url: string) => Promise<void>,
+    confirmLaunch: ConfirmStdioLaunch,
     fetcher: FetchLike = fetch,
     connectMs = CONNECT_MS,
   ) {
     this.credentials = credentials;
     this.redirects = redirects;
     this.openExternal = openExternal;
+    this.confirmLaunch = confirmLaunch;
     this.fetcher = fetcher;
     this.connectMs = connectMs;
   }
 
-  async connect(
-    connection: ConnectionRecord,
+  private async prepareRemote(
+    connection: RemoteConnectionRecord,
     interactive: boolean,
-    parentSignal: AbortSignal,
-  ): Promise<McpConnectionClient> {
+    signal: AbortSignal,
+  ): Promise<PreparedTransport> {
     const serverUrl = new URL(connection.serverUrl);
-    const lifetime = new AbortController();
-    const signal = AbortSignal.any([parentSignal, lifetime.signal]);
-    const issuerRequirements = new Map<string, boolean>();
     // Never follow redirects carrying credentials.
     const request: FetchLike = async (input, init) => {
-      const target = new URL(
-        input instanceof Request ? input.url : String(input),
-      );
+      const target = new URL(input);
       if (
         target.protocol !== "https:" &&
         !(target.protocol === "http:" && isLoopbackHost(target.hostname))
       )
         throw new Error("MCP and OAuth endpoints must use HTTPS or local HTTP");
-      const response = await this.fetcher(input, {
+      return this.fetcher(input, {
         ...init,
         redirect: "error",
         signal: AbortSignal.any([
@@ -139,28 +182,6 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
           ...(init?.signal ? [init.signal] : []),
         ]),
       });
-      if (response.ok && target.pathname.includes("/.well-known/")) {
-        const metadata = z
-          .object({
-            issuer: z.string(),
-            authorization_response_iss_parameter_supported: z
-              .boolean()
-              .optional(),
-          })
-          .safeParse(
-            await response
-              .clone()
-              .json()
-              .catch(() => null),
-          );
-        if (metadata.success)
-          issuerRequirements.set(
-            metadata.data.issuer,
-            metadata.data.authorization_response_iss_parameter_supported ===
-              true,
-          );
-      }
-      return response;
     };
     const provider =
       connection.authentication.type === "oauth"
@@ -172,80 +193,86 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
             request,
             interactive,
             signal,
-            (issuer) => issuerRequirements.get(issuer),
           )
         : undefined;
-    const stored =
+    const token =
       connection.authentication.type === "bearer"
-        ? await this.credentials.load(connection.id)
-        : {};
-    if (connection.authentication.type === "bearer" && !stored.bearerToken) {
-      provider?.endInteractive();
+        ? (await this.credentials.load(connection.id)).bearerToken
+        : undefined;
+    if (connection.authentication.type === "bearer" && !token)
       throw new ConnectionAuthorizationRequired();
-    }
-    const createTransport = () =>
-      new StreamableHTTPClientTransport(serverUrl, {
-        authProvider: provider,
-        fetch: request,
-        requestInit:
-          connection.authentication.type === "bearer"
-            ? { headers: { Authorization: `Bearer ${stored.bearerToken}` } }
-            : undefined,
-      });
-    let client = createClient();
-    const open = () =>
-      withDeadline(
-        client.connect(createTransport()),
-        this.connectMs,
-        "The server took too long to connect",
-      );
-    const cancel = () => {
-      provider?.endInteractive();
-      void client.close().catch(() => undefined);
+    return {
+      provider,
+      create: () =>
+        new StreamableHTTPClientTransport(serverUrl, {
+          authProvider:
+            provider ?? (token ? { token: async () => token } : undefined),
+          fetch: request,
+        }),
     };
-    signal.addEventListener("abort", cancel, { once: true });
-    const close = async () => {
+  }
+
+  async connect(
+    connection: ConnectionRecord,
+    interactive: boolean,
+    parentSignal: AbortSignal,
+  ): Promise<McpConnectionClient> {
+    const lifetime = new AbortController();
+    const signal = AbortSignal.any([parentSignal, lifetime.signal]);
+    signal.throwIfAborted();
+    const { create, provider }: PreparedTransport =
+      connection.transport === "stdio"
+        ? await prepareStdio(
+            connection,
+            this.credentials,
+            interactive ? this.confirmLaunch : undefined,
+            signal,
+          )
+        : await this.prepareRemote(connection, interactive, signal);
+    const open = () => openClient(create(), this.connectMs, signal);
+    let active: Client | undefined;
+    let closing: Promise<void> | undefined;
+    const cancel = () => {
+      void close().catch(() => undefined);
+    };
+    const close = () => {
       signal.removeEventListener("abort", cancel);
       lifetime.abort();
       provider?.endInteractive();
-      await client.close();
+      if (!active) return Promise.resolve();
+      return (closing ??= active.close());
     };
+    signal.addEventListener("abort", cancel, { once: true });
     try {
       signal.throwIfAborted();
       if (!interactive) await provider?.ensureFresh();
       try {
-        await open();
+        active = await open();
       } catch (error) {
         if (!(error instanceof UnauthorizedError) || !provider || !interactive)
           throw error;
         await provider.finishAuthorization();
-        await client.close();
-        client = createClient();
-        await open();
+        active = await open();
       }
+      signal.throwIfAborted();
+      const client = active;
       provider?.endInteractive();
-      const tools: Tool[] = [];
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
-      do {
-        const page = await client.listTools(cursor ? { cursor } : undefined, {
-          signal,
-        });
-        tools.push(...page.tools);
-        cursor = page.nextCursor;
-        if (cursor && cursors.has(cursor))
-          throw new Error("MCP server repeated a tools cursor");
-        if (cursor) cursors.add(cursor);
-        if (tools.length > 1000 || cursors.size > 100)
-          throw new Error("MCP tool listing exceeded its limit");
-      } while (cursor);
+      const closed = Promise.withResolvers<void>();
+      client.onclose = () => closed.resolve();
+      const tools = client.getServerCapabilities()?.tools
+        ? (await client.listTools(undefined, { signal })).tools
+        : [];
+      if (tools.length > 1000)
+        throw new Error("MCP tool listing exceeded its limit");
       if (new Set(tools.map((tool) => tool.name)).size !== tools.length)
         throw new Error("MCP server returned duplicate tool names");
       const validator = new AjvJsonSchemaValidator();
       const validators = new Map(
         tools.map((tool) => [
           tool.name,
-          validator.getValidator<Record<string, unknown>>(tool.inputSchema),
+          validator.getValidator<Record<string, unknown>>(
+            toolInputSchema.parse(tool.inputSchema),
+          ),
         ]),
       );
       const check: McpConnectionClient["check"] = (name, args) => {
@@ -267,25 +294,23 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
       });
       return {
         tools,
+        closed: closed.promise,
         check,
         call: async (name, args, { signal: callSignal, onProgress } = {}) => {
           signal.throwIfAborted();
           const checked = check(name, args);
           await provider?.ensureFresh();
-          return CallToolResultSchema.parse(
-            await client.callTool(
-              { name, arguments: checked },
-              CallToolResultSchema,
-              {
-                ...requestOptions(callSignal),
-                // A slow tool that keeps reporting is still working.
-                resetTimeoutOnProgress: true,
-                onprogress: (progress) => {
-                  const shown = toPanelProgress(progress);
-                  if (shown) onProgress?.(shown);
-                },
+          return client.callTool(
+            { name, arguments: checked },
+            {
+              ...requestOptions(callSignal),
+              // A slow tool that keeps reporting is still working.
+              resetTimeoutOnProgress: true,
+              onprogress: (progress) => {
+                const shown = toPanelProgress(progress);
+                if (shown) onProgress?.(shown);
               },
-            ),
+            },
           );
         },
         readResource: async (uri, callSignal) => {

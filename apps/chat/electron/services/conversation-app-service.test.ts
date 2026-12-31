@@ -1,6 +1,6 @@
 import { readableEncryption } from "../test-support/readable-encryption.js";
 import { expect, test } from "bun:test";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/client";
 import type { ConnectionRecord } from "../../shared/connections.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
@@ -48,6 +48,7 @@ async function setup(answer?: CallToolResult) {
     name: "Maps",
     enabled: true,
     allowedTools: [],
+    transport: "streamable-http",
     serverUrl: "https://maps.example/mcp",
     authentication: { type: "none" },
   };

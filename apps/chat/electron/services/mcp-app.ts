@@ -2,7 +2,7 @@ import type {
   ClientCapabilities,
   ReadResourceResult,
   Tool,
-} from "@modelcontextprotocol/sdk/types.js";
+} from "@modelcontextprotocol/client";
 import { z } from "zod";
 
 /** The host side of MCP Apps (SEP-1865, version 2026-01-26). */

@@ -6,13 +6,17 @@ Check which sign-in method your MCP server supports. Lumen handles authenticatio
 
 | Requirement        | Support                                                                                                                                 |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Transport          | Streamable HTTP                                                                                                                         |
-| Server URL         | HTTPS, with plain HTTP allowed only for localhost and loopback addresses                                                                             |
-| Authentication     | None, a bearer access token, or OAuth authorization code with a public client                                                           |
+| Transport          | Streamable HTTP for URLs or stdio for local commands                                                                                    |
+| Server URL         | HTTPS, with plain HTTP allowed only for localhost and loopback addresses                                                                |
+| URL authentication | None, a bearer access token, or OAuth authorization code with a public client                                                           |
 | OAuth registration | A pre-registered public client ID, dynamic registration if the provider supports it, or an optional hosted client metadata document URL |
 | Callback           | Local loopback, optionally on a fixed port                                                                                              |
 
-Lumen doesn't support SSE-only endpoints, stdio servers, custom authentication headers, or confidential clients that need a backend secret. Server URLs can't contain embedded credentials, a query string, or a fragment. Lumen doesn't follow HTTP redirects, so enter the final MCP endpoint.
+Lumen doesn't support legacy SSE-only endpoints, custom authentication headers or confidential clients that need a backend secret. Server URLs can't contain embedded credentials, a query string, or a fragment. Lumen doesn't follow HTTP redirects, so enter the final MCP endpoint.
+
+## Local credentials
+
+For a [local command](./index.md#custom-servers), put secrets in **Environment variables**. Lumen encrypts the values. The command, arguments and working directory are visible in Settings. Leaving the variables blank keeps the saved values for the same command. Changing the executable, arguments or directory clears them. Replacing variables requires you to approve the command again.
 
 ## OAuth setup
 

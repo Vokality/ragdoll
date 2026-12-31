@@ -82,6 +82,7 @@ it("ignores unsupported or invalid registry entries without losing compatible se
       {
         name: "Docs",
         description: "Search documentation",
+        transport: "streamable-http",
         serverUrl: url,
         authentication: { type: "oauth" },
         origin: { registry: "github", serverName: server.name },
@@ -89,6 +90,7 @@ it("ignores unsupported or invalid registry entries without losing compatible se
       {
         name: "org.example/issues",
         description: "",
+        transport: "streamable-http",
         serverUrl: url + "/issues",
         authentication: { type: "bearer" },
         origin: { registry: "github", serverName: "org.example/issues" },

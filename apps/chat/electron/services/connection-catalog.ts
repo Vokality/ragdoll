@@ -95,7 +95,7 @@ export function parseCatalogPage(input: unknown): CatalogPage {
     for (const candidate of server.remotes) {
       const parsed = remote.safeParse(candidate);
       if (!parsed.success) continue;
-      const { headers, url } = parsed.data;
+      const { headers, url, type } = parsed.data;
       const serverUrl = publicEndpoint(url);
       if (
         !serverUrl ||
@@ -112,6 +112,7 @@ export function parseCatalogPage(input: unknown): CatalogPage {
       if (listings.has(key)) continue;
       listings.set(key, {
         name,
+        transport: type,
         serverUrl,
         origin: {
           registry: "github",

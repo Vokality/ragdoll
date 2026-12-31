@@ -70,7 +70,11 @@ import { WindowService } from "./services/window-service.js";
 import { ConversationViewService } from "./services/conversation-view-service.js";
 import { NotificationService } from "./services/notification-service.js";
 import { prepareStorage } from "./services/storage-recovery.js";
-import { askAboutUnreadableStorage, askAboutWindow } from "./system-dialogs.js";
+import {
+  askAboutUnreadableStorage,
+  askAboutWindow,
+  confirmStdioLaunch,
+} from "./system-dialogs.js";
 
 /** How long the first window waits, so that its cards are usually in place. */
 const EXTENSION_START_MS = 1_000;
@@ -180,6 +184,7 @@ export class LumenApplication {
           });
           if (!result.success) throw new Error(result.error);
         },
+        confirmStdioLaunch,
       ),
       () => this.rendererEvents.connectionsChanged(),
       this.hostContext.backgroundReady,

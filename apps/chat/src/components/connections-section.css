@@ -268,3 +268,6 @@ img.connection-logo {
 .connection-editor .ui-disclosure > :not(summary) {
   margin-top: var(--space-sm);
 }
+.connection-editor textarea {
+  resize: vertical;
+}

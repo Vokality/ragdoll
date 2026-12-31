@@ -1,12 +1,41 @@
-import { app, dialog } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import type { UnreadableStorageError } from "./infrastructure/storage-repository.js";
 import type { AskToReload } from "./services/window-service.js";
+import type { ConfirmStdioLaunch } from "./services/stdio-launch.js";
 
 /*
- * Native dialogs for when Lumen's own window is not there or does not work.
+ * Native dialogs for recovery and for decisions the renderer cannot authorize.
  * One without a window stays open until the user answers it.
  * Everything else is said in the window.
  */
+
+export const confirmStdioLaunch: ConfirmStdioLaunch = async (
+  launch,
+  names,
+  signal,
+) => {
+  // A parent window lets macOS dismiss the prompt when the connection is cancelled.
+  const window = BrowserWindow.getFocusedWindow();
+  if (!window || signal.aborted) return false;
+  const { response } = await dialog.showMessageBox(window, {
+    type: "warning",
+    message: "Allow this MCP server to run on your computer?",
+    detail: [
+      "This program runs with your permissions and can read or change files. Only run a command you trust.",
+      JSON.stringify(launch, null, 2),
+      names.length ? `Environment variables: ${names.join(", ")}` : "",
+      "Lumen may start the program again to check the protocol or reconnect. Disconnect to revoke permission.",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    buttons: ["Cancel", "Allow and run"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    signal,
+  });
+  return response === 1;
+};
 
 export async function askAboutUnreadableStorage(
   error: UnreadableStorageError,

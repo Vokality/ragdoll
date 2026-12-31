@@ -1,16 +1,19 @@
 import type { ConnectionListing } from "../../shared/connection-catalog";
 import { ConnectionMarketplace } from "./connection-marketplace";
 import { ConnectionLogo } from "./connection-logo";
+import type { ConnectionInfo } from "../../shared/connections";
 import {
-  connectionSaveSchema,
-  type ConnectionInfo,
-  type ConnectionConfig,
-} from "../../shared/connections";
+  createConnectionDraft,
+  parseConnectionDraft,
+  type StdioDraft,
+  type RemoteDraft,
+} from "./connection-draft";
+import { Icon } from "./ui/icons";
 import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
-import { TextInput } from "./ui/input";
+import { Textarea, TextInput } from "./ui/input";
 import { Select } from "./ui/select";
 import {
   useEffect,
@@ -245,6 +248,14 @@ function ConnectionRow({
   };
   const connecting = connection.status === "connecting";
   const row = useRef<HTMLElement>(null);
+  const address =
+    connection.transport === "stdio"
+      ? `stdio · ${connection.command}`
+      : connection.serverUrl;
+  const needsLaunch =
+    connection.transport === "stdio" &&
+    !connection.enabled &&
+    connection.status !== "connected";
   return (
     <article
       ref={row}
@@ -254,19 +265,25 @@ function ConnectionRow({
       aria-label={connection.name}
     >
       <div className="connection-summary">
-        <ConnectionLogo
-          serverUrl={connection.serverUrl}
-          githubAvatarId={connection.origin?.avatarId}
-        />
+        {connection.transport === "stdio" ? (
+          <span className="connection-logo" aria-hidden="true">
+            <Icon name="integrations" size={20} />
+          </span>
+        ) : (
+          <ConnectionLogo
+            serverUrl={connection.serverUrl}
+            githubAvatarId={connection.origin?.avatarId}
+          />
+        )}
         <div className="connection-identity">
           <strong>{connection.name}</strong>
-          <span title={connection.serverUrl}>{connection.serverUrl}</span>
+          <span title={address}>{address}</span>
         </div>
         <Switch
           checked={connection.enabled}
           aria-label={`Allow ${connection.name} for agent`}
           title="Allow agent to use this connection"
-          disabled={pending || connecting}
+          disabled={pending || connecting || needsLaunch}
           onCheckedChange={(checked) =>
             void run(() => service.enable(connection.id, checked))
           }
@@ -341,15 +358,25 @@ function ConnectionActions({
           disabled={pending}
           onClick={() => void run(() => service.connect(connection.id))}
         >
-          {connection.authentication.type === "oauth"
+          {connection.transport !== "stdio" &&
+          connection.authentication.type === "oauth"
             ? "Sign in / connect"
             : "Connect"}
         </Button>
       )}
-      {(connection.status === "connected" || connecting) && (
+      {(connection.status === "connected" ||
+        connecting ||
+        (connection.transport === "stdio" &&
+          connection.status === "error")) && (
         <Button
           variant="secondary"
-          onClick={() => void run(() => service.disconnect(connection.id))}
+          onClick={() =>
+            void run(() =>
+              connecting
+                ? service.enable(connection.id, false)
+                : service.disconnect(connection.id),
+            )
+          }
         >
           {connecting ? "Cancel" : "Disconnect"}
         </Button>
@@ -376,73 +403,6 @@ function ConnectionActions({
   );
 }
 
-interface ConnectionDraft {
-  name: string;
-  url: string;
-  auth: ConnectionConfig["authentication"]["type"];
-  clientId: string;
-  metadataUrl: string;
-  port: string;
-  token: string;
-}
-
-function createConnectionDraft(connection?: ConnectionConfig): ConnectionDraft {
-  const oauth =
-    connection?.authentication.type === "oauth"
-      ? connection.authentication
-      : undefined;
-  return {
-    name: connection?.name ?? "",
-    url: connection?.serverUrl ?? "",
-    auth: connection?.authentication.type ?? "oauth",
-    clientId: oauth?.clientId ?? "",
-    metadataUrl: oauth?.clientMetadataUrl ?? "",
-    port: oauth?.callbackPort?.toString() ?? "",
-    token: "",
-  };
-}
-
-function parseConnectionDraft(
-  draft: ConnectionDraft,
-  connection?: ConnectionInfo,
-  origin?: ConnectionConfig["origin"],
-) {
-  const { name, url, auth, clientId, metadataUrl, port, token } = draft;
-  if (
-    auth === "bearer" &&
-    !token.trim() &&
-    (connection?.authentication.type !== "bearer" ||
-      connection.serverUrl !== url)
-  ) {
-    return {
-      success: false,
-      error: "Enter the access token for this server",
-    } as const;
-  }
-  const parsed = connectionSaveSchema.safeParse({
-    id: connection?.id,
-    origin,
-    name,
-    serverUrl: url,
-    authentication:
-      auth === "oauth"
-        ? {
-            type: auth,
-            clientId: clientId.trim() || undefined,
-            clientMetadataUrl: metadataUrl.trim() || undefined,
-            callbackPort: port ? Number(port) : undefined,
-          }
-        : { type: auth },
-    bearerToken: auth === "bearer" ? token.trim() || undefined : undefined,
-  });
-  if (!parsed.success)
-    return {
-      success: false,
-      error: parsed.error.issues.map((issue) => issue.message).join(". "),
-    } as const;
-  return parsed;
-}
-
 function ConnectionEditor({
   target,
   service,
@@ -459,13 +419,7 @@ function ConnectionEditor({
   const [draft, setDraft] = useState(() =>
     createConnectionDraft(connection ?? listing),
   );
-  const { name, url, auth, clientId, metadataUrl, port, token } = draft;
-  const changeDraft = <K extends keyof ConnectionDraft>(
-    key: K,
-    value: ConnectionDraft[K],
-  ) => {
-    setDraft((current) => ({ ...current, [key]: value }));
-  };
+  const { name, transport } = draft;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -525,13 +479,108 @@ function ConnectionEditor({
             required
             maxLength={80}
             value={name}
-            onChange={(event) => changeDraft("name", event.target.value)}
+            onChange={(event) =>
+              setDraft({ ...draft, name: event.target.value })
+            }
             placeholder="Connection name"
             disabled={saving}
           />
         )}
       </Field>
       {!listing && (
+        <Field label="Transport">
+          {(control) => (
+            <Select<typeof transport>
+              {...control}
+              name="transport"
+              disabled={saving}
+              value={transport}
+              options={[
+                { value: "streamable-http", label: "Streamable HTTP" },
+                { value: "stdio", label: "Local command (stdio)" },
+              ]}
+              onValueChange={(transport) => {
+                setError(null);
+                setDraft({
+                  ...draft,
+                  transport,
+                  remote: { ...draft.remote, token: "" },
+                  local: { ...draft.local, environment: "" },
+                });
+              }}
+            />
+          )}
+        </Field>
+      )}
+      {transport === "stdio" ? (
+        <StdioFields
+          draft={draft.local}
+          saving={saving}
+          onChange={(local) => setDraft({ ...draft, local })}
+        />
+      ) : (
+        <RemoteFields
+          draft={draft.remote}
+          saving={saving}
+          custom={!listing}
+          connection={
+            connection?.transport === "streamable-http" ? connection : undefined
+          }
+          onChange={(remote) => setDraft({ ...draft, remote })}
+        />
+      )}
+      <p className="connections-hint">
+        {connection
+          ? transport === "stdio"
+            ? "Changing the command, arguments or folder clears saved variables and approvals. Replacing variables requires approval again."
+            : "Changing the server, transport or authentication clears its credentials and approvals."
+          : "Save first, then connect. Agent access stays off until you turn it on."}
+      </p>
+      {error && (
+        <p className="connections-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="connection-actions">
+        <Button
+          variant="primary"
+          type="submit"
+          loading={saving}
+          loadingLabel="Saving…"
+        >
+          Save connection
+        </Button>
+        <Button variant="secondary" disabled={saving} onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function RemoteFields({
+  draft,
+  onChange,
+  custom,
+  connection,
+  saving,
+}: {
+  draft: RemoteDraft;
+  onChange: (next: RemoteDraft) => void;
+  custom: boolean;
+  connection?: Extract<ConnectionInfo, { transport: "streamable-http" }>;
+  saving: boolean;
+}) {
+  const { url, auth, clientId, metadataUrl, port, token } = draft;
+  function changeDraft<K extends keyof RemoteDraft>(
+    key: K,
+    value: RemoteDraft[K],
+  ) {
+    onChange({ ...draft, [key]: value });
+  }
+  return (
+    <>
+      {custom && (
         <>
           <Field label="Server URL">
             {(control) => (
@@ -547,9 +596,7 @@ function ConnectionEditor({
               />
             )}
           </Field>
-          <p className="connections-hint">
-            Streamable HTTP MCP endpoint. Local HTTP servers are supported.
-          </p>
+          <p className="connections-hint">Use HTTPS or a local HTTP address.</p>
         </>
       )}
       <Field label="Authentication">
@@ -558,9 +605,7 @@ function ConnectionEditor({
             {...control}
             value={auth}
             disabled={saving}
-            onValueChange={(auth) =>
-              setDraft((current) => ({ ...current, auth, token: "" }))
-            }
+            onValueChange={(auth) => onChange({ ...draft, auth, token: "" })}
             options={[
               { value: "oauth", label: "OAuth — sign in with provider" },
               { value: "bearer", label: "Access token" },
@@ -579,7 +624,8 @@ function ConnectionEditor({
               value={token}
               onChange={(event) => changeDraft("token", event.target.value)}
               placeholder={
-                connection?.authentication.type === "bearer"
+                connection?.authentication.type === "bearer" &&
+                connection.serverUrl === url.trim()
                   ? "Leave blank to keep saved token"
                   : "Provider access token"
               }
@@ -641,34 +687,100 @@ function ConnectionEditor({
           )}
         </Disclosure>
       )}
+    </>
+  );
+}
+
+function StdioFields({
+  draft,
+  onChange,
+  saving,
+}: {
+  draft: StdioDraft;
+  onChange: (next: StdioDraft) => void;
+  saving: boolean;
+}) {
+  return (
+    <>
       <p className="connections-hint">
-        {connection
-          ? "Credentials stay in Lumen’s encrypted storage."
-          : "Save first, then connect. Agent access stays off until you turn it on."}
+        This program runs with your permissions. You’ll review the command
+        before it starts.
       </p>
-      {connection && (
-        <p className="connections-hint">
-          Changing the server or authentication clears its saved credentials.
-        </p>
-      )}
-      {error && (
-        <p className="connections-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="connection-actions">
-        <Button
-          variant="primary"
-          type="submit"
-          loading={saving}
-          loadingLabel="Saving…"
+      <Field
+        label="Command"
+        description="Enter the executable name or path. Keep secrets out of the command and arguments."
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            name="command"
+            value={draft.command}
+            required
+            spellCheck={false}
+            disabled={saving}
+            placeholder="node"
+            onChange={(event) =>
+              onChange({ ...draft, command: event.target.value })
+            }
+          />
+        )}
+      </Field>
+      <Field
+        label="Arguments"
+        description="One argument per line. Paths with spaces don’t need quotes."
+      >
+        {(control) => (
+          <Textarea
+            {...control}
+            name="args"
+            rows={3}
+            value={draft.args}
+            spellCheck={false}
+            disabled={saving}
+            placeholder="/path/to/server.js"
+            onChange={(event) =>
+              onChange({ ...draft, args: event.target.value })
+            }
+          />
+        )}
+      </Field>
+      <Disclosure summary="Working directory and environment (optional)">
+        <Field label="Working directory">
+          {(control) => (
+            <TextInput
+              {...control}
+              name="cwd"
+              value={draft.cwd}
+              spellCheck={false}
+              disabled={saving}
+              placeholder="/path/to/project"
+              onChange={(event) =>
+                onChange({ ...draft, cwd: event.target.value })
+              }
+            />
+          )}
+        </Field>
+        <Field
+          label="Environment variables"
+          description="One NAME=value per line. Values are encrypted when saved. Leave blank to keep existing variables for the same command."
         >
-          Save connection
-        </Button>
-        <Button variant="secondary" disabled={saving} onClick={onClose}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+          {(control) => (
+            <Textarea
+              {...control}
+              name="environment"
+              rows={3}
+              value={draft.environment}
+              spellCheck={false}
+              disabled={saving}
+              autoComplete="off"
+              placeholder="API_KEY=value"
+              onChange={(event) =>
+                onChange({ ...draft, environment: event.target.value })
+              }
+            />
+          )}
+        </Field>
+      </Disclosure>
+    </>
   );
 }
