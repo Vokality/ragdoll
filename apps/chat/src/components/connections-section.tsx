@@ -181,8 +181,8 @@ export function ConnectionsSection({
                 </Button>
               </div>
               <p className="connections-hint">
-                Connect a service, then use its switch to let Lumen use its
-                tools.
+                Turn on a connected service to let Lumen use its tools and
+                skills.
               </p>
               <div className="connections-list">
                 {connections.map((connection) => (
@@ -294,11 +294,22 @@ function ConnectionRow({
         {statusLabels[connection.status]}
         {connection.status === "connected" && (
           <span>
-            · {connection.toolCount} tools ·{" "}
-            {connection.enabled ? "Agent access on" : "Agent access off"}
+            · {connection.toolCount}{" "}
+            {connection.toolCount === 1 ? "tool" : "tools"}
+            {connection.skillCount === null
+              ? " · Couldn’t list skills"
+              : connection.skillCount !== undefined &&
+                ` · ${connection.skillCount} ${connection.skillCount === 1 ? "skill" : "skills"}`}{" "}
+            · {connection.enabled ? "Agent access on" : "Agent access off"}
           </span>
         )}
       </div>
+      {connection.status === "connected" && connection.skillCount === null && (
+        <p className="connections-hint">
+          To retry skill discovery, turn agent access off and back on. Your
+          sign-in stays saved.
+        </p>
+      )}
       {(error || connection.error) && (
         <p role="alert" className="connections-error">
           {error || connection.error}

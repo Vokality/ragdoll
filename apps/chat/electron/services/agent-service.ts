@@ -70,6 +70,8 @@ export interface AgentRunner {
 }
 
 export interface AgentToolService {
+  /** Reset reply-scoped tools and return their untrusted discovery metadata. */
+  beginTurn?(): string;
   getToolActivity?(
     name: string,
     args: Record<string, unknown>,
@@ -331,6 +333,7 @@ function serializeExtensionEvent(event: AgentConversationEvent): string {
 async function toModelInput(
   conversation: readonly ConversationEntry[],
   attachments: AttachmentReader,
+  current?: { id: string; result: AgentToolResult },
 ): Promise<ModelInput[]> {
   const contents = await readMessageContents(conversation, attachments);
   const shown = new Map(
@@ -364,7 +367,13 @@ async function toModelInput(
         {
           type: "function_call_output",
           call_id: entry.id,
-          output: JSON.stringify(replayedOutcome(entry, shown.get(entry.id))),
+          output: JSON.stringify(
+            replayedOutcome(
+              entry,
+              shown.get(entry.id),
+              current?.id === entry.id ? current.result : undefined,
+            ),
+          ),
         },
       ];
     }
@@ -385,11 +394,12 @@ async function toModelInput(
 function replayedOutcome(
   { exchanges, outcome }: ToolExecution,
   shownToUser: string | undefined,
+  current?: AgentToolResult,
 ) {
   switch (outcome.status) {
     case "completed":
       return {
-        ...outcome.result,
+        ...(current ?? outcome.result),
         ...(shownToUser === undefined ? {} : { shownToUser }),
         ...(exchanges ? { userAnswers: exchanges.map(toUserAnswer) } : {}),
       };
@@ -513,13 +523,16 @@ export class ToolCallingAgentRunner implements AgentRunner {
     answered?: ToolExecution,
   ): Promise<void> {
     const results = new TurnResultBudget();
-    const conversation = answered
+    const catalog = this.extensions.beginTurn?.();
+    const resumed = answered
       ? await this.finishAnsweredCall(saved, answered, results, events, signal)
-      : saved;
+      : { conversation: saved, current: undefined };
     // The call asked something else, so the user has the next move again.
-    if (!conversation) return;
+    if (!resumed) return;
+    const { conversation, current } = resumed;
     const session = this.responseSessions.create(apiKey, this.config);
-    const input = await toModelInput(conversation, this.attachments);
+    const input = await toModelInput(conversation, this.attachments, current);
+    if (catalog) input.unshift({ role: "user", content: catalog });
     const sources = replySources(conversation);
     const getModelTools = createTurnToolCache(this.extensions);
     let retryToolName: string | null = null;
@@ -600,6 +613,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
     signal?: AbortSignal,
   ): Promise<EventTurnOutcome> {
     signal?.throwIfAborted();
+    const catalog = this.extensions.beginTurn?.();
     const responseSession = this.responseSessions.create(apiKey, this.config);
     const results = new TurnResultBudget();
     const sources: SourceCitation[] = [];
@@ -662,6 +676,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
         ),
       },
     ];
+    if (catalog) input.unshift({ role: "user", content: catalog });
     let requiredToolCompleted =
       requiredToolName === null || previousResult?.success === true;
     let retryToolName = requiredToolCompleted ? null : requiredToolName;
@@ -793,7 +808,7 @@ export class ToolCallingAgentRunner implements AgentRunner {
     results: TurnResultBudget,
     events: AgentTurnEvents,
     signal?: AbortSignal,
-  ): Promise<readonly ConversationEntry[] | null> {
+  ) {
     const outcome = await this.execute(
       answered.id,
       answered.call,
@@ -802,22 +817,42 @@ export class ToolCallingAgentRunner implements AgentRunner {
       answered.exchanges,
     );
     if (outcome.status === "input-required") {
-      events.onShown?.(
-        await this.toolHistory.requestInput(answered.id, outcome),
-      );
+      const pending = await this.toolHistory.requestInput(answered.id, outcome);
+      events.onShown?.(pending);
       return null;
     }
-    const recorded = await this.toolHistory.complete(
+    const { recorded, result } = await this.complete(
       answered.id,
-      results.fit(outcome),
+      outcome,
+      results,
     );
     if (outcome.view) events.onShown?.(recorded);
     const before = new Set(conversation.map(({ id }) => id));
-    return recorded.filter(
-      (entry) =>
-        before.has(entry.id) ||
-        (isConversationView(entry) && entry.executionId === answered.id),
+    return {
+      conversation: recorded.filter(
+        (entry) =>
+          before.has(entry.id) ||
+          (isConversationView(entry) && entry.executionId === answered.id),
+      ),
+      current:
+        outcome.historyData === undefined
+          ? undefined
+          : { id: answered.id, result },
+    };
+  }
+
+  /** Apply the same model budget to transient results as to saved ones. */
+  private async complete(
+    id: string,
+    { historyData, ...outcome }: AgentToolResult,
+    results: TurnResultBudget,
+  ) {
+    const result = results.fit(outcome);
+    const recorded = await this.toolHistory.complete(
+      id,
+      historyData === undefined ? result : { ...result, data: historyData },
     );
+    return { recorded, result };
   }
 
   private assertToolRoundCanContinue(
@@ -862,15 +897,20 @@ export class ToolCallingAgentRunner implements AgentRunner {
       if (outcome.status === "input-required" && origin.type === "user") {
         // Later calls in this round may depend on this one. The model sees the
         // recorded outcome when the reply resumes and can issue them again.
-        onShown?.(await this.toolHistory.requestInput(executionId, outcome));
+        const pending = await this.toolHistory.requestInput(
+          executionId,
+          outcome,
+        );
+        onShown?.(pending);
         return { executed, waiting: true };
       }
-      const result = results.fit(
+      const { recorded, result } = await this.complete(
+        executionId,
         outcome.status === "input-required"
           ? unansweredInBackground(outcome)
           : outcome,
+        results,
       );
-      const recorded = await this.toolHistory.complete(executionId, result);
       if (result.view) onShown?.(recorded);
       executed.push({ call, content: toolOutput(call, result), result });
     }

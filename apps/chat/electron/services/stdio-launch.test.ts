@@ -66,9 +66,16 @@ it("keeps the stdio environment private, starts only after approval, and closes 
     enabled: false,
     status: "connected",
     toolCount: 1,
+    skillCount: 1,
   });
   try {
     await service.setEnabled(id, true);
+    const { skills } = service.skillSource(id);
+    const entry = await skills.lookup("skill://echo/SKILL.md");
+    expect((await skills.read(entry)).body).toBe("Read examples.md.");
+    expect((await skills.read(entry, "examples.md")).text).toBe(
+      "Hello from stdio",
+    );
     expect(
       service.reviewCall(id, "echo", { text: "hi" }, "model").approval,
     ).not.toBeNull();

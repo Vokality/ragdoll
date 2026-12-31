@@ -14,8 +14,12 @@ import {
   type ConnectionService,
 } from "./connection-service.js";
 import { getAppUri } from "./mcp-app.js";
+import { ConnectionSkillTools, skillTools } from "./connection-skill-tools.js";
 
 const idSchema = z.strictObject({ connectionId: z.uuid() });
+const listSchema = z.strictObject({
+  skillQuery: z.string().trim().min(1).optional(),
+});
 const callSchema = idSchema.extend({
   toolName: z.string().min(1),
   arguments: z.record(z.string(), z.json()),
@@ -26,10 +30,16 @@ const tools: ToolDefinition[] = [
     function: {
       name: "lumen_list_connections",
       description:
-        "List Lumen's configured connections and whether you can use each one now. The user manages sign-in and agent access in Settings. Never claim a service works before a call to it succeeds.",
+        "List Lumen's configured connections, their available MCP skills and whether you can use each connection now. The user manages sign-in and agent access in Settings. Never claim a service works before a call to it succeeds.",
       parameters: {
         type: "object",
-        properties: {},
+        properties: {
+          skillQuery: {
+            type: "string",
+            description:
+              "Filter skills by name, description or URI. Narrow the query if shortened.",
+          },
+        },
         additionalProperties: false,
       },
     },
@@ -105,18 +115,35 @@ function modelContent({ content, structuredContent }: CallToolResult) {
 export class ConnectionToolService implements AgentToolService {
   private readonly delegate: AgentToolService;
   private readonly connections: ConnectionService;
+  private readonly skills: ConnectionSkillTools;
 
   constructor(delegate: AgentToolService, connections: ConnectionService) {
     this.delegate = delegate;
     this.connections = connections;
+    this.skills = new ConnectionSkillTools(connections);
+  }
+  beginTurn() {
+    return this.skills.beginTurn();
   }
   getTools(): readonly ToolDefinition[] {
-    return [...this.delegate.getTools(), ...tools];
+    return [
+      ...this.delegate.getTools(),
+      ...tools,
+      ...(this.connections.skillSources().length ? skillTools : []),
+    ];
   }
   getToolActivity(
     name: string,
     args: Record<string, unknown>,
   ): ToolActivity | undefined {
+    if (name === "lumen_load_skill" || name === "lumen_read_skill_reference")
+      return {
+        label:
+          name === "lumen_load_skill"
+            ? "Loading skill"
+            : "Reading skill reference",
+        icon: "star",
+      };
     if (name === "lumen_call_connection_tool") {
       const connection = this.connections
         .list()
@@ -137,18 +164,35 @@ export class ConnectionToolService implements AgentToolService {
     args: Record<string, unknown>,
     options: AgentToolCallOptions = {},
   ): Promise<AgentToolOutcome> {
+    if (skillTools.some((tool) => tool.function.name === name))
+      return this.skills.execute(name, args, options);
     if (!tools.some((tool) => tool.function.name === name))
       return this.delegate.executeTool(name, args, options);
     try {
       if (name === "lumen_list_connections") {
-        z.strictObject({}).parse(args);
+        const { skillQuery } = listSchema.parse(args);
+        const records = this.connections.list().map((connection) => ({
+          id: connection.id,
+          name: connection.name,
+          availability: availability(connection),
+        }));
+        const sources = this.skills.catalog(skillQuery);
+        if (!sources.length) return { success: true, data: records };
         return {
           success: true,
-          data: this.connections.list().map((connection) => ({
-            id: connection.id,
-            name: connection.name,
-            availability: availability(connection),
-          })),
+          data: records.map((record) => {
+            const source = sources.find(
+              ({ connectionId }) => connectionId === record.id,
+            );
+            return source
+              ? {
+                  ...record,
+                  skills: source.skills,
+                  shortened: source.shortened,
+                }
+              : record;
+          }),
+          historyData: records,
         };
       }
       if (name === "lumen_list_connection_tools") {

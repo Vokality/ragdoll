@@ -12,6 +12,8 @@ export interface AgentToolResult {
   status?: undefined;
   success: boolean;
   data?: unknown;
+  /** A receipt to store in place of data that only belongs in this reply. */
+  historyData?: JsonValue;
   error?: string;
   /** Whether an agent should correct the call and retry this tool. */
   retryable?: boolean;

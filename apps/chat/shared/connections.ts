@@ -125,6 +125,8 @@ export type ConnectionState = ConnectionRecord & {
   error?: string;
 };
 export type ConnectionInfo = ConnectionState & {
+  /** Only for servers offering MCP Skills. Null when discovery failed. */
+  skillCount?: number | null;
   /** The tools in `allowedTools`, named the way people read them. */
   allowedToolTitles: string[];
 };

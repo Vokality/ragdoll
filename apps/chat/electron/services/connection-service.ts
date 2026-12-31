@@ -23,6 +23,7 @@ import type { ApprovalRequest } from "../../shared/tool-input.js";
 import { approvalDetails, readableLabel } from "../domain/approval-details.js";
 import { StdioApprovalRequired, sameCommand } from "./stdio-launch.js";
 import { isVisibleTo, type ToolCaller } from "./mcp-app.js";
+import { SkillError } from "./mcp-skills.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
 import type {
   ConnectionCredentialRepository,
@@ -154,7 +155,11 @@ function connectionInfo({ info, client }: RuntimeConnection): ConnectionInfo {
     const tool = client?.tools.find((candidate) => candidate.name === name);
     return tool ? toolTitle(tool) : readableLabel(name);
   });
-  return structuredClone({ ...info, allowedToolTitles });
+  return structuredClone({
+    ...info,
+    allowedToolTitles,
+    ...(client?.skills && { skillCount: client.skills.count }),
+  });
 }
 
 /** Owns configuration, actual connectivity, and whether the agent may use a connection. */
@@ -401,6 +406,25 @@ export class ConnectionService {
   tools(id: string): readonly Tool[] {
     return this.requireClient(id).tools.filter((tool) =>
       isVisibleTo(tool, "model"),
+    );
+  }
+
+  skillSource(id: string) {
+    const { skills } = this.requireClient(id);
+    if (!skills)
+      throw new SkillError("This connection does not offer MCP Skills.");
+    return {
+      connectionId: id,
+      connectionName: this.require(id).info.name,
+      skills,
+    };
+  }
+
+  skillSources() {
+    return [...this.entries.values()].flatMap(({ info, client }) =>
+      info.enabled && info.status === "connected" && client?.skills
+        ? [this.skillSource(info.id)]
+        : [],
     );
   }
 

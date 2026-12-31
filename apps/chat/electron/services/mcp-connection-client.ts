@@ -21,6 +21,7 @@ import { prepareStdio, type ConfirmStdioLaunch } from "./stdio-launch.js";
 import { withDeadline, type PanelProgress } from "@vokality/ragdoll-extensions";
 import type { AgentToolCallOptions } from "../domain/tool-outcome.js";
 import { APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
+import { McpSkills } from "./mcp-skills.js";
 import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import type { OAuthRedirectService } from "./oauth-loopback-service.js";
 import {
@@ -108,6 +109,7 @@ function toPanelProgress({
 
 export interface McpConnectionClient {
   tools: readonly Tool[];
+  skills?: McpSkills;
   /** Throws a ConnectionToolInputError the model can correct. */
   check(name: string, args: Record<string, unknown>): Record<string, unknown>;
   call(
@@ -292,8 +294,16 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
         signal: AbortSignal.any([signal, ...(callSignal ? [callSignal] : [])]),
         timeout: 60_000,
       });
+      const prepareRead = async (callSignal?: AbortSignal) => {
+        const options = requestOptions(callSignal);
+        options.signal.throwIfAborted();
+        await provider?.ensureFresh();
+        options.signal.throwIfAborted();
+        return options;
+      };
       return {
         tools,
+        skills: await McpSkills.discover(client, prepareRead),
         closed: closed.promise,
         check,
         call: async (name, args, { signal: callSignal, onProgress } = {}) => {
@@ -313,11 +323,8 @@ export class SdkMcpConnectionFactory implements McpConnectionFactory {
             },
           );
         },
-        readResource: async (uri, callSignal) => {
-          signal.throwIfAborted();
-          await provider?.ensureFresh();
-          return client.readResource({ uri }, requestOptions(callSignal));
-        },
+        readResource: async (uri, callSignal) =>
+          client.readResource({ uri }, await prepareRead(callSignal)),
         close,
       };
     } catch (error) {
