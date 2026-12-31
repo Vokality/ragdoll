@@ -48,11 +48,13 @@ An action that isn’t listed has finished, was cancelled or was never saved. Lu
 
 ## A service is missing from the marketplace
 
-Press **Search** to check the GitHub MCP Registry. Lumen filters out local packages, SSE-only servers and services requiring unsupported headers. A listed service may still require additional account setup. If the registry is unavailable, try again or use **Custom URL** with the [provider’s Streamable HTTP endpoint](./mcp/index.md#custom-servers).
+Press **Search** to check the GitHub MCP Registry. Lumen filters out local packages, SSE-only servers and services requiring unsupported headers. A listed service may still require additional account setup. You can enter a URL or local command under [Custom server](./mcp/index.md#custom-servers).
 
 ## A connection won't connect
 
-Make sure the URL is the service's Streamable HTTP MCP endpoint. A homepage or a legacy SSE URL won't work. Public endpoints must use HTTPS; plain HTTP only works for local servers. Lumen rejects URLs that contain a query string, embedded credentials, or a fragment.
+For **Local command (stdio)**, check that the executable is installed. Try its full path, check the working directory and enter each argument on a separate line. If you changed the command, re-enter any required environment variables and review the command when you connect.
+
+For **Streamable HTTP**, enter the service’s MCP endpoint. A homepage or a legacy SSE URL won't work. Public endpoints must use HTTPS. Plain HTTP only works for local servers. Lumen rejects URLs that contain a query string, embedded credentials, or a fragment.
 
 For OAuth problems, check the provider's client settings, the registered redirect URI, and whether the provider supports PKCE. Some providers need you to register a public client ID first. See [Authentication](./mcp/authentication.md).
 

@@ -14,15 +14,20 @@ Use the Model Context Protocol (MCP) to give Lumen access to tools in another se
 
 Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
 
-<img class="app-shot" src="../public/screenshots/lumen-marketplace.png" width="450" height="720" alt="The MCP marketplace with search, featured services and the Custom URL option.">
+<img class="app-shot" src="../public/screenshots/lumen-marketplace.png" width="450" height="720" alt="The MCP marketplace with search, featured services and the Custom server option.">
 
 ### Custom servers
 
-Choose **Custom URL** to add an unlisted service, a local server or another account. Enter a name and the provider’s Streamable HTTP MCP endpoint. Select the authentication method and save.
+Choose **Custom server**, enter a name and select the transport your provider specifies.
+
+- **Streamable HTTP** connects to a URL. Enter the MCP endpoint and select the [sign-in method](./authentication.md).
+- **Local command (stdio)** starts a program on your computer. Enter the executable in **Command**. Put each argument on its own line, including paths with spaces. Leave out shell quotes. If the program needs a working directory or environment variables, expand the optional settings. Enter one `NAME=value` per line.
+
+Choose **Save connection**, then connect. Review the exact command before allowing it to run. Only approve programs you trust with your files. Lumen may start the program twice while connecting and restart it when agent access is on.
 
 ### What search shares
 
-Opening the marketplace loads public listings and publisher avatars from GitHub. Featured logos are bundled with Lumen. A logo doesn’t verify a server’s identity. Typing filters loaded services on your device. Submitting a search sends the query to GitHub. Keep credentials out of the search box. You can still browse featured services or enter a custom URL if the registry is unavailable.
+Opening the marketplace loads public listings and publisher avatars from GitHub. Featured logos are bundled with Lumen. A logo doesn’t verify a server’s identity. Typing filters loaded services on your device. Submitting a search sends the query to GitHub. Keep credentials out of the search box. You can still browse featured services or add a custom server if the registry is unavailable.
 
 ## Use a connected service
 
@@ -44,11 +49,11 @@ Apps don’t get a card in the toolbar. For that, write a [Ragdoll extension](..
 
 ## Manage access
 
-| Control                 | Effect                                                             |
-| ----------------------- | ------------------------------------------------------------------ |
-| Agent access switch off | Ends the session and blocks the agent. Saved credentials are kept. |
-| Disconnect              | Blocks the agent and deletes the local credentials.                |
-| Remove                  | Deletes the connection and its credentials.                        |
+| Control                 | Effect                                                                      |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Agent access switch off | Ends the session and blocks the agent. Saved credentials are kept.          |
+| Disconnect              | Deletes credentials, saved variables and permission to run a local command. |
+| Remove                  | Deletes the connection and its credentials.                                 |
 
 Connections with agent access on reconnect when Lumen starts, when your computer wakes or comes back online, and when Lumen next uses them. If the provider asks you to sign in again, Lumen tells you in chat. Sign in from Settings. Changing a connection's endpoint or authentication discards its old credentials.
 

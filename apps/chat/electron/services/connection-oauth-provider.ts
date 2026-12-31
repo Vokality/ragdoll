@@ -1,22 +1,19 @@
 import {
   isLoopbackHost,
-  type ConnectionRecord,
+  type RemoteConnectionRecord,
 } from "../../shared/connections.js";
-import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
-import { z } from "zod";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { randomBytes } from "node:crypto";
 import {
   auth,
+  checkResourceAllowed,
+  type FetchLike,
   UnauthorizedError,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
-} from "@modelcontextprotocol/sdk/client/auth.js";
-import type {
-  OAuthClientInformationMixed,
-  OAuthClientMetadata,
-  OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
+  type OAuthClientInformationMixed,
+  type OAuthClientMetadata,
+  type OAuthTokens,
+} from "@modelcontextprotocol/client";
 import type {
   ConnectionCredentialRepository,
   ConnectionCredentials,
@@ -41,22 +38,20 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
   private session: OAuthRedirectSession | undefined;
   private allowBrowser = false;
   private refreshing: Promise<void> | undefined;
-  private readonly connection: ConnectionRecord;
+  private readonly connection: RemoteConnectionRecord;
   private credentials: ConnectionCredentials;
   private readonly store: ConnectionCredentialRepository;
   private readonly openExternal: (url: string) => Promise<void>;
   private readonly request: FetchLike;
   private readonly signal: AbortSignal;
-  private readonly issuerRequirement: (issuer: string) => boolean | undefined;
 
   private constructor(
-    connection: ConnectionRecord,
+    connection: RemoteConnectionRecord,
     credentials: ConnectionCredentials,
     store: ConnectionCredentialRepository,
     openExternal: (url: string) => Promise<void>,
     request: FetchLike,
     signal: AbortSignal,
-    issuerRequirement: (issuer: string) => boolean | undefined,
   ) {
     this.connection = connection;
     this.credentials = credentials;
@@ -64,18 +59,16 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
     this.openExternal = openExternal;
     this.request = request;
     this.signal = signal;
-    this.issuerRequirement = issuerRequirement;
   }
 
   static async create(
-    connection: ConnectionRecord,
+    connection: RemoteConnectionRecord,
     store: ConnectionCredentialRepository,
     redirects: OAuthRedirectService,
     openExternal: (url: string) => Promise<void>,
     request: FetchLike,
     interactive: boolean,
     signal: AbortSignal,
-    issuerRequirement: (issuer: string) => boolean | undefined,
   ): Promise<ConnectionOAuthProvider> {
     const credentials = await store.load(connection.id);
     const provider = new ConnectionOAuthProvider(
@@ -85,7 +78,6 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
       openExternal,
       request,
       signal,
-      issuerRequirement,
     );
     if (interactive) {
       const configuredPort =
@@ -199,20 +191,7 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
       throw new ConnectionOAuthError(
         "OAuth issuer changed; disconnect and reconnect to authorize the new provider",
       );
-    await this.update({
-      discovery,
-      requireResponseIssuer:
-        this.issuerRequirement(metadata.issuer) ??
-        z
-          .object({
-            authorization_response_iss_parameter_supported: z
-              .boolean()
-              .optional(),
-          })
-          .parse(metadata).authorization_response_iss_parameter_supported ??
-        this.credentials.oauth?.requireResponseIssuer ??
-        false,
-    });
+    await this.update({ discovery });
   }
   async validateResourceURL(
     server: string | URL,
@@ -267,17 +246,12 @@ export class ConnectionOAuthProvider implements OAuthClientProvider {
       throw new ConnectionOAuthError(
         "Provider did not return an authorization code",
       );
-    const metadata = this.discoveryState()?.authorizationServerMetadata;
-    if (!metadata) throw new ConnectionOAuthError("OAuth discovery is missing");
-    if (
-      (this.credentials.oauth?.requireResponseIssuer === true &&
-        !callback.issuer) ||
-      (callback.issuer && callback.issuer !== metadata.issuer)
-    )
-      throw new ConnectionOAuthError("OAuth callback issuer mismatch");
+    if (!this.discoveryState()?.authorizationServerMetadata)
+      throw new ConnectionOAuthError("OAuth discovery is missing");
     const result = await auth(this, {
       serverUrl: this.connection.serverUrl,
       authorizationCode: callback.code,
+      iss: callback.issuer ?? undefined,
       fetchFn: this.request,
     });
     if (result !== "AUTHORIZED") throw new UnauthorizedError();

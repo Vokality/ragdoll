@@ -1,6 +1,6 @@
 import type { ConnectionInfo } from "../../shared/connections.js";
 import type { ToolActivity } from "../../shared/extensions.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
 import {

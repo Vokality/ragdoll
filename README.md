@@ -62,14 +62,14 @@ The agent uses tools to perform actions; opening a card and changing its underly
 A **connection** links Lumen to an MCP server or service account. It is independent of installed extensions.
 
 1. Open **Settings → Connections**. Choose **Add connection** if you already have a saved service.
-2. Browse the MCP marketplace or search the [GitHub MCP Registry](https://github.com/mcp). Selecting a service fills in its name and endpoint. Use **Custom URL** for an unlisted server.
-3. Check the server address, choose OAuth, an access token or no authentication, then save.
-4. Select **Connect** or **Sign in / connect**. OAuth sign-in opens your system browser. Some providers require public client settings under the optional provider configuration.
+2. Browse the MCP marketplace or search the [GitHub MCP Registry](https://github.com/mcp). Use **Custom server** for an unlisted service or a local command.
+3. For **Streamable HTTP**, check the URL and choose OAuth, an access token or no authentication. For **Local command (stdio)**, enter the executable and one argument per line. Save the connection.
+4. Select **Connect** or **Sign in / connect**. OAuth opens your system browser. For a local command, review the program and arguments before allowing it to run with your permissions.
 5. Turn on the connection's switch to allow the agent to use its tools.
 
-Saving or connecting does not automatically grant agent access. **Disable** stops access but retains credentials; **Disconnect** also clears local credentials; **Remove** deletes the connection. Enabled connections reconnect in the background on subsequent launches.
+Saving or connecting does not automatically grant agent access. Disabling stops access and keeps credentials. **Disconnect** also clears local credentials and permission to run the command. **Remove** deletes the connection. Enabled connections reconnect in the background on subsequent launches.
 
-Lumen supports HTTPS endpoints and local HTTP servers. Legacy SSE-only endpoints and stdio servers are not supported. See [Connections](docs/connections.md) for authentication details, provider requirements, and the access model.
+See [Connections](docs/connections.md) for authentication details, local command setup and the access model.
 
 ## Extensions and cards
 

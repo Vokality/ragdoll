@@ -109,6 +109,7 @@ export async function verifyChatIpc(preload: string): Promise<void> {
           enabled: true,
           allowedTools: [],
           allowedToolTitles: [],
+          transport: "streamable-http",
           serverUrl: "https://maps.example/mcp",
           authentication: { type: "none" },
           status: "connected",

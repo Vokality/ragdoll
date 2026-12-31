@@ -16,7 +16,12 @@ import {
 import type { InputResponse } from "../../shared/tool-input.js";
 import { ConnectionToolService } from "./connection-tool-service.js";
 import type { ToolDefinition } from "@vokality/ragdoll-extensions";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import {
+  ProtocolErrorCode,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from "@modelcontextprotocol/client";
 import type { PanelProgress } from "@vokality/ragdoll-extensions";
 
 /** A read-only tool runs without asking the user. */
@@ -82,16 +87,16 @@ describe("connections", () => {
       () => {},
     );
     await restored.initialize();
-    expect(restored.list()[0]?.origin).toEqual(origin);
+    expect(restored.list()[0]).toMatchObject({ origin });
     const renamed = await restored.save({ ...config, id, name: "Docs" });
-    expect(renamed.origin).toEqual(origin);
+    expect(renamed).toMatchObject({ origin });
     const changed = await restored.save({
       ...config,
       id,
       origin,
       serverUrl: "https://other.example.org/mcp",
     });
-    expect(changed.origin).toBeUndefined();
+    expect(changed.transport !== "stdio" && changed.origin).toBeUndefined();
     await restored.destroy();
   });
   it("keeps credentials encrypted and out of public settings; connect and agent access are separate", async () => {
@@ -167,6 +172,30 @@ describe("connections", () => {
     expect((await connecting).success).toBe(false);
     expect(service.list()).toEqual([]);
     expect(storage.snapshot().connectionCredentials).toEqual({});
+  });
+  it("stops advertising tools when an idle server exits and restores them on demand", async () => {
+    const closed = Promise.withResolvers<void>();
+    let attempts = 0;
+    const { service } = setup({
+      connect: async () =>
+        ++attempts === 1
+          ? { ...readClient(), closed: closed.promise }
+          : readClient(),
+    });
+    const { id } = await service.save({
+      name: "Local",
+      transport: "stdio",
+      command: "node",
+    });
+    await service.setEnabled(id, true);
+    expect(service.tools(id)).toHaveLength(1);
+    closed.resolve();
+    await closed.promise;
+    expect(service.list()[0]).toMatchObject({ status: "error", toolCount: 0 });
+    await service.restore(id);
+    expect(service.tools(id)).toHaveLength(1);
+    expect(attempts).toBe(2);
+    await service.destroy();
   });
   it("reconnects enabled connections on startup without blocking or opening a browser", async () => {
     const attempts: boolean[] = [];
@@ -302,7 +331,10 @@ describe("connections", () => {
       connect: async () =>
         readClient(
           async () => {
-            throw new McpError(ErrorCode.InvalidParams, "bad arguments");
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidParams,
+              "bad arguments",
+            );
           },
           async () => {
             closed += 1;
@@ -389,6 +421,7 @@ it("starts local servers offline and resumes only enabled remote connections onc
         name: id,
         enabled: true,
         allowedTools: [],
+        transport: "streamable-http",
         serverUrl,
         authentication: { type: "none" },
       });
@@ -507,7 +540,7 @@ describe("a dropped connection", () => {
 
   it("does not wait twice for a service that is too slow", async () => {
     const shop = await dropping([
-      new McpError(ErrorCode.RequestTimeout, "timed out"),
+      new SdkError(SdkErrorCode.RequestTimeout, "timed out"),
       "ok",
     ]);
     expect(await shop.call()).toMatchObject({ success: false });

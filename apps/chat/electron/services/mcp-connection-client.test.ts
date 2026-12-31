@@ -1,11 +1,13 @@
 import { readableEncryption } from "../test-support/readable-encryption.js";
-import type { ConnectionRecord } from "../../shared/connections.js";
+import type { RemoteConnectionRecord } from "../../shared/connections.js";
 import { describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import type { Progress } from "@modelcontextprotocol/sdk/types.js";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { Progress } from "@modelcontextprotocol/client";
 import type { PanelProgress } from "@vokality/ragdoll-extensions";
 import { z } from "zod";
 import { SdkMcpConnectionFactory } from "./mcp-connection-client.js";
+import { ConnectionAuthorizationRequired } from "./connection-oauth-provider.js";
 import { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
 import { createInMemoryStorageRepository } from "../test-support/in-memory-storage-repository.js";
 import { OAuthLoopbackService } from "./oauth-loopback-service.js";
@@ -26,6 +28,8 @@ async function fixture(
     /** The user closes the browser without answering. */
     abandon?: boolean;
     auth?: boolean;
+    handler?: ReturnType<typeof createMcpHandler>;
+    resourcesOnly?: boolean;
     /** The server never confirms that it is ready. */
     silent?: boolean;
     connectMs?: number;
@@ -122,9 +126,12 @@ async function fixture(
             "WWW-Authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp", scope="read"`,
           },
         });
+      if (options.handler) return options.handler.fetch(request);
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = rpc.parse(await request.json());
       calls.push(message.method);
+      if (message.method === "server/discover")
+        return new Response(null, { status: 400 });
       if (message.id === undefined)
         return options.silent
           ? new Promise<Response>(() => {})
@@ -141,7 +148,9 @@ async function fixture(
         message.method === "initialize"
           ? {
               protocolVersion: "2025-03-26",
-              capabilities: { tools: {} },
+              capabilities: options.resourcesOnly
+                ? { resources: {} }
+                : { tools: {}, resources: {} },
               serverInfo: { name: "Fixture", version: "1" },
             }
           : message.method === "tools/list"
@@ -179,7 +188,8 @@ async function fixture(
       );
     },
   });
-  const connection: ConnectionRecord = {
+  const connection: RemoteConnectionRecord = {
+    transport: "streamable-http",
     id: crypto.randomUUID(),
     name: "Fixture",
     enabled: true,
@@ -223,6 +233,7 @@ async function fixture(
       );
       await fetch(callback);
     },
+    async () => false,
     fetch,
     options.connectMs,
   );
@@ -243,6 +254,101 @@ async function fixture(
 }
 
 describe("MCP SDK connection transport", () => {
+  it("signs in to a modern-only server, discovers its tools and reconnects without a second login", async () => {
+    const handler = createMcpHandler(
+      ({ era }) => {
+        const server = new McpServer({ name: "Modern", version: "1" });
+        server.registerTool("version", {}, () => ({
+          content: [{ type: "text", text: era }],
+        }));
+        return server;
+      },
+      { legacy: "reject" },
+    );
+    const test = await fixture({ handler });
+    try {
+      for (const interactive of [true, false]) {
+        const client = await test.factory.connect(
+          test.connection,
+          interactive,
+          new AbortController().signal,
+        );
+        try {
+          expect(client.tools.map((tool) => tool.name)).toEqual(["version"]);
+          expect((await client.call("version", {})).content).toEqual([
+            { type: "text", text: "modern" },
+          ]);
+        } finally {
+          await client.close();
+        }
+      }
+      expect(test.authorizations).toHaveLength(1);
+      expect(test.authorizations[0]?.searchParams.get("scope")).toBe("read");
+      expect(test.tokenRequests).toHaveLength(1);
+      expect(test.tokenRequests[0]?.get("resource")).toBe(
+        test.connection.serverUrl,
+      );
+    } finally {
+      await handler.close();
+      test.close();
+    }
+  });
+
+  it("requests interactive sign-in when a protected server has no saved grant", async () => {
+    const test = await fixture();
+    try {
+      await expect(
+        test.factory.connect(
+          test.connection,
+          false,
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(ConnectionAuthorizationRequired);
+      expect(test.authorizations).toEqual([]);
+      expect(test.tokenRequests).toEqual([]);
+    } finally {
+      test.close();
+    }
+  });
+
+  it("sends a saved bearer token without opening a browser", async () => {
+    const test = await fixture();
+    try {
+      await test.credentials.save(test.connection.id, {
+        bearerToken: "access-one",
+      });
+      const client = await test.factory.connect(
+        { ...test.connection, authentication: { type: "bearer" } },
+        false,
+        new AbortController().signal,
+      );
+      expect(client.tools).toHaveLength(2);
+      expect(test.authorizations).toEqual([]);
+      await client.close();
+    } finally {
+      test.close();
+    }
+  });
+
+  it("connects to resource-only servers without requesting tools", async () => {
+    const test = await fixture({ auth: false, resourcesOnly: true });
+    try {
+      const client = await test.factory.connect(
+        test.connection,
+        false,
+        new AbortController().signal,
+      );
+      expect(test.calls).not.toContain("tools/list");
+      expect(client.tools).toEqual([]);
+      expect(
+        (await client.readResource("ui://demo/app")).contents,
+      ).toHaveLength(1);
+      await client.close();
+    } finally {
+      test.close();
+    }
+  });
+
   it("shows a tool's progress only when it fits a bar", async () => {
     const test = await fixture({
       auth: false,

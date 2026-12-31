@@ -78,6 +78,24 @@ it("connection IPC rejects unknown payloads and unauthorized renderer requests",
   authorized = true;
   await invoke(IPC_CHANNELS.removeConnection, id);
   expect(service.list()).toEqual([]);
+  const local = {
+    name: "Local",
+    transport: "stdio",
+    command: "node",
+    args: ["server.js"],
+    env: { API_KEY: "private-token" },
+  };
+  for (const extra of [{ approved: true }, { ...input }]) {
+    await expect(
+      Promise.resolve(
+        invoke(IPC_CHANNELS.saveConnection, { ...local, ...extra }),
+      ),
+    ).rejects.toThrow();
+  }
+  const saved = await invoke(IPC_CHANNELS.saveConnection, local);
+  expect(saved).not.toHaveProperty("env");
+  expect(await invoke(IPC_CHANNELS.getConnections)).toEqual([saved]);
+  expect(JSON.stringify(storage.snapshot())).not.toContain("private-token");
   await registrar.dispose();
   expect(handlers.size).toBe(0);
 });

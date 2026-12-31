@@ -12,7 +12,11 @@ import type {
   CatalogSearch,
   ConnectionListing,
 } from "../shared/connection-catalog.ts";
-import type { ConnectionInfo } from "../shared/connections.ts";
+import {
+  connectionSaveSchema,
+  type ConnectionSave,
+  type ConnectionInfo,
+} from "../shared/connections.ts";
 import type { OperationResult } from "../shared/operation.ts";
 import {
   ConnectionsSection,
@@ -41,12 +45,14 @@ const mustButton = (label: string): HTMLButtonElement => {
 };
 
 const change = async (
-  element: HTMLInputElement,
+  element: HTMLInputElement | HTMLTextAreaElement,
   value: string,
 ): Promise<void> =>
   act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      element instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype,
       "value",
     )?.set;
     if (!setter) throw new Error("Missing HTMLInputElement value setter");
@@ -76,6 +82,7 @@ const mustListing = (name: string): HTMLButtonElement => {
 function createCatalogListing(): ConnectionListing {
   return {
     name: "Archive",
+    transport: "streamable-http",
     description: "Search archives",
     serverUrl: "https://archive.example/mcp",
     authentication: { type: "oauth" },
@@ -86,6 +93,8 @@ function createCatalogListing(): ConnectionListing {
 interface ConnectionsHarness {
   readonly listing: ConnectionListing;
   records: ConnectionInfo[];
+  submitted?: ConnectionSave;
+  failSave?: boolean;
   pending: Deferred<OperationResult> | undefined;
   readonly searches: CatalogSearch[];
   readonly stale: Deferred<CatalogPage>;
@@ -145,19 +154,24 @@ async function withConnectionsHarness(
       };
     },
     saveConnection: async (input) => {
+      if (harness.failSave) throw Error("Storage unavailable");
+      harness.submitted = input;
+      const config = connectionSaveSchema.parse(input);
+      if (config.transport === "stdio") delete config.env;
+      else delete config.bearerToken;
       const record: ConnectionInfo = {
-        id: crypto.randomUUID(),
-        name: input.name,
-        serverUrl: input.serverUrl,
-        authentication: input.authentication,
-        origin: input.origin,
+        ...config,
+        id: input.id ?? crypto.randomUUID(),
         enabled: false,
         allowedTools: [],
         allowedToolTitles: [],
         status: "disconnected",
         toolCount: 0,
       };
-      harness.records.push(record);
+      harness.records = [
+        ...harness.records.filter((item) => item.id !== record.id),
+        record,
+      ];
       harness.emit();
       return record;
     },
@@ -170,24 +184,17 @@ async function withConnectionsHarness(
       harness.emit();
       return harness.pending.promise;
     },
-    disconnectConnection: async () => {
-      const first = harness.records[0];
-      if (!first || !harness.pending) {
-        throw new Error("Missing connection or pending resolver");
-      }
-      first.status = "disconnected";
-      first.enabled = false;
-      harness.pending.resolve({
-        success: false,
-        error: "Connection cancelled",
-      });
-      harness.emit();
-      return { success: true };
-    },
     setConnectionEnabled: async (_id, enabled) => {
       const first = harness.records[0];
       if (!first) throw new Error("Missing connection");
       first.enabled = enabled;
+      if (!enabled) {
+        first.status = "disconnected";
+        harness.pending?.resolve({
+          success: false,
+          error: "Connection cancelled",
+        });
+      }
       harness.emit();
       return { success: true };
     },
@@ -223,6 +230,14 @@ async function withConnectionsHarness(
   check(listeners.size === 0, "Settings leaked a connection subscription");
 }
 
+function selectControl(label: string) {
+  const field = [...document.querySelectorAll("label")].find(
+    (el) => el.textContent === label,
+  );
+  if (!field?.control) throw Error("Missing field " + label);
+  return field.control;
+}
+
 const resultElement = mustElement("result");
 
 try {
@@ -233,7 +248,7 @@ try {
         withConnectionsHarness(async (harness) => {
           const search = mustQuery<HTMLInputElement>('input[type="search"]');
           check(
-            search && button("Custom URL"),
+            search && button("Custom server"),
             "Marketplace should be the first screen",
           );
           const notionListing = findListing("Notion");
@@ -312,7 +327,7 @@ try {
           );
           await submitSearch(search, "offline");
           check(
-            button("Try again") && button("Custom URL"),
+            button("Try again") && button("Custom server"),
             "Failure blocked retry or custom setup",
           );
           await act(async () => mustButton("Try again").click());
@@ -326,7 +341,8 @@ try {
           await act(async () => mustListing("Archive").click());
           await act(async () => mustButton("Save connection").click());
           check(
-            harness.records[0]?.serverUrl === harness.listing.serverUrl &&
+            harness.records[0]?.transport === "streamable-http" &&
+              harness.records[0].serverUrl === harness.listing.serverUrl &&
               harness.records[0]?.origin?.serverName ===
                 harness.listing.origin?.serverName &&
               !harness.records[0].enabled &&
@@ -348,15 +364,140 @@ try {
         }),
     ],
     [
+      "custom stdio setup validates, preserves edits on failure, and never echoes saved secrets",
+      () =>
+        withConnectionsHarness(async (harness) => {
+          await act(async () => mustButton("Custom server").click());
+          const form = mustQuery<HTMLFormElement>(".connection-editor");
+          await change(
+            mustQuery<HTMLInputElement>("input", form),
+            "Local docs",
+          );
+          const transport = selectControl("Transport");
+          await chooseOption(transport, "Local command (stdio)");
+          check(
+            !form.querySelector('input[type="url"]') &&
+              !form.textContent.includes("Authentication"),
+            "Local setup asked for a URL or HTTP credentials",
+          );
+          await change(
+            mustQuery<HTMLInputElement>('[name="command"]', form),
+            "node",
+          );
+          const args = mustQuery<HTMLTextAreaElement>('[name="args"]', form);
+          await change(args, "/path with spaces/server.js\n--local");
+          await act(async () =>
+            mustQuery<HTMLElement>("summary", form).click(),
+          );
+          const env = mustQuery<HTMLTextAreaElement>(
+            '[name="environment"]',
+            form,
+          );
+          await change(env, "MISSING_EQUALS");
+          await act(async () => mustButton("Save connection").click());
+          check(
+            form.querySelector('[role="alert"]') && !harness.submitted,
+            "Invalid environment accepted",
+          );
+          await change(env, "API_KEY=private=value");
+          harness.failSave = true;
+          await act(async () => mustButton("Save connection").click());
+          check(
+            form.textContent.includes("Could not save") &&
+              args.value.includes("spaces") &&
+              env.value === "API_KEY=private=value",
+            "Save error discarded the draft",
+          );
+          const root = mustElement("root");
+          for (const width of [320, 720]) {
+            root.style.width = width + "px";
+            check(
+              root.scrollWidth <= width,
+              "Local form overflows at " + width,
+            );
+          }
+          root.style.width = "360px";
+          harness.failSave = false;
+          await act(async () => mustButton("Save connection").click());
+          const saved = harness.submitted;
+          check(
+            saved?.transport === "stdio" &&
+              saved.command === "node" &&
+              saved.args?.length === 2 &&
+              saved.args[0] === "/path with spaces/server.js" &&
+              saved.env?.API_KEY === "private=value" &&
+              !("serverUrl" in saved),
+            "Lost the command or sent URL configuration",
+          );
+          const row = mustQuery("article");
+          check(
+            row.textContent.includes("stdio") &&
+              document.activeElement === row &&
+              mustQuery<HTMLButtonElement>('[role="switch"]', row).disabled &&
+              button("Connect"),
+            "Local connection should wait for review and connection before granting access",
+          );
+          await act(async () => mustButton("Edit").click());
+          check(
+            mustQuery<HTMLTextAreaElement>('[name="environment"]').value ===
+              "" &&
+              mustQuery<HTMLTextAreaElement>('[name="args"]').value ===
+                args.value,
+            "Reopening the editor revealed a secret or lost arguments",
+          );
+          await act(async () => mustButton("Cancel").click());
+          await act(async () => mustButton("Add connection").click());
+          check(
+            findListing("Archive"),
+            "Local command broke marketplace URL matching",
+          );
+        }),
+    ],
+    [
+      "changing transports clears credentials before switching back to HTTP",
+      () =>
+        withConnectionsHarness(async (harness) => {
+          await act(async () => mustButton("Custom server").click());
+          const form = mustQuery<HTMLFormElement>(".connection-editor");
+          await change(mustQuery<HTMLInputElement>("input", form), "Events");
+          await chooseOption(selectControl("Authentication"), "Access token");
+          await change(
+            mustQuery<HTMLInputElement>('input[type="password"]'),
+            "draft",
+          );
+          await chooseOption(
+            selectControl("Transport"),
+            "Local command (stdio)",
+          );
+          await chooseOption(selectControl("Transport"), "Streamable HTTP");
+          check(
+            mustQuery<HTMLInputElement>('input[type="password"]').value === "",
+            "Token survived a transport change",
+          );
+          await chooseOption(
+            selectControl("Authentication"),
+            "No authentication",
+          );
+          await change(
+            mustQuery<HTMLInputElement>('input[type="url"]'),
+            "https://events.example/mcp",
+          );
+          await act(async () => mustButton("Save connection").click());
+          check(
+            harness.submitted?.transport === "streamable-http" &&
+              harness.submitted.authentication.type === "none" &&
+              !("command" in harness.submitted),
+            "Local command fields leaked into HTTP settings",
+          );
+        }),
+    ],
+    [
       "custom URL auth token reset, explicit agent access, cancellable login, approvals reset, compact layout, removal, and subscription cleanup",
       () =>
         withConnectionsHarness(async (harness) => {
-          await act(async () => mustButton("Custom URL").click());
+          await act(async () => mustButton("Custom server").click());
           const form = mustQuery<HTMLFormElement>(".connection-editor");
-          const authentication = mustQuery<HTMLElement>(
-            "[role=combobox]",
-            form,
-          );
+          const authentication = selectControl("Authentication");
           await chooseOption(authentication, "Access token");
           await change(
             mustQuery<HTMLInputElement>('input[type="password"]', form),

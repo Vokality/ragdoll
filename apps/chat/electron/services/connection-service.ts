@@ -1,25 +1,33 @@
 import {
   connectionSaveSchema,
   isLoopbackHost,
+  stdioCommandSchema,
+  type ConnectionConfig,
   type ConnectionInfo,
   type ConnectionSave,
   type ConnectionRecord,
+  type ConnectionState,
 } from "../../shared/connections.js";
 import type { OperationResult } from "../../shared/operation.js";
 import { randomUUID } from "node:crypto";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import {
-  ErrorCode,
-  McpError,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  UnauthorizedError,
   type Tool,
   type CallToolResult,
   type ReadResourceResult,
-} from "@modelcontextprotocol/sdk/types.js";
+} from "@modelcontextprotocol/client";
 import type { ApprovalRequest } from "../../shared/tool-input.js";
 import { approvalDetails, readableLabel } from "../domain/approval-details.js";
+import { StdioApprovalRequired, sameCommand } from "./stdio-launch.js";
 import { isVisibleTo, type ToolCaller } from "./mcp-app.js";
 import type { StorageRepository } from "../infrastructure/storage-repository.js";
-import type { ConnectionCredentialRepository } from "../infrastructure/connection-credential-repository.js";
+import type {
+  ConnectionCredentialRepository,
+  ConnectionCredentials,
+} from "../infrastructure/connection-credential-repository.js";
 import {
   ConnectionToolInputError,
   type ConnectionCallOptions,
@@ -42,12 +50,80 @@ export interface ConnectionCallReview {
 export class ConnectionUnavailableError extends Error {}
 
 interface RuntimeConnection {
-  info: Omit<ConnectionInfo, "allowedToolTitles">;
+  info: ConnectionState;
   /** The user is signing in, which can take minutes. */
   signingIn?: boolean;
   controller?: AbortController;
   client?: McpConnectionClient;
   pending?: Promise<OperationResult>;
+}
+
+/** Keep write-only secrets out of records, snapshots and the agent's tool list. */
+function splitConnection(input: ConnectionSave): {
+  id?: string;
+  config: ConnectionConfig;
+  credentials?: ConnectionCredentials;
+} {
+  const saved = connectionSaveSchema.parse(input);
+  if (saved.transport === "stdio") {
+    const { id, env, ...config } = saved;
+    return {
+      id,
+      config,
+      credentials: env
+        ? {
+            stdio: {
+              launch: stdioCommandSchema.parse(config),
+              env,
+              approved: false,
+            },
+          }
+        : undefined,
+    };
+  }
+  const { id, bearerToken, ...config } = saved;
+  return { id, config, credentials: bearerToken ? { bearerToken } : undefined };
+}
+
+function sameIdentity(
+  previous: ConnectionConfig,
+  next: ConnectionConfig,
+): boolean {
+  if (previous.transport === "stdio")
+    return next.transport === "stdio" && sameCommand(previous, next);
+  return (
+    next.transport === "streamable-http" &&
+    previous.serverUrl === next.serverUrl &&
+    JSON.stringify(previous.authentication) ===
+      JSON.stringify(next.authentication)
+  );
+}
+
+/** Never send raw transport errors or provider responses to the renderer. */
+function connectionFailure(
+  error: unknown,
+  transport: ConnectionConfig["transport"],
+) {
+  if (
+    error instanceof ConnectionAuthorizationRequired ||
+    error instanceof UnauthorizedError
+  )
+    return {
+      status: "needs_auth",
+      message: "Sign in or update credentials to connect",
+    } as const;
+  if (error instanceof ConnectionOAuthError)
+    return { status: "error", message: error.message } as const;
+  if (error instanceof StdioApprovalRequired)
+    return {
+      status: "error",
+      message: "The command wasn’t run. Choose Connect to review it.",
+    } as const;
+  const message =
+    transport === "stdio"
+      ? "Could not start the MCP server. Check the executable path, arguments and working directory, then reconnect."
+      : "Could not connect. Check the server URL, provider configuration, and network, then retry.";
+  return { status: "error", message } as const;
 }
 
 /** A tool's own title, or its name in words when it has none. */
@@ -121,7 +197,8 @@ export class ConnectionService {
       if (
         info.enabled &&
         (info.status === "disconnected" || info.status === "error") &&
-        (this.backgroundReady() ||
+        (info.transport === "stdio" ||
+          this.backgroundReady() ||
           isLoopbackHost(new URL(info.serverUrl).hostname))
       ) {
         void this.connect(info.id, false).catch(console.error);
@@ -153,29 +230,22 @@ export class ConnectionService {
   }
   async save(input: ConnectionSave): Promise<ConnectionInfo> {
     const saved = await this.mutate(async () => {
-      const {
-        id: requestedId,
-        bearerToken,
-        ...config
-      } = connectionSaveSchema.parse(input);
+      const { id: requestedId, config, credentials } = splitConnection(input);
       const id = requestedId ?? randomUUID();
       const existing = requestedId ? this.require(id) : undefined;
-      if (existing) {
-        // Editing an endpoint breaks the association with its registry listing.
-        if (
-          existing.info.serverUrl === config.serverUrl &&
-          existing.info.origin
-        )
-          config.origin = existing.info.origin;
-        else delete config.origin;
+      const previous = existing?.info;
+      if (previous && config.transport === "streamable-http") {
+        config.origin =
+          previous.transport === "streamable-http" &&
+          previous.serverUrl === config.serverUrl
+            ? previous.origin
+            : undefined;
       }
       const changedAuth =
-        !!existing &&
-        (existing.info.serverUrl !== config.serverUrl ||
-          JSON.stringify(existing.info.authentication) !==
-            JSON.stringify(config.authentication));
-      const encrypted = bearerToken
-        ? await this.credentials.seal({ bearerToken })
+        previous &&
+        (credentials !== undefined || !sameIdentity(previous, config));
+      const encrypted = credentials
+        ? await this.credentials.seal(credentials)
         : undefined;
       if (existing) {
         await this.stop(existing);
@@ -240,6 +310,16 @@ export class ConnectionService {
           controller.signal.throwIfAborted();
         }
         entry.client = client;
+        void client.closed
+          ?.then(() => {
+            if (entry.client === client && !controller.signal.aborted)
+              return this.drop(
+                entry,
+                "error",
+                "The server stopped. Connect again to restart it.",
+              );
+          })
+          .catch(console.error);
         entry.info = {
           ...entry.info,
           status: "connected",
@@ -248,27 +328,20 @@ export class ConnectionService {
         };
         return { success: true };
       } catch (error) {
-        const needsAuth =
-          error instanceof ConnectionAuthorizationRequired ||
-          error instanceof UnauthorizedError;
-        const message = controller.signal.aborted
-          ? "Connection cancelled"
-          : needsAuth
-            ? "Sign in or update credentials to connect"
-            : error instanceof ConnectionOAuthError
-              ? error.message
-              : "Could not connect. Check the server URL, provider configuration, and network, then retry.";
+        const { status, message } = connectionFailure(
+          error,
+          entry.info.transport,
+        );
         entry.info = {
           ...entry.info,
-          status: controller.signal.aborted
-            ? "disconnected"
-            : needsAuth
-              ? "needs_auth"
-              : "error",
+          status: controller.signal.aborted ? "disconnected" : status,
           toolCount: 0,
           error: controller.signal.aborted ? undefined : message,
         };
-        return { success: false, error: message };
+        return {
+          success: false,
+          error: controller.signal.aborted ? "Connection cancelled" : message,
+        };
       } finally {
         entry.pending = undefined;
         entry.signingIn = false;
@@ -436,11 +509,7 @@ export class ConnectionService {
       if (error instanceof ConnectionToolInputError) throw error;
       // The server answered with an error of its own, so the link is healthy.
       // Dropping it would take every tool away over one bad call.
-      if (
-        error instanceof McpError &&
-        error.code !== ErrorCode.RequestTimeout &&
-        error.code !== ErrorCode.ConnectionClosed
-      ) {
+      if (error instanceof ProtocolError) {
         throw new Error("The remote server reported that the call failed.");
       }
       const refused =
@@ -465,7 +534,10 @@ export class ConnectionService {
         canRepeat &&
         !refused &&
         !options.signal?.aborted &&
-        !(error instanceof McpError && error.code === ErrorCode.RequestTimeout)
+        !(
+          error instanceof SdkError &&
+          error.code === SdkErrorCode.RequestTimeout
+        )
       ) {
         await this.restore(id, options.signal);
         if (isReadOnly(this.getTool(id, name)))

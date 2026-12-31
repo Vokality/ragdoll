@@ -20,7 +20,7 @@ On first launch, choose OpenAI or Grok and enter that provider’s API key. No r
 ## Settings
 
 - **AI provider:** switch between OpenAI and Grok, reuse saved keys, or replace/remove a provider’s key.
-- **Connections:** browse featured services, search GitHub’s MCP registry, add a custom server URL, connect or sign in, grant agent access, disconnect, and remove. Supports Streamable HTTP with OAuth, bearer tokens, or no authentication. See [Connections](../../docs/connections.md).
+- Use [Connections](../../docs/connections.md) for MCP servers over Streamable HTTP and local commands over stdio. Browse featured services, search GitHub’s MCP registry or enter a custom server. Connect and grant agent access separately.
 - In **Appearance**, choose Pixel, Milo, Zia, Dr. Pip or Maple. Try Wink, Talk, Nod or Shake in the preview and pick a color theme.
 - **Features:** enable or disable installed extensions and retry failed starts.
 - **Integrations:** configure installed extensions that require settings or sign-in.

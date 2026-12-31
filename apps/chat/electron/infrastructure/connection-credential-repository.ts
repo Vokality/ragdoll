@@ -1,23 +1,33 @@
 import { z } from "zod";
 import {
+  stdioCommandSchema,
+  stdioEnvironmentSchema,
+} from "../../shared/connections.js";
+import {
   OAuthTokensSchema,
   OAuthClientInformationSchema,
   OAuthMetadataSchema,
   OpenIdProviderDiscoveryMetadataSchema,
   OAuthProtectedResourceMetadataSchema,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
+} from "@modelcontextprotocol/core";
 import type { EncryptionService } from "./encryption-service.js";
 import type { StorageRepository } from "./storage-repository.js";
 
 export const connectionCredentialsSchema = z.strictObject({
   bearerToken: z.string().optional(),
-  oauth: z
+  stdio: z
     .strictObject({
+      launch: stdioCommandSchema.strict(),
+      env: stdioEnvironmentSchema.optional(),
+      approved: z.boolean(),
+    })
+    .optional(),
+  oauth: z
+    .object({
       redirectUri: z.string().url(),
       client: OAuthClientInformationSchema.optional(),
       tokens: OAuthTokensSchema.optional(),
       expiresAt: z.number().optional(),
-      requireResponseIssuer: z.boolean().optional(),
       discovery: z
         .object({
           authorizationServerUrl: z.string(),

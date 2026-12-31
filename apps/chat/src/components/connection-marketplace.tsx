@@ -132,7 +132,11 @@ export function ConnectionMarketplace({
       !featuredUrls.has(endpointKey(item.serverUrl)) &&
       (submitted || matches(item)),
   );
-  const saved = new Set(connections.map((item) => endpointKey(item.serverUrl)));
+  const saved = new Set(
+    connections
+      .filter((item) => item.transport !== "stdio")
+      .map((item) => endpointKey(item.serverUrl)),
+  );
   const rows = (items: readonly ConnectionListing[]) =>
     items.map((item) => (
       <ListingRow
@@ -149,7 +153,7 @@ export function ConnectionMarketplace({
         <div className="connections-heading">
           <h3 id="marketplace-title">MCP marketplace</h3>
           <Button variant="ghost" onClick={onCustom}>
-            Custom URL
+            Custom server
           </Button>
         </div>
         <form
@@ -213,13 +217,13 @@ export function ConnectionMarketplace({
               <p>
                 {featured.length
                   ? "No additional compatible services found."
-                  : "No compatible services found. Try another name or add a custom URL."}
+                  : "No compatible services found. Try another name or add a custom server."}
               </p>
             )}
           {submitted && state === "error" && (
             <>
               <p>
-                Couldn’t load the registry. Featured services and custom URLs
+                Couldn’t load the registry. Featured services and custom servers
                 are still available.
               </p>
               <Button onClick={() => load({ ...request })}>Try again</Button>

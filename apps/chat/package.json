@@ -1,6 +1,6 @@
 {
   "name": "lumen",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "private": true,
   "author": "lemuel@vokality.com",
   "license": "MIT",
@@ -44,7 +44,8 @@
     "@base-ui/react": "^1.10.0",
     "@fontsource-variable/fredoka": "^5.3.1",
     "@fontsource-variable/nunito": "^5.3.1",
-    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/core": "^2.6.0",
     "@phosphor-icons/react": "^2.1.10",
     "@vokality/ragdoll": "workspace:*",
     "@vokality/ragdoll-extension-canvas": "workspace:*",
@@ -71,6 +72,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@types/node": "^26.6.12",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
