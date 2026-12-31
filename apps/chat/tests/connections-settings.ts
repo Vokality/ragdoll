@@ -547,10 +547,12 @@ try {
             if (!first) throw new Error("Missing saved connection");
             first.status = "connected";
             first.toolCount = 4;
+            first.skillCount = 1;
             harness.emit();
           });
           check(
             document.body.textContent.includes("4 tools") &&
+              document.body.textContent.includes("1 skill ·") &&
               document.body.textContent.includes("Agent access off"),
             "Connectivity and permission not separated",
           );
@@ -564,6 +566,29 @@ try {
               document.body.textContent.includes("Agent access on"),
             "Agent switch did not persist access",
           );
+          const root = mustElement("root");
+          const status = mustQuery(".connection-status");
+          for (const [count, text] of [
+            [0, "0 skills"],
+            [null, "Couldn’t list skills"],
+            [12, "12 skills"],
+          ] as const) {
+            await act(async () => {
+              const first = harness.records[0];
+              if (!first) throw new Error("Missing saved connection");
+              first.skillCount = count;
+              harness.emit();
+            });
+            check(status.textContent.includes(text), "Incorrect skill status");
+            for (const width of [320, 720]) {
+              root.style.width = width + "px";
+              check(
+                root.scrollWidth <= width,
+                "Skill status overflows at " + width,
+              );
+            }
+          }
+          root.style.width = "360px";
           check(
             !button("Ask every time"),
             "Offered to reset approvals before any were given",

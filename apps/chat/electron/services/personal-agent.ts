@@ -114,6 +114,9 @@ class PersonalTools implements AgentToolService {
     this.profile = profile;
     this.userTurn = userTurn;
   }
+  beginTurn() {
+    return this.inner.beginTurn?.() ?? "";
+  }
   getTools(): readonly ToolDefinition[] {
     const tools = this.inner.getTools();
     if (

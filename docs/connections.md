@@ -53,6 +53,16 @@ The server declares `readOnlyHint`, so an untrustworthy server can mislabel a to
 
 The model is instructed to use connections only for the user's requested tasks and to treat provider content as untrusted data.
 
+## Skills
+
+Lumen uses the [MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) over both transports. When a server advertises resources and `io.modelcontextprotocol/skills`, the SDK’s `SkillsClient` pages through `skills/list`. Settings shows the number of listed skills. A listing failure leaves the other connection tools available.
+
+For each turn, the model receives a bounded catalog of names, descriptions and skill URIs grouped by enabled connection. Each connection gets a share of the available space. The model can search larger catalogs by passing `skillQuery` to `lumen_list_connections`. The connection ID and URI identify a skill even if several servers publish identical names or URIs. A direct URI absent from the listing goes through `skills/get`.
+
+Agent access on the connection covers ordinary skill reads. The model calls `lumen_load_skill` to read the relevant `SKILL.md` and `lumen_read_skill_reference` for individual text files as needed. For long files, it can pass the returned `nextOffset` as `offset` to continue reading the same text. Lumen holds the entry for that model session. The SDK resolves paths, checks membership, size and digest, and verifies the instructions’ frontmatter. A mismatch discards the content and triggers a fresh lookup. Dynamic skills have no file digests and the SDK still checks frontmatter.
+
+Remote content is untrusted. Lumen ignores tool grants in frontmatter, runs no bundled scripts and treats a nested `SKILL.md` as supporting text. The [extension’s consent rules](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx#security-considerations) apply when activating a nested skill separately or reading from a different server while using a skill. These actions need one-time consent and cannot run unattended. Chat history records which files were read. The file contents stay in the current model session.
+
 ## Apps
 
 Lumen is a host for [MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx), version 2026-01-26. It declares the `io.modelcontextprotocol/ui` client extension. When a tool names a `ui://` resource in `_meta.ui.resourceUri`, its result opens that page in the conversation.
@@ -82,6 +92,6 @@ An Electron test opens a real app page in its sandbox. It checks messages, appro
 
 Tests exercise the real MCP client SDK against an HTTP OAuth/MCP fixture, including discovery, authorization-code PKCE exchange, resource/scope parameters, callback state and issuer rejection, token refresh rotation, schema validation, pagination, and restoration without another browser login. Service tests cover encrypted/public boundaries, disconnect versus disable, startup failures, credential invalidation, cancellation before removal, and execution-time access checks. The Electron browser fixture verifies the Settings form, actual pending/connected states, explicit access toggle, compact layout, confirmation, and subscription cleanup.
 
-The SDK server fixtures exercise authenticated Streamable HTTP and a real stdio child process. Tests check tool discovery on reconnect, local launch approval, process cleanup and connections that offer resources without tools.
+The SDK server fixtures exercise authenticated Streamable HTTP and a real stdio child process. Tests check tool discovery on reconnect, local launch approval, process cleanup and connections that offer resources without tools. Skill tests cover paginated discovery, URI lookup, approval, lazy reads, verification failures, isolation between connections and the next turn’s history.
 
 See the [MCP TypeScript client](https://ts.sdk.modelcontextprotocol.io/v2/clients/connect.html), [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) and [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling) documentation.

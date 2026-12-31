@@ -1,6 +1,6 @@
 # Connect an MCP service
 
-Use the Model Context Protocol (MCP) to give Lumen access to tools in another service. You choose which accounts to connect and when Lumen can use them.
+Use the Model Context Protocol (MCP) to give Lumen access to tools and skills in another service. You choose which accounts to connect and when Lumen can use them.
 
 ## Add a connection
 
@@ -12,7 +12,7 @@ Use the Model Context Protocol (MCP) to give Lumen access to tools in another se
 
 > Agent access covers every tool on this connection. Lumen asks before it runs a tool that can change something. Turning access off won’t undo completed actions.
 
-Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
+Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found and how many skills the service lists, if it supports skills. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
 
 <img class="app-shot" src="../public/screenshots/lumen-marketplace.png" width="450" height="720" alt="The MCP marketplace with search, featured services and the Custom server option.">
 
@@ -35,7 +35,15 @@ For a connected task manager, try asking about your list.
 
 > What is on my personal to-do list?
 
-The agent looks up the available connections, reads their tool lists, and calls the right tool, making more calls for follow-up requests. Every call and result is saved in the conversation history, so the agent can check what it already ran.
+The agent looks up the available connections, reads their tool lists, and calls the right tool. Lumen saves the results of these actions in the conversation so the agent can check what it already ran.
+
+### Use a skill
+
+A [skill](https://modelcontextprotocol.io/extensions/skills/overview) gives Lumen instructions for a particular task. Once a connection has agent access, its skills are available automatically. Ask for the task in your own words. You can also name the connection and give Lumen a specific skill URI, even if the service doesn’t list it.
+
+Lumen shares the skill names, descriptions and addresses with your model provider. It reads instructions and reference files only when needed for the task. Chat history records which files Lumen read and leaves out their contents.
+
+Skills give Lumen no extra tool permissions. Lumen asks before switching to another service’s skills in the same reply or using a nested skill separately.
 
 ### Approve an action
 

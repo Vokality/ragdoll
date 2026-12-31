@@ -339,6 +339,8 @@ describe("MCP SDK connection transport", () => {
         new AbortController().signal,
       );
       expect(test.calls).not.toContain("tools/list");
+      expect(test.calls).not.toContain("skills/list");
+      expect(client.skills).toBeUndefined();
       expect(client.tools).toEqual([]);
       expect(
         (await client.readResource("ui://demo/app")).contents,
