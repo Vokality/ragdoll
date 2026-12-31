@@ -133,6 +133,10 @@ jobs:
             spctl --assess --type execute --verbose=2 "$app"
           done
 
+      - name: Verify update manifest and installers
+        working-directory: apps/chat
+        run: bun run scripts/verify-app-update.ts ${{ matrix.platform }}
+
       - uses: actions/upload-artifact@v4
         with:
           name: lumen-${{ matrix.platform }}
@@ -144,6 +148,8 @@ jobs:
             apps/chat/release/*.AppImage
             apps/chat/release/*.deb
             apps/chat/release/*.exe
+            apps/chat/release/latest*.yml
+            apps/chat/release/*.blockmap
 
   release:
     needs: package

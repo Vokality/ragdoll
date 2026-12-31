@@ -1,5 +1,6 @@
 import { Notice } from "../components/ui/notice";
 import type { HostPresentation } from "../../shared/host-presentation";
+import { availableAppUpdate, type AppUpdate } from "../../shared/app-update";
 import { Wordmark } from "../components/sky";
 import { Icon } from "../components/ui/icons";
 import { Button, IconButton } from "../components/ui/button";
@@ -75,6 +76,12 @@ export function ChatScreen({
     [experience, reportError],
   );
   const [notificationsBlocked, setNotificationsBlocked] = useState(false);
+  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
+  useEffect(
+    () => experience.watchAppUpdate(setAppUpdate, reportError),
+    [experience, reportError],
+  );
+  const updateAvailable = availableAppUpdate(appUpdate) !== null;
   useEffect(
     () =>
       experience.watchNotificationsBlocked(
@@ -259,7 +266,13 @@ export function ChatScreen({
           onClick={openSettings}
           className="spin-hover no-drag"
           aria-label="Open settings"
-          title="Settings"
+          data-update={updateAvailable || undefined}
+          aria-description={
+            updateAvailable ? "A Lumen update is available" : undefined
+          }
+          title={
+            updateAvailable ? "Settings · Lumen update available" : "Settings"
+          }
           aria-keyshortcuts="Meta+, Control+,"
         >
           <Icon name="settings" size={22} />
@@ -369,6 +382,7 @@ export function ChatScreen({
       />
 
       <SettingsModal
+        appUpdate={appUpdate}
         experience={experience}
         connections={connections}
         scheduled={scheduled}

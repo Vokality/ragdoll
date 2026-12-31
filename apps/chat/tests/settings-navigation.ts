@@ -267,6 +267,7 @@ async function withSettingsHarness(
         "Reopen",
       ),
       React.createElement(SettingsModal, {
+        appUpdate: null,
         isOpen: open,
         onClose: () => setOpen(false),
         service,

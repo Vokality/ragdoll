@@ -1,4 +1,5 @@
 import type { HostContextService } from "../services/host-context-service.js";
+import type { AppUpdateService } from "../services/app-update-service.js";
 import { IPC_CHANNELS } from "../../shared/ipc.js";
 import { profileEditSchema } from "../../shared/profile.js";
 import type { UserProfileService } from "../services/user-profile-service.js";
@@ -32,6 +33,7 @@ import type { ReferenceService } from "../services/reference-service.js";
 import type { ExtensionMessageBus } from "../services/extension-message-bus.js";
 
 export interface IpcServices {
+  updates?: AppUpdateService;
   hostContext: HostContextService;
   profile: UserProfileService;
   experience: ExperienceService;
@@ -93,7 +95,7 @@ export function registerIpc(
       services.extensionOperations,
     );
     registerCardIpc(registrar, services.cards);
-    registerSettingsIpc(registrar, services.storage);
+    registerSettingsIpc(registrar, services.storage, services.updates);
     registerShellIpc(registrar, services.navigation);
     registerCharacterIpc(registrar, services.messageBus);
   } catch (error) {

@@ -61,9 +61,14 @@ import type {
   ConversationAppState,
 } from "./conversation-app.js";
 import type { ScheduledActionInfo } from "./scheduled-actions.js";
+import type { AppUpdate } from "./app-update.js";
 import type { InputResponse, InputTarget } from "./tool-input.js";
 
 export interface ElectronAPI {
+  getAppUpdate(): Promise<AppUpdate | null>;
+  onAppUpdateChanged(callback: (state: AppUpdate) => void): () => void;
+  checkAppUpdate(): Promise<void>;
+  applyAppUpdate(version: string): Promise<void>;
   getHostPresentation(): Promise<HostPresentation>;
   onHostPresentationChanged(
     callback: (value: HostPresentation) => void,
@@ -211,6 +216,10 @@ export interface ElectronAPI {
 
 /** Keys mirror the preload API. The wire names stay stable across refactors. */
 export const IPC_CHANNELS = {
+  getAppUpdate: "updates:status",
+  onAppUpdateChanged: "updates:changed",
+  checkAppUpdate: "updates:check",
+  applyAppUpdate: "updates:apply",
   getHostPresentation: "host:presentation",
   onHostPresentationChanged: "host:presentation-changed",
   getNotificationsBlocked: "notifications:blocked",

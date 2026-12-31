@@ -1,4 +1,6 @@
 import type { ExtensionInfo } from "../../shared/extensions";
+import { availableAppUpdate, type AppUpdate } from "../../shared/app-update";
+import { AppUpdateSection } from "./app-update-section";
 import {
   AppearanceSettings,
   type AppearanceSettingsProps,
@@ -35,6 +37,7 @@ import "./settings-modal.css";
 type ExtensionSettings = ReturnType<typeof useExtensionSettings>;
 
 interface SettingsModalProps extends AppearanceSettingsProps {
+  appUpdate: AppUpdate | null;
   experience: ExperienceService;
   isOpen: boolean;
   onClose: () => void;
@@ -134,6 +137,7 @@ export function SettingsModal(props: SettingsModalProps) {
 }
 
 function SettingsContent({
+  appUpdate,
   experience,
   onClose,
   currentTheme,
@@ -148,6 +152,9 @@ function SettingsContent({
 }: SettingsModalProps) {
   const [detail, setDetail] = useState<string>();
   const [page, setPage] = useState<SettingsPage>("home");
+  // Show the reason for the badge immediately. Keep the button in place
+  // when a manual check finishes while Settings is open.
+  const [updateFirst] = useState(() => availableAppUpdate(appUpdate) !== null);
   const [visited, setVisited] = useState<SettingsPage[]>(["home"]);
   const [configModalExtension, setConfigModalExtension] =
     useState<ExtensionInfo | null>(null);
@@ -207,8 +214,18 @@ function SettingsContent({
   );
   const renderPage = (item: SettingsPage) => {
     switch (item) {
-      case "home":
-        return menu(ROOT_PAGES);
+      case "home": {
+        const update = appUpdate && (
+          <AppUpdateSection update={appUpdate} service={experience} />
+        );
+        return (
+          <>
+            {updateFirst && update}
+            {menu(ROOT_PAGES)}
+            {!updateFirst && update}
+          </>
+        );
+      }
       case "extensions":
         return menu(EXTENSION_PAGES);
       case "profile":

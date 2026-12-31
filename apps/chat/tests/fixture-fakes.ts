@@ -31,6 +31,10 @@ export function createFakeElectronAPI(
     getToolActivity: async () => null,
     onToolActivityChanged: unsub,
     getNotificationsBlocked: async () => false,
+    getAppUpdate: async () => null,
+    onAppUpdateChanged: unsub,
+    checkAppUpdate: async () => {},
+    applyAppUpdate: async () => {},
     onNotificationsBlockedChanged: unsub,
     getExperience: async () => ({
       busy: false,

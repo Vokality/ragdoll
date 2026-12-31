@@ -42,6 +42,10 @@ function subscribe<C extends EventChannel>(channel: C) {
 contextBridge.exposeInMainWorld("electronAPI", {
   getHostPresentation: request(IPC_CHANNELS.getHostPresentation),
   onHostPresentationChanged: subscribe(IPC_CHANNELS.onHostPresentationChanged),
+  getAppUpdate: request(IPC_CHANNELS.getAppUpdate),
+  onAppUpdateChanged: subscribe(IPC_CHANNELS.onAppUpdateChanged),
+  checkAppUpdate: request(IPC_CHANNELS.checkAppUpdate),
+  applyAppUpdate: request(IPC_CHANNELS.applyAppUpdate),
   getNotificationsBlocked: request(IPC_CHANNELS.getNotificationsBlocked),
   onNotificationsBlockedChanged: subscribe(
     IPC_CHANNELS.onNotificationsBlockedChanged,

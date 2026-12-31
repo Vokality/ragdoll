@@ -64,6 +64,10 @@ describe("ExperienceService", () => {
       getToolActivity: async () => null,
       onToolActivityChanged: () => () => {},
       getNotificationsBlocked: () => initialRead.promise,
+      getAppUpdate: async () => null,
+      onAppUpdateChanged: () => () => {},
+      checkAppUpdate: async () => {},
+      applyAppUpdate: async () => {},
       onNotificationsBlockedChanged: (cb) => {
         blockedListeners.add(cb);
         return () => {
