@@ -20,13 +20,15 @@ For a [local command](./index.md#custom-servers), put secrets in **Environment v
 
 ## OAuth setup
 
-If the provider supports discovery and dynamic client registration, choose OAuth and connect. If it requires you to register an application first:
+For OAuth, set **Sign-in method** to **Sign in with your browser**. If the provider supports discovery and dynamic client registration, save the connection and choose **Connect**.
+
+If the provider requires you to register an application first, follow these steps.
 
 1. Register a public desktop client with the provider.
-2. Enter its public client ID in the connection's OAuth settings.
-3. If the provider requires a fixed callback port, set it.
-4. Save the connection, then edit it to see the exact redirect URI, and register that URI with the provider.
-5. Connect, and approve the access request in your system browser.
+2. Expand **Advanced sign-in settings (optional)** and enter the public **Client ID**.
+3. If the provider requires a fixed port, enter it in **Callback port**.
+4. Save the connection. If you set a fixed port, choose **Edit** and expand the advanced settings again. Copy the **Redirect address** and register it with the provider.
+5. Choose **Connect** and approve the access request in your system browser.
 
 Lumen uses the authorization code flow with PKCE (S256). It checks the callback's state and issuer, exchanges the code for tokens, encrypts them, and refreshes them when needed. Lumen doesn't host a client metadata document of its own; only enter a metadata URL if your client registration has one.
 
@@ -34,9 +36,9 @@ The [MCP authorization specification](https://modelcontextprotocol.io/specificat
 
 ## Bearer tokens and public servers
 
-For bearer authentication, paste the access token the service gave you. Lumen stores it encrypted and never shows it again in Settings. Replace it when it expires or is revoked.
+For bearer authentication, choose **Access token** and paste the token the service gave you. Lumen stores it encrypted and never shows it again in Settings. Replace it when it expires or is revoked.
 
-Choose no authentication only if the endpoint accepts unauthenticated requests.
+Choose **No sign-in needed** only if the service accepts requests without credentials.
 
 ## Data and consent
 

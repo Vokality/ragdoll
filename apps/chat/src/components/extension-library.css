@@ -83,7 +83,6 @@
   min-width: 0;
 }
 .library-row small {
-  color: var(--accent-hover);
   margin: 1px 0 3px;
 }
 .library-row strong,

@@ -289,9 +289,9 @@ try {
     });
   }
   const save = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save configuration",
+    (button) => button.textContent === "Save settings",
   );
-  if (!save) throw new Error("Missing Save configuration button");
+  if (!save) throw new Error("Missing Save settings button");
   await act(async () => {
     // A programmatic click alone leaves keyboard focus on the combobox.
     save.focus();

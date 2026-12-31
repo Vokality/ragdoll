@@ -3,26 +3,44 @@ import { availableAppUpdate, type AppUpdate } from "../../shared/app-update";
 import type { ExperienceService } from "../application/experience-service";
 import { Button } from "./ui/button";
 
-function message(update: AppUpdate): string {
+function describe(update: AppUpdate): { title: string; detail: string } {
+  const installed = `Lumen ${update.installed}`;
   switch (update.status) {
     case "idle":
-      return "Lumen checks for updates automatically.";
+      return { title: installed, detail: "Updates are checked automatically." };
     case "checking":
-      return "Checking for updates…";
+      return { title: installed, detail: "Checking for updates…" };
     case "current":
-      return "You’re up to date.";
+      return { title: installed, detail: "You’re up to date." };
     case "failed":
-      return "Couldn’t update Lumen. Your version hasn’t changed. Check your connection and try again.";
+      return {
+        title: "Couldn’t update Lumen",
+        detail: `You still have ${installed}. Check your connection and try again.`,
+      };
     case "downloading":
-      return `Downloading Lumen ${update.version}…`;
+      return {
+        title: `Downloading Lumen ${update.version}`,
+        detail: "You can keep chatting while it downloads.",
+      };
     case "ready":
-      return `Lumen ${update.version} will install when you quit. Save any drafts before restarting.`;
+      return {
+        title: `Lumen ${update.version} is ready`,
+        detail:
+          "It installs when you quit. To update now, save any drafts and restart.",
+      };
     case "restarting":
-      return `Restarting to install Lumen ${update.version}…`;
+      return {
+        title: "Restarting Lumen",
+        detail: `Installing Lumen ${update.version}…`,
+      };
     case "manual":
-      return update.format === "deb"
-        ? `Lumen ${update.version} is available. Use your package manager or download the new .deb.`
-        : `Lumen ${update.version} is available. Download the portable app and replace this copy after quitting.`;
+      return {
+        title: `Lumen ${update.version} is available`,
+        detail:
+          update.format === "deb"
+            ? `You have ${installed}. Use your package manager or download the new .deb.`
+            : `You have ${installed}. Download the portable app, quit Lumen, then replace this copy.`,
+      };
   }
 }
 
@@ -39,6 +57,7 @@ export function AppUpdateSection({
     update.status === "downloading" ||
     update.status === "restarting";
   const available = availableAppUpdate(update);
+  const { title, detail } = describe(update);
   const action = async () => {
     setError(false);
     try {
@@ -49,9 +68,16 @@ export function AppUpdateSection({
     }
   };
   return (
-    <section className="app-update" aria-label="Lumen updates">
-      <strong>Lumen {update.installed}</strong>
-      <p role="status">{message(update)}</p>
+    <section
+      className="app-update"
+      data-available={available !== null}
+      data-density="compact"
+      aria-label="Lumen updates"
+    >
+      <div role="status">
+        <strong>{title}</strong>
+        <p>{detail}</p>
+      </div>
       {error && (
         <p role="alert">
           Couldn’t start this action. Your version hasn’t changed. Try again.

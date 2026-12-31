@@ -238,7 +238,7 @@ try {
     document.querySelectorAll("li").length === 20,
     "Long-term facts were not paginated",
   );
-  await act(async () => mustButton("Show more facts").click());
+  await act(async () => mustButton("Show more").click());
   check(
     document.querySelectorAll("li").length === 40,
     "More facts could not be reached",
@@ -246,7 +246,7 @@ try {
   await act(async () => mustButton("Edit memory").click());
   await chooseOption(
     mustQuery<HTMLElement>("[role=combobox]"),
-    "Working memory",
+    "In every chat",
   );
   await act(async () => mustQuery<HTMLFormElement>("form").requestSubmit());
   check(

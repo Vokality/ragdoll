@@ -688,6 +688,52 @@ try {
   } else {
     await runScenarios([
       [
+        "connection editor keeps keyboard focus and errors above the save bar",
+        async () => {
+          const harness = await createAppLayoutHarness();
+          try {
+            await harness.render("chat");
+            await settle();
+            for (const selector of [
+              '[aria-label="Open settings"]',
+              '[data-settings-page="connections"]',
+              ".marketplace-header button",
+            ]) {
+              await act(async () =>
+                mustQuery<HTMLButtonElement>(selector).click(),
+              );
+            }
+            const form = mustQuery<HTMLFormElement>(".connection-editor");
+            const advanced = mustQuery<HTMLElement>("summary", form);
+            advanced.focus();
+            await settle();
+            check(
+              document.activeElement === advanced &&
+                advanced.getBoundingClientRect().bottom <=
+                  bounds(".settings-form-actions").top,
+              "Save bar hid focused sign-in settings",
+            );
+            await setFieldValue(
+              mustQuery<HTMLInputElement>("input", form),
+              "Docs",
+            );
+            const url = mustQuery<HTMLInputElement>('input[type="url"]', form);
+            await setFieldValue(url, "http://example.com/mcp");
+            await act(async () => form.requestSubmit());
+            await settle();
+            const alert = bounds('.connection-editor [role="alert"]');
+            check(
+              alert.top >= bounds(".modal-body").top &&
+                alert.bottom <= bounds(".settings-form-actions").top &&
+                url.value === "http://example.com/mcp",
+              "Invalid address was cleared or its error was out of view",
+            );
+          } finally {
+            await harness.dispose();
+          }
+        },
+      ],
+      [
         "app update status, retry, download and restart",
         async () => {
           const harness = await createAppLayoutHarness();

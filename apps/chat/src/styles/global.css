@@ -390,6 +390,11 @@ textarea,
   gap: 20px;
   margin-bottom: auto;
 }
+/* Keep the prompt next to the character. Spare height goes above the composer. */
+.chat-screen:has(.suggestion-chips[data-empty="true"]) .chat-content {
+  flex: 0 1 auto;
+  margin-bottom: 18px;
+}
 .suggestion-chips[data-empty="true"] .chip {
   flex: 1;
   max-width: 155px;
@@ -706,11 +711,56 @@ dialog.modal-card::backdrop {
 .character-portrait canvas {
   transition: scale 200ms var(--ease-spring);
 }
+.setup-screen {
+  padding: 20px;
+}
 .setup-screen .card {
+  padding: 22px;
   border-radius: var(--radius-xl);
 }
+.setup-title {
+  margin: 0 0 8px;
+  font-size: 30px;
+}
+.setup-subtitle {
+  margin: 0 0 18px;
+}
+.setup-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.setup-secondary:not(:empty) {
+  margin-top: 10px;
+}
 .setup-screen > .btn-ghost {
+  margin-top: 10px;
   color: var(--accent-hover);
+}
+/* Fits the saved-key form, its actions and the key link in the shortest window. */
+@media (max-height: 680px) {
+  .setup-screen {
+    padding-bottom: 6px;
+  }
+  .setup-character[data-compact="true"] {
+    height: 72px;
+  }
+  .setup-screen .card {
+    padding: 14px 20px;
+  }
+  .setup-title {
+    margin-bottom: 2px;
+    font-size: 24px;
+  }
+  .setup-subtitle {
+    margin-bottom: 10px;
+  }
+  .setup-screen > .btn-ghost {
+    min-height: 32px;
+    margin-top: 4px;
+    padding-block: 4px;
+  }
 }
 
 /* Shared keyframes */
@@ -854,7 +904,7 @@ dialog.modal-card::backdrop {
   position: relative;
   width: 100%;
   max-width: var(--chat-content-width);
-  height: clamp(215px, 34vh, 300px);
+  height: clamp(200px, 30vh, 300px);
   flex-shrink: 1;
   min-height: 140px;
   margin-bottom: 0;
@@ -1004,7 +1054,7 @@ dialog.modal-card::backdrop {
   .suggestion-options .chip {
     flex: 1 1 auto;
   }
-  .suggestion-options .chip svg {
+  .suggestion-chips:not([data-empty="true"]) .chip svg {
     width: 16px;
   }
 }

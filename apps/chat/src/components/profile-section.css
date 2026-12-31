@@ -40,11 +40,6 @@
   flex: 1;
   min-width: 0;
 }
-.profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .profile-section .profile-check-ins {
   display: flex;
   align-items: center;
@@ -64,9 +59,6 @@
   resize: vertical;
   min-height: 64px;
   max-height: 180px;
-}
-.profile-section [role="alert"] {
-  color: var(--error);
 }
 .profile-facts,
 .profile-memory,
@@ -118,12 +110,6 @@
 }
 .profile-section .profile-note-fields :is(.ui-select, textarea) {
   background: var(--bg-secondary);
-}
-.profile-section .profile-actions {
-  position: sticky;
-  bottom: 0;
-  background: var(--bg-secondary);
-  padding: 8px 0;
 }
 .profile-section > button {
   color: var(--accent-hover);

@@ -46,27 +46,27 @@ const accessLabels: Record<
   CatalogEntry["requiredCapabilities"][number],
   string
 > = {
-  lifecycle: "App lifecycle",
-  appWindow: "Window focus",
+  lifecycle: "When your computer wakes",
+  appWindow: "Whether Lumen is in view",
   power: "Power and battery",
-  connectivity: "Connectivity",
+  connectivity: "Online status",
   dailyActivity: "Activity summaries",
-  storage: "Local storage",
+  storage: "Saving data on this device",
   notifications: "Notifications",
-  conversationEvents: "Conversation events",
+  conversationEvents: "Adding updates to your chat",
   timers: "Timers",
-  scheduler: "Scheduled work",
-  ipc: "App messages",
-  logger: "Logging",
+  scheduler: "Scheduled tasks",
+  ipc: "Messages within Lumen",
+  logger: "Diagnostic logs",
   oauth: "Account sign-in",
   config: "Settings",
 };
 const featureLabels: Record<CatalogEntry["capabilities"][number], string> = {
-  tools: "Agent tools",
-  slots: "Interactive cards",
-  services: "Services",
-  stateChannels: "Shared state",
-  views: "Conversation views",
+  tools: "Actions for Lumen",
+  slots: "Cards",
+  services: "Features for other extensions",
+  stateChannels: "Live updates for other extensions",
+  views: "Results in chat",
   references: "@ mentions",
 };
 function Access({
@@ -76,18 +76,18 @@ function Access({
 }) {
   return (
     <dl className="library-access">
-      <dt>Provides</dt>
+      <dt>Adds</dt>
       <dd>
         {manifest.capabilities.map((name) => featureLabels[name]).join(", ") ||
-          "No tools"}
+          "Nothing listed"}
       </dd>
-      <dt>Required access</dt>
+      <dt>Needs</dt>
       <dd>
         {manifest.requiredCapabilities
           .map((name) => accessLabels[name])
           .join(", ") || "None"}
       </dd>
-      <dt>Optional access</dt>
+      <dt>Can also use</dt>
       <dd>
         {manifest.optionalCapabilities
           .map((name) => accessLabels[name])
@@ -199,7 +199,7 @@ function UpdateRow({
         <>
           <p>
             {update.listing?.releaseNotes ??
-              "Direct GitHub release from " + item.repoUrl}
+              "New GitHub release from " + item.repoUrl}
           </p>
           {update.listing && <Access manifest={update.listing} />}
           <Button
@@ -274,16 +274,13 @@ export function ExtensionDetails({
         <>
           <div className="library-installed">
             <strong>
-              {saved.marketplaceDigest ? "Installed" : "Direct install"} · v
-              {saved.version}
+              {saved.marketplaceDigest ? "Installed" : "Installed from GitHub"}{" "}
+              · v{saved.version}
             </strong>
             <Manage {...controls} item={saved} info={info} />
           </div>
           {!saved.marketplaceDigest && (
-            <p>
-              Your copy came from {saved.repoUrl}. Updates follow that
-              repository.
-            </p>
+            <p>Your copy and its updates come from {saved.repoUrl}.</p>
           )}
         </>
       )}
@@ -373,8 +370,8 @@ export function ExtensionManagement({
                     <strong>{item.name}</strong>
                     <small>
                       {item.marketplaceDigest
-                        ? "Marketplace"
-                        : "Direct GitHub install"}{" "}
+                        ? "Extension library"
+                        : "Installed from GitHub"}{" "}
                       · v{item.version}
                     </small>
                   </div>

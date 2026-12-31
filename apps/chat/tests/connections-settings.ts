@@ -248,7 +248,7 @@ try {
         withConnectionsHarness(async (harness) => {
           const search = mustQuery<HTMLInputElement>('input[type="search"]');
           check(
-            search && button("Custom server"),
+            search && button("Add your own"),
             "Marketplace should be the first screen",
           );
           const notionListing = findListing("Notion");
@@ -327,7 +327,7 @@ try {
           );
           await submitSearch(search, "offline");
           check(
-            button("Try again") && button("Custom server"),
+            button("Try again") && button("Add your own"),
             "Failure blocked retry or custom setup",
           );
           await act(async () => mustButton("Try again").click());
@@ -367,17 +367,17 @@ try {
       "custom stdio setup validates, preserves edits on failure, and never echoes saved secrets",
       () =>
         withConnectionsHarness(async (harness) => {
-          await act(async () => mustButton("Custom server").click());
+          await act(async () => mustButton("Add your own").click());
           const form = mustQuery<HTMLFormElement>(".connection-editor");
           await change(
             mustQuery<HTMLInputElement>("input", form),
             "Local docs",
           );
-          const transport = selectControl("Transport");
-          await chooseOption(transport, "Local command (stdio)");
+          const transport = selectControl("Connect to");
+          await chooseOption(transport, "A program on this computer");
           check(
             !form.querySelector('input[type="url"]') &&
-              !form.textContent.includes("Authentication"),
+              !form.textContent.includes("Sign-in method"),
             "Local setup asked for a URL or HTTP credentials",
           );
           await change(
@@ -431,7 +431,7 @@ try {
           );
           const row = mustQuery("article");
           check(
-            row.textContent.includes("stdio") &&
+            row.textContent.includes("Runs on this computer") &&
               document.activeElement === row &&
               mustQuery<HTMLButtonElement>('[role="switch"]', row).disabled &&
               button("Connect"),
@@ -457,26 +457,26 @@ try {
       "changing transports clears credentials before switching back to HTTP",
       () =>
         withConnectionsHarness(async (harness) => {
-          await act(async () => mustButton("Custom server").click());
+          await act(async () => mustButton("Add your own").click());
           const form = mustQuery<HTMLFormElement>(".connection-editor");
           await change(mustQuery<HTMLInputElement>("input", form), "Events");
-          await chooseOption(selectControl("Authentication"), "Access token");
+          await chooseOption(selectControl("Sign-in method"), "Access token");
           await change(
             mustQuery<HTMLInputElement>('input[type="password"]'),
             "draft",
           );
           await chooseOption(
-            selectControl("Transport"),
-            "Local command (stdio)",
+            selectControl("Connect to"),
+            "A program on this computer",
           );
-          await chooseOption(selectControl("Transport"), "Streamable HTTP");
+          await chooseOption(selectControl("Connect to"), "A web address");
           check(
             mustQuery<HTMLInputElement>('input[type="password"]').value === "",
             "Token survived a transport change",
           );
           await chooseOption(
-            selectControl("Authentication"),
-            "No authentication",
+            selectControl("Sign-in method"),
+            "No sign-in needed",
           );
           await change(
             mustQuery<HTMLInputElement>('input[type="url"]'),
@@ -495,22 +495,22 @@ try {
       "custom URL auth token reset, explicit agent access, cancellable login, approvals reset, compact layout, removal, and subscription cleanup",
       () =>
         withConnectionsHarness(async (harness) => {
-          await act(async () => mustButton("Custom server").click());
+          await act(async () => mustButton("Add your own").click());
           const form = mustQuery<HTMLFormElement>(".connection-editor");
-          const authentication = selectControl("Authentication");
+          const authentication = selectControl("Sign-in method");
           await chooseOption(authentication, "Access token");
           await change(
             mustQuery<HTMLInputElement>('input[type="password"]', form),
             "local-draft",
           );
-          await chooseOption(authentication, "OAuth — sign in with provider");
+          await chooseOption(authentication, "Sign in with your browser");
           await chooseOption(authentication, "Access token");
           check(
             mustQuery<HTMLInputElement>('input[type="password"]', form)
               .value === "",
             "Switching auth retained a token",
           );
-          await chooseOption(authentication, "OAuth — sign in with provider");
+          await chooseOption(authentication, "Sign in with your browser");
           await change(mustQuery<HTMLInputElement>("input", form), "Workspace");
           await change(
             mustQuery<HTMLInputElement>('input[type="url"]', form),
@@ -527,11 +527,11 @@ try {
             "Saving implicitly granted agent access",
           );
           check(
-            mustQuery("article").textContent.includes("Disconnected"),
+            mustQuery("article").textContent.includes("Not connected"),
             "Saving fabricated connected status",
           );
           harness.pending = Promise.withResolvers<OperationResult>();
-          await act(async () => mustButton("Sign in / connect").click());
+          await act(async () => mustButton("Connect").click());
           check(
             button("Cancel") &&
               document.body.textContent.includes("Connecting…"),
@@ -542,35 +542,43 @@ try {
             harness.records[0]?.status === "disconnected",
             "Cancelled login remained connected",
           );
+          const saved = harness.records[0];
+          if (!saved) throw new Error("Missing saved connection");
           await act(async () => {
-            const first = harness.records[0];
-            if (!first) throw new Error("Missing saved connection");
-            first.status = "connected";
-            first.toolCount = 4;
-            first.skillCount = 1;
+            saved.status = "needs_auth";
+            harness.emit();
+          });
+          check(
+            button("Sign in"),
+            "Expired browser sign-in has no sign-in action",
+          );
+          await act(async () => {
+            saved.status = "connected";
+            saved.toolCount = 4;
+            saved.skillCount = 1;
             harness.emit();
           });
           check(
             document.body.textContent.includes("4 tools") &&
               document.body.textContent.includes("1 skill ·") &&
-              document.body.textContent.includes("Agent access off"),
+              document.body.textContent.includes("Turned off"),
             "Connectivity and permission not separated",
           );
           await act(async () =>
             mustQuery<HTMLElement>(
-              '[aria-label="Allow Workspace for agent"]',
+              '[aria-label="Let Lumen use Workspace"]',
             ).click(),
           );
           check(
             harness.records[0]?.enabled &&
-              document.body.textContent.includes("Agent access on"),
+              document.body.textContent.includes("Lumen can use it"),
             "Agent switch did not persist access",
           );
           const root = mustElement("root");
           const status = mustQuery(".connection-status");
           for (const [count, text] of [
             [0, "0 skills"],
-            [null, "Couldn’t list skills"],
+            [null, "Couldn’t load skills"],
             [12, "12 skills"],
           ] as const) {
             await act(async () => {

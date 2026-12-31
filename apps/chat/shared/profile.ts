@@ -21,7 +21,7 @@ const memoryFactsSchema = z
     )
       ctx.addIssue({
         code: "custom",
-        message: "Working memory holds at most 50 facts",
+        message: "Lumen can use up to 50 details in every chat",
       });
     if (new Set(facts.map((fact) => fact.id)).size !== facts.length)
       ctx.addIssue({

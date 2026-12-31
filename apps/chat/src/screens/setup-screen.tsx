@@ -181,11 +181,13 @@ export function SetupScreen({
 
       {/* Setup card */}
       <div style={styles.card} className="card enter-2">
-        <h1 style={styles.title}>{returning ? "AI provider" : "Meet Lumen"}</h1>
-        <p style={styles.subtitle}>
+        <h1 className="setup-title" style={styles.title}>
+          {returning ? "AI provider" : "Meet Lumen"}
+        </h1>
+        <p className="setup-subtitle" style={styles.subtitle}>
           {provider?.configured
             ? "Use your saved key or enter a new one."
-            : "Choose a provider and add your API key."}
+            : "Choose an AI provider and add your API key."}
         </p>
 
         {provider && (
@@ -250,34 +252,30 @@ export function SetupScreen({
             </Button>
           </>
         ) : (
-          <p role="status" style={styles.subtitle}>
+          <p role="status" className="setup-subtitle" style={styles.subtitle}>
             Loading providers…
           </p>
         )}
-        {provider?.configured && (
-          <Button
-            variant={removeConfirm.isArmed ? "danger" : "ghost"}
-            style={{ width: "100%", marginTop: 12 }}
-            disabled={isLoading}
-            loading={pending === "remove"}
-            loadingLabel="Removing…"
-            onClick={handleRemoveKey}
-          >
-            {removeConfirm.isArmed
-              ? `Remove ${provider.name} key?`
-              : `Remove saved ${provider.name} key`}
-          </Button>
-        )}
-        {providers.some((item) => item.selected && item.configured) && (
-          <Button
-            variant="ghost"
-            style={{ width: "100%", marginTop: 12 }}
-            disabled={isLoading}
-            onClick={onBack}
-          >
-            Back to chat
-          </Button>
-        )}
+        <div className="setup-secondary" data-density="compact">
+          {provider?.configured && (
+            <Button
+              variant={removeConfirm.isArmed ? "danger" : "ghost"}
+              disabled={isLoading}
+              loading={pending === "remove"}
+              loadingLabel="Removing…"
+              onClick={handleRemoveKey}
+            >
+              {removeConfirm.isArmed
+                ? `Remove ${provider.name} key?`
+                : `Remove saved ${provider.name} key`}
+            </Button>
+          )}
+          {providers.some((item) => item.selected && item.configured) && (
+            <Button variant="ghost" disabled={isLoading} onClick={onBack}>
+              Back to chat
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Help link */}
@@ -306,7 +304,7 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: "safe center",
     height: "100%",
     width: "100%",
-    padding: isApplePlatform() ? "36px 20px 20px" : "20px",
+    paddingTop: isApplePlatform() ? "36px" : "20px",
     background: "var(--bg-primary)",
     position: "relative",
     overflowY: "auto",
@@ -332,7 +330,6 @@ const styles: Record<string, CSSProperties> = {
   card: {
     width: "100%",
     maxWidth: "382px",
-    padding: "22px",
     flexShrink: 0,
     position: "relative",
     zIndex: 1,
@@ -340,21 +337,17 @@ const styles: Record<string, CSSProperties> = {
   title: {
     fontFamily: "var(--font-display)",
     lineHeight: 1.15,
-    fontSize: "30px",
     fontWeight: "600",
     letterSpacing: "-0.02em",
     color: "var(--text-primary)",
-    margin: "0 0 8px 0",
     textAlign: "center",
   },
   subtitle: {
     fontSize: "14px",
     color: "var(--text-muted)",
-    margin: "0 0 18px 0",
     textAlign: "center",
   },
   helpLink: {
-    marginTop: "10px",
     fontSize: "13px",
     position: "relative",
     zIndex: 1,

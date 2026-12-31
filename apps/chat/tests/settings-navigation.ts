@@ -534,7 +534,7 @@ try {
             await click('[data-settings-page="library"]');
             check(
               visible('[role="alert"]')[0]?.textContent.includes(
-                "verified catalog",
+                "Couldn’t load the extension library",
               ),
               "Offline catalog has no recovery",
             );
@@ -595,7 +595,7 @@ try {
             await click(".library-row");
             check(
               visible(".library-access")[0]?.textContent.includes(
-                "Local storage",
+                "Saving data on this device",
               ) && !harness.installed.length,
               "Review skipped",
             );

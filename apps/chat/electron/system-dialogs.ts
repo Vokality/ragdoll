@@ -19,12 +19,12 @@ export const confirmStdioLaunch: ConfirmStdioLaunch = async (
   if (!window || signal.aborted) return false;
   const { response } = await dialog.showMessageBox(window, {
     type: "warning",
-    message: "Allow this MCP server to run on your computer?",
+    message: "Allow this program to run on your computer?",
     detail: [
       "This program runs with your permissions and can read or change files. Only run a command you trust.",
       JSON.stringify(launch, null, 2),
       names.length ? `Environment variables: ${names.join(", ")}` : "",
-      "Lumen may start the program again to check the protocol or reconnect. Disconnect to revoke permission.",
+      "Lumen may start the program again to check that it works or to reconnect. Disconnect to take back permission.",
     ]
       .filter(Boolean)
       .join("\n\n"),

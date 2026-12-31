@@ -87,10 +87,10 @@ function ListingRow({
       />
       <span className="marketplace-info">
         <strong>{listing.name}</strong>
-        <span className="marketplace-host">{host}</span>
         {listing.description && (
           <span className="marketplace-description">{listing.description}</span>
         )}
+        <span className="marketplace-host">{host}</span>
       </span>
       {saved ? (
         <span className="marketplace-saved">Saved</span>
@@ -151,9 +151,9 @@ export function ConnectionMarketplace({
     <div className="marketplace">
       <div className="marketplace-header">
         <div className="connections-heading">
-          <h3 id="marketplace-title">MCP marketplace</h3>
+          <h3 id="marketplace-title">Find a service</h3>
           <Button variant="ghost" onClick={onCustom}>
-            Custom server
+            Add your own
           </Button>
         </div>
         <form
@@ -190,7 +190,7 @@ export function ConnectionMarketplace({
           </Button>
         </form>
         <p className="connections-hint" id="marketplace-privacy">
-          Search sends your query to the GitHub MCP Registry.
+          Search sends what you type to GitHub’s service directory.
         </p>
       </div>
       {connections.length > 0 && (
@@ -205,10 +205,10 @@ export function ConnectionMarketplace({
         </section>
       )}
       <section>
-        <h4>GitHub MCP Registry</h4>
+        <h4>More on GitHub</h4>
         {rows(registry)}
         <div className="marketplace-feedback" role="status">
-          {!submitted && <p>Choose Search to check the full registry.</p>}
+          {!submitted && <p>Choose Search to look through all services.</p>}
           {submitted && state === "loading" && <p>Loading services…</p>}
           {submitted &&
             state === "ready" &&
@@ -217,14 +217,14 @@ export function ConnectionMarketplace({
               <p>
                 {featured.length
                   ? "No additional compatible services found."
-                  : "No compatible services found. Try another name or add a custom server."}
+                  : "No compatible services found. Try another name or add your own."}
               </p>
             )}
           {submitted && state === "error" && (
             <>
               <p>
-                Couldn’t load the registry. Featured services and custom servers
-                are still available.
+                Couldn’t load more services. You can still choose a featured
+                service or add your own.
               </p>
               <Button onClick={() => load({ ...request })}>Try again</Button>
             </>

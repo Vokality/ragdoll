@@ -11,6 +11,7 @@ import {
 import { Icon } from "./ui/icons";
 import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
+import { Notice } from "./ui/notice";
 import { Switch } from "./ui/switch";
 import { Button } from "./ui/button";
 import { Textarea, TextInput } from "./ui/input";
@@ -174,15 +175,14 @@ export function ConnectionsSection({
                 <h3>My connections</h3>
                 <Button
                   ref={browseButton}
-                  variant="primary"
+                  variant="secondary"
                   onClick={() => setBrowsing(true)}
                 >
                   Add connection
                 </Button>
               </div>
               <p className="connections-hint">
-                Turn on a connected service to let Lumen use its tools and
-                skills.
+                Lumen can only use the services you turn on.
               </p>
               <div className="connections-list">
                 {connections.map((connection) => (
@@ -216,11 +216,11 @@ export function ConnectionsSection({
 }
 
 const statusLabels: Record<ConnectionInfo["status"], string> = {
-  disconnected: "Disconnected",
+  disconnected: "Not connected",
   connecting: "Connecting…",
   connected: "Connected",
   needs_auth: "Sign-in needed",
-  error: "Connection failed",
+  error: "Couldn’t connect",
 };
 function ConnectionRow({
   connection,
@@ -240,7 +240,9 @@ function ConnectionRow({
       await operation();
     } catch (failure) {
       setError(
-        failure instanceof Error ? failure.message : "Connection action failed",
+        failure instanceof Error
+          ? failure.message
+          : "That didn’t work. Try again.",
       );
     } finally {
       setPending(false);
@@ -250,8 +252,8 @@ function ConnectionRow({
   const row = useRef<HTMLElement>(null);
   const address =
     connection.transport === "stdio"
-      ? `stdio · ${connection.command}`
-      : connection.serverUrl;
+      ? `Runs on this computer · ${connection.command}`
+      : new URL(connection.serverUrl).host;
   const needsLaunch =
     connection.transport === "stdio" &&
     !connection.enabled &&
@@ -277,12 +279,22 @@ function ConnectionRow({
         )}
         <div className="connection-identity">
           <strong>{connection.name}</strong>
-          <span title={address}>{address}</span>
+          <span
+            title={
+              connection.transport === "stdio" ? address : connection.serverUrl
+            }
+          >
+            {address}
+          </span>
         </div>
         <Switch
           checked={connection.enabled}
-          aria-label={`Allow ${connection.name} for agent`}
-          title="Allow agent to use this connection"
+          aria-label={`Let Lumen use ${connection.name}`}
+          title={
+            needsLaunch
+              ? "Connect first, then turn this on"
+              : "Let Lumen use this service"
+          }
           disabled={pending || connecting || needsLaunch}
           onCheckedChange={(checked) =>
             void run(() => service.enable(connection.id, checked))
@@ -297,16 +309,16 @@ function ConnectionRow({
             · {connection.toolCount}{" "}
             {connection.toolCount === 1 ? "tool" : "tools"}
             {connection.skillCount === null
-              ? " · Couldn’t list skills"
+              ? " · Couldn’t load skills"
               : connection.skillCount !== undefined &&
                 ` · ${connection.skillCount} ${connection.skillCount === 1 ? "skill" : "skills"}`}{" "}
-            · {connection.enabled ? "Agent access on" : "Agent access off"}
+            · {connection.enabled ? "Lumen can use it" : "Turned off"}
           </span>
         )}
       </div>
       {connection.status === "connected" && connection.skillCount === null && (
         <p className="connections-hint">
-          To retry skill discovery, turn agent access off and back on. Your
+          To load its skills again, turn this service off and back on. Your
           sign-in stays saved.
         </p>
       )}
@@ -366,12 +378,14 @@ function ConnectionActions({
       {connection.status !== "connected" && !connecting && (
         <Button
           variant="secondary"
+          className="connection-connect"
           disabled={pending}
           onClick={() => void run(() => service.connect(connection.id))}
         >
-          {connection.transport !== "stdio" &&
+          {connection.status === "needs_auth" &&
+          connection.transport !== "stdio" &&
           connection.authentication.type === "oauth"
-            ? "Sign in / connect"
+            ? "Sign in"
             : "Connect"}
         </Button>
       )}
@@ -451,18 +465,19 @@ function ConnectionEditor({
           .then(onSaved)
           .catch(() => {
             setError(
-              "Could not save the connection. Check secure credential storage and try again.",
+              "Could not save the connection. Check that Lumen can use your computer’s secure storage, then try again.",
             );
           })
           .finally(() => setSaving(false));
       }}
     >
+      {error && <Notice tone="error" message={error} />}
       <h4 tabIndex={-1}>
         {connection
           ? "Edit connection"
           : listing
             ? `Add ${listing.name}`
-            : "Custom connection"}
+            : "Add your own service"}
       </h4>
       {listing && (
         <div className="connection-review">
@@ -472,14 +487,14 @@ function ConnectionEditor({
               githubAvatarId={listing.origin?.avatarId}
             />
             <strong>
-              {listing.origin ? "GitHub MCP Registry" : "Featured service"}
+              {listing.origin ? "Listed on GitHub" : "Featured service"}
             </strong>
           </div>
           {listing.origin && <bdi>{listing.origin.serverName}</bdi>}
           <bdi>{listing.serverUrl}</bdi>
           <p>
-            Check the server address and sign-in method before sharing
-            credentials. Only connect services you trust.
+            Check the address and sign-in method before you share a password or
+            token. Only connect services you trust.
           </p>
         </div>
       )}
@@ -499,7 +514,7 @@ function ConnectionEditor({
         )}
       </Field>
       {!listing && (
-        <Field label="Transport">
+        <Field label="Connect to">
           {(control) => (
             <Select<typeof transport>
               {...control}
@@ -507,8 +522,8 @@ function ConnectionEditor({
               disabled={saving}
               value={transport}
               options={[
-                { value: "streamable-http", label: "Streamable HTTP" },
-                { value: "stdio", label: "Local command (stdio)" },
+                { value: "streamable-http", label: "A web address" },
+                { value: "stdio", label: "A program on this computer" },
               ]}
               onValueChange={(transport) => {
                 setError(null);
@@ -543,16 +558,11 @@ function ConnectionEditor({
       <p className="connections-hint">
         {connection
           ? transport === "stdio"
-            ? "Changing the command, arguments or folder clears saved variables and approvals. Replacing variables requires approval again."
-            : "Changing the server, transport or authentication clears its credentials and approvals."
-          : "Save first, then connect. Agent access stays off until you turn it on."}
+            ? "Changing the command, arguments or folder clears saved variables and approvals. New variables need your approval again."
+            : "Changing the address or how you sign in clears the saved sign-in and approvals."
+          : "After you save, connect the service and turn it on. Lumen can’t use it until then."}
       </p>
-      {error && (
-        <p className="connections-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="connection-actions">
+      <div className="settings-form-actions">
         <Button
           variant="primary"
           type="submit"
@@ -592,25 +602,25 @@ function RemoteFields({
   return (
     <>
       {custom && (
-        <>
-          <Field label="Server URL">
-            {(control) => (
-              <TextInput
-                {...control}
-                type="url"
-                required
-                value={url}
-                onChange={(event) => changeDraft("url", event.target.value)}
-                placeholder="https://service.example/mcp"
-                spellCheck={false}
-                disabled={saving}
-              />
-            )}
-          </Field>
-          <p className="connections-hint">Use HTTPS or a local HTTP address.</p>
-        </>
+        <Field
+          label="Web address"
+          description="Copy this from the service’s setup instructions. It starts with https://, or http:// for a service on this computer."
+        >
+          {(control) => (
+            <TextInput
+              {...control}
+              type="url"
+              required
+              value={url}
+              onChange={(event) => changeDraft("url", event.target.value)}
+              placeholder="https://service.example/mcp"
+              spellCheck={false}
+              disabled={saving}
+            />
+          )}
+        </Field>
       )}
-      <Field label="Authentication">
+      <Field label="Sign-in method">
         {(control) => (
           <Select<typeof auth>
             {...control}
@@ -618,9 +628,9 @@ function RemoteFields({
             disabled={saving}
             onValueChange={(auth) => onChange({ ...draft, auth, token: "" })}
             options={[
-              { value: "oauth", label: "OAuth — sign in with provider" },
+              { value: "oauth", label: "Sign in with your browser" },
               { value: "bearer", label: "Access token" },
-              { value: "none", label: "No authentication" },
+              { value: "none", label: "No sign-in needed" },
             ]}
           />
         )}
@@ -638,7 +648,7 @@ function RemoteFields({
                 connection?.authentication.type === "bearer" &&
                 connection.serverUrl === url.trim()
                   ? "Leave blank to keep saved token"
-                  : "Provider access token"
+                  : "Paste your access token"
               }
               disabled={saving}
             />
@@ -646,12 +656,12 @@ function RemoteFields({
         </Field>
       )}
       {auth === "oauth" && (
-        <Disclosure summary="Provider client settings (optional)">
+        <Disclosure summary="Advanced sign-in settings (optional)">
           <p className="connections-hint">
-            Most providers discover login automatically. Supply client details
-            only when your provider requires them.
+            Most services don’t need these. Fill them in only if the setup
+            instructions ask for them.
           </p>
-          <Field label="Public client ID">
+          <Field label="Client ID">
             {(control) => (
               <TextInput
                 {...control}
@@ -663,7 +673,7 @@ function RemoteFields({
               />
             )}
           </Field>
-          <Field label="Client metadata document URL">
+          <Field label="Client metadata address">
             {(control) => (
               <TextInput
                 {...control}
@@ -692,7 +702,7 @@ function RemoteFields({
           </Field>
           {connection && port && (
             <p className="connections-hint">
-              Redirect URI: http://127.0.0.1:{port}/oauth/callback/
+              Redirect address: http://127.0.0.1:{port}/oauth/callback/
               {connection.id}
             </p>
           )}
@@ -714,12 +724,12 @@ function StdioFields({
   return (
     <>
       <p className="connections-hint">
-        This program runs with your permissions. You’ll review the command
+        This program can read and change your files. You’ll review the command
         before it starts.
       </p>
       <Field
         label="Command"
-        description="Enter the executable name or path. Keep secrets out of the command and arguments."
+        description="The program’s name or full path. Keep passwords and keys out of the command and arguments."
       >
         {(control) => (
           <TextInput
@@ -755,8 +765,8 @@ function StdioFields({
           />
         )}
       </Field>
-      <Disclosure summary="Working directory and environment (optional)">
-        <Field label="Working directory">
+      <Disclosure summary="Folder and environment variables (optional)">
+        <Field label="Folder to run in">
           {(control) => (
             <TextInput
               {...control}

@@ -68,25 +68,25 @@ export function ExtensionConfigModal({
         </p>
       )}
 
+      {!isLoading && (
+        <ConfigurationSummary
+          isConfigComplete={!!isConfigComplete}
+          isOAuthComplete={!!isOAuthComplete}
+        />
+      )}
+
       {hasConfig && <ConfigurationFields configuration={configuration} />}
 
       {/* OAuth Section */}
       {hasOAuth && (
         <section style={styles.section}>
-          <h3 style={styles.sectionTitle}>Authentication</h3>
+          <h3 style={styles.sectionTitle}>Account</h3>
           <OAuthStatusCard
             state={configuration.oauth}
             onConnect={() => void configuration.connect()}
             onDisconnect={() => void configuration.disconnect()}
           />
         </section>
-      )}
-
-      {!isLoading && (
-        <ConfigurationSummary
-          isConfigComplete={!!isConfigComplete}
-          isOAuthComplete={!!isOAuthComplete}
-        />
       )}
     </ModalShell>
   );
@@ -103,7 +103,7 @@ function ConfigurationFields({
   const missingFields = new Set(configuration.status?.missingFields ?? []);
   return (
     <section style={styles.section}>
-      <h3 style={styles.sectionTitle}>Configuration</h3>
+      <h3 style={styles.sectionTitle}>Settings</h3>
       <div style={styles.fieldList}>
         {Object.entries(configuration.schema).map(([key, field]) => (
           <ConfigFieldInput
@@ -122,7 +122,7 @@ function ConfigurationFields({
         loadingLabel="Saving…"
         style={styles.saveButton}
       >
-        Save configuration
+        Save settings
       </Button>
     </section>
   );
@@ -137,7 +137,7 @@ function ConfigurationSummary({
 }) {
   const isFullyConfigured = isConfigComplete && isOAuthComplete;
   return (
-    <section style={styles.section}>
+    <section style={styles.summarySection}>
       <div style={styles.statusSummary}>
         {isFullyConfigured ? (
           <>
@@ -149,10 +149,10 @@ function ConfigurationSummary({
             <Icon name="warning" color="var(--warning)" />
             <span style={styles.statusText}>
               {!isConfigComplete && !isOAuthComplete
-                ? "Configuration and authentication required"
+                ? "Fill in the required settings and connect your account to finish"
                 : !isConfigComplete
-                  ? "Configuration required"
-                  : "Authentication required"}
+                  ? "Fill in the required settings to finish"
+                  : "Connect your account to finish"}
             </span>
           </>
         )}
@@ -349,7 +349,10 @@ function OAuthStatusCard({
 // Styles
 const styles: Record<string, CSSProperties> = {
   section: {
-    marginBottom: "24px",
+    marginBottom: "20px",
+  },
+  summarySection: {
+    marginBottom: "16px",
   },
   sectionTitle: {
     font: "var(--type-section)",
