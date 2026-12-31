@@ -12,7 +12,7 @@ The main process validates the request and response, skips unsupported transport
 
 ## User flow
 
-1. Choose a marketplace listing or **Custom server**. For Streamable HTTP, review the URL and authentication method. For stdio, enter the executable, arguments and any required working directory or environment variables. Save the connection.
+1. Choose a listed service or **Add your own**. For Streamable HTTP, review the URL and authentication method. For stdio, enter the executable, arguments and any required working directory or environment variables. Save the connection.
 2. Connect. OAuth opens the system browser. Local commands require approval in a native dialog before the first launch.
 3. Enable the connection's switch to let the agent discover and execute its tools for the user's requests. Connecting and enabling are separate decisions. Enabling an existing saved connection also attempts a noninteractive connection.
 
@@ -20,7 +20,7 @@ Disabling stops the session or local process and keeps credentials. Disconnectin
 
 ## Local commands
 
-Choose **Custom server → Local command (stdio)**. Enter the executable separately from its arguments. Put each argument on its own line, without shell quoting. Put secrets in **Environment variables**, one `NAME=value` per line. Lumen stores the command, arguments and working directory as ordinary settings.
+Choose **Add your own**, then set **Connect to** to **A program on this computer** (stdio). Enter the executable separately from its arguments. Put each argument on its own line, without shell quoting. Put secrets in **Environment variables**, one `NAME=value` per line. Lumen stores the command, arguments and working directory as ordinary settings.
 
 Review the program before allowing it to run with your account’s permissions. The SDK may start a short-lived process to negotiate the protocol before starting the session. Enabled commands can restart without a network connection. Changing the executable, arguments or working directory discards the saved environment. Changing any of these fields or replacing the environment requires fresh approval and turns agent access off.
 

@@ -82,27 +82,27 @@ const SETTINGS_PAGES: Record<
   },
   connections: {
     title: "Connections",
-    description: "Browse MCP services and manage access",
+    description: "Services Lumen can use for you",
     parent: "home",
   },
   extensions: {
     title: "Extensions",
-    description: "Features, integrations and library",
+    description: "Turn features on or add more",
     parent: "home",
   },
   features: {
     title: "Features",
-    description: "Choose which extensions are active",
+    description: "Turn features on or off",
     parent: "extensions",
   },
   integrations: {
     title: "Integrations",
-    description: "Configure extension accounts and settings",
+    description: "Accounts and settings for extensions",
     parent: "extensions",
   },
   library: {
     title: "Extension library",
-    description: "Discover, install and update extensions",
+    description: "Find, install and update extensions",
     parent: "extensions",
   },
   provider: {
@@ -341,8 +341,8 @@ function ProviderSection({
   return (
     <section className="settings-section">
       <p className="settings-description">
-        Choose your model provider and manage its API key. Keys are encrypted on
-        this device.
+        Choose the AI service that powers Lumen and manage its API key. Keys are
+        encrypted on this device.
       </p>
       <Button variant="primary" onClick={onConfigureProvider}>
         Change provider or key
@@ -426,7 +426,7 @@ function IntegrationsSection({
         extensions.configurable.length === 0 && (
           <>
             <p className="settings-description">
-              No integrations to configure. Extensions that need an account or
+              No integrations to set up. Extensions that need an account or
               settings appear here once you install them.
             </p>
             <Button onClick={onBrowse}>Open extension library</Button>
@@ -481,8 +481,8 @@ function DataSection({
   return (
     <section className="settings-section">
       <p className="settings-description">
-        Clear messages and recorded tool history from this device. Your saved
-        memory and extension data stay.
+        Clear your messages and Lumen’s activity history from this device. Your
+        saved memory and extension data stay.
       </p>
       {failed && (
         <Notice

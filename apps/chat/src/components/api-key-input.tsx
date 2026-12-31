@@ -86,7 +86,7 @@ export function ApiKeyInput({
         style={styles.submitButton}
         disabled={disabled || !isValid}
         loading={isLoading}
-        loadingLabel="Validating…"
+        loadingLabel="Checking key…"
       >
         {hasSavedKey ? "Replace key" : "Start chatting"}
         <Icon name="arrow-right" size={16} />

@@ -44,7 +44,7 @@ Attach the archive to a public, stable GitHub release tagged `v1.0.0` for versio
 
 1. Open **Settings → Extensions → Extension library → Discover → Install from GitHub**.
 2. Enter your repository URL, a release tag URL or the full release asset URL. For example, use `https://github.com/your-account/word-count/releases/download/v1.0.0/ragdoll-word-count.tar.gz` to test an exact archive.
-3. Choose **Install directly**. Open **Installed** to finish configuration. Check that the tools work and any cards open. Test disabling and enabling, restarting Lumen and removing the extension. Use a separate profile for testing removal because it deletes extension storage.
+3. Choose **Install**. Open **Installed** to finish configuration. Check that the tools work and any cards open. Test disabling and enabling, restarting Lumen and removing the extension. Use a separate profile for testing removal because it deletes extension storage.
 
 This only installs on the current device. Anyone with a public release URL can test it, and the release stays out of Discover until a listing is accepted. Direct packages skip review. They can’t read files on the computer, but they can send what the user gives them to any public server. Only install packages you trust.
 
@@ -62,7 +62,7 @@ This only installs on the current device. Anyone with a public release URL can t
 3. Review `extensions/<id>/listing.json`. The submission command derives the name, description, capabilities and SHA-256 digest from the archive. Optionally include `icon.png` (128 KiB) and `preview.png` (1 MiB) in the same directory. The [submission guide](https://github.com/Vokality/lumen-market-place#submit-an-extension) lists allowed categories and image requirements. Set the minimum version to 0.1.18 or later if the extension provides `views` or `references`. Earlier versions of Lumen show the listing and ask the user to upgrade.
 4. Commit your extension folder, push the branch and [open a PR against main](https://github.com/Vokality/lumen-market-place/compare). Explain who publishes the extension, how to test it, which data it reads or shares, and why it needs each capability. Include license and artwork permissions. Keep secrets and personal data out of the submission.
 
-CI checks the changed archives without running them. Maintainers review the publisher and contents. After merge, GitHub Actions generates and signs the catalog. Once the [publication job](https://github.com/Vokality/lumen-market-place/actions/workflows/catalog.yml) succeeds, choose **Refresh catalog** in Discover. GitHub may cache the prior version briefly.
+CI checks the changed archives without running them. Maintainers review the publisher and contents. After merge, GitHub Actions generates and signs the catalog. Once the [publication job](https://github.com/Vokality/lumen-market-place/actions/workflows/catalog.yml) succeeds, choose **Refresh list** in Discover. GitHub may cache the prior version briefly.
 
 ## Updates
 

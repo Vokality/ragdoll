@@ -39,23 +39,23 @@ If Lumen shows **Offline**, you can still write a draft. Send it when you reconn
 
 ## Features included with Lumen
 
-| Feature      | Try asking                                                |
-| ------------ | --------------------------------------------------------- |
-| Tasks        | "Show my tasks and add 'Book a haircut.'"                 |
-| Reminders    | "Remind me at 3 pm to call the dentist."                  |
-| Scheduled actions | "Check the flight price again tomorrow at 9."        |
-| Working list | "Show the five emails I should reply to."                 |
-| Notes        | "Write a weekend itinerary as a note instead of in chat." |
-| Focus timer  | "Start a 25-minute focus timer."                          |
-| Flash cards  | "Create five flash cards for basic Spanish greetings."    |
-| Tic-tac-toe  | "Let's play tic-tac-toe."                                 |
-| Canvas       | "Draw a simple house on the canvas."                      |
-| Web search   | "Find a recent NASA update and summarize it."             |
-| Weather | "Will I need an umbrella in my saved city?" |
-| Habit companion | "Add a weekday habit to read a page." |
-| Virtual garden | "Water my garden." |
-| Daily briefing | "What should I focus on today?" |
-| Character    | "Smile," "wink," or "tilt your head."                     |
+| Feature           | Try asking                                                |
+| ----------------- | --------------------------------------------------------- |
+| Tasks             | "Show my tasks and add 'Book a haircut.'"                 |
+| Reminders         | "Remind me at 3 pm to call the dentist."                  |
+| Scheduled actions | "Check the flight price again tomorrow at 9."             |
+| Working list      | "Show the five emails I should reply to."                 |
+| Notes             | "Write a weekend itinerary as a note instead of in chat." |
+| Focus timer       | "Start a 25-minute focus timer."                          |
+| Flash cards       | "Create five flash cards for basic Spanish greetings."    |
+| Tic-tac-toe       | "Let's play tic-tac-toe."                                 |
+| Canvas            | "Draw a simple house on the canvas."                      |
+| Web search        | "Find a recent NASA update and summarize it."             |
+| Weather           | "Will I need an umbrella in my saved city?"               |
+| Habit companion   | "Add a weekday habit to read a page."                     |
+| Virtual garden    | "Water my garden."                                        |
+| Daily briefing    | "What should I focus on today?"                           |
+| Character         | "Smile," "wink," or "tilt your head."                     |
 
 Character, Tasks, Working List, and Notes are always on. Pomodoro, Canvas, Flash Cards, Tic-Tac-Toe, Weather, Habit companion, Virtual garden and Daily briefing can each be switched on or off under Settings → Extensions → Features, and the agent can only use the ones that are on. Focus sessions can last up to 180 minutes and breaks up to 60.
 
@@ -169,7 +169,7 @@ Tell Lumen what to call you, and mention preferences or routines you want it to 
 
 Working memory holds up to 50 facts that are useful across your current conversations. When it's full, the least recently used fact moves to long-term memory, which has no size limit. Durable details such as birthdays go straight to long-term memory. Rather than sending the whole archive with every message, Lumen keeps a short model-written summary of long-term memory and looks up individual facts when it needs them.
 
-Settings → About you lists both kinds of memory and the long-term summary. You can edit a fact, move it between working and long-term memory, or delete it. The summary is regenerated during the next agent turn after a long-term change; if that fails, the facts are still saved and the summary is retried later.
+Settings → About you lists working memory under **Used in every chat**, and long-term memory with its summary under **Used when relevant**. You can edit a fact, move it between working and long-term memory, or delete it. The summary is regenerated during the next agent turn after a long-term change; if that fails, the facts are still saved and the summary is retried later.
 
 To remove something, ask Lumen to forget it or open Settings → About you → Edit memory. Clearing chat doesn't touch this profile. Saved memory is sent with future requests to your model provider, but it's stored separately from the conversation. Lumen is instructed not to save secrets or sensitive details. Skipping the name question during onboarding doesn't lock you out of anything.
 

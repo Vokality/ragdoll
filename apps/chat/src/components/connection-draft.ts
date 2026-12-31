@@ -86,7 +86,7 @@ export function parseConnectionDraft(
   ) {
     return {
       success: false,
-      error: "Enter the access token for this server",
+      error: "Enter the access token for this service",
     } as const;
   }
   const env =

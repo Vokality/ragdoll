@@ -38,8 +38,22 @@
   padding: 10px 12px;
   overflow-y: auto;
   border-radius: var(--radius-md);
-  background: var(--field-bg);
+  /* A shadow at the edge shows that there is more to read before allowing. */
+  background:
+    linear-gradient(var(--field-bg) 40%, transparent) top / 100% 28px no-repeat
+      local,
+    linear-gradient(transparent, var(--field-bg) 60%) bottom / 100% 28px
+      no-repeat local,
+    linear-gradient(#47346126, transparent) top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, #47346126) bottom / 100% 10px no-repeat scroll,
+    var(--field-bg);
   font-size: 13px;
+}
+/* Keep the choices in view in a short window. */
+@media (max-height: 680px) {
+  .approval-card dl {
+    max-height: 92px;
+  }
 }
 .approval-card dl:focus-visible {
   outline: 2px solid var(--accent);

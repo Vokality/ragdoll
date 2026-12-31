@@ -57,10 +57,11 @@ function Developers({
           }}
         >
           <p>
-            Test a public release on this device. Direct installs and their
-            updates skip marketplace review. Only install code you trust.
+            Add an extension from its public GitHub page. Extensions added this
+            way, and their updates, skip our review. Only install code you
+            trust.
           </p>
-          <Field label="GitHub repository or release URL" required>
+          <Field label="GitHub page or release address" required>
             {(control) => (
               <TextInput
                 {...control}
@@ -81,7 +82,7 @@ function Developers({
             loadingLabel="Installing…"
             disabled={!extensions.installUrl.trim()}
           >
-            Install directly
+            Install
           </Button>
         </form>
       </Disclosure>
@@ -196,7 +197,7 @@ export function ExtensionLibrary({
   const installationStatus = (id: string) => {
     const saved = local(id);
     if (!saved) return "";
-    if (!saved.marketplaceDigest) return " · Direct install";
+    if (!saved.marketplaceDigest) return " · From GitHub";
     return extensions.disabled.includes(id) ? " · Off" : " · Installed";
   };
   const groups = (items: MarketplaceExtension[], label: string) =>
@@ -219,7 +220,7 @@ export function ExtensionLibrary({
     <section
       className="extension-library"
       data-density="compact"
-      aria-label="Extension marketplace"
+      aria-label="Extension library"
     >
       {notice && selected && (
         <Notice message={notice.text} tone={notice.tone} />
@@ -260,16 +261,16 @@ export function ExtensionLibrary({
               extensions={extensions}
               installed={() => setTab("Installed")}
             />
-            {state === "loading" && <p role="status">Loading marketplace…</p>}
+            {state === "loading" && <p role="status">Loading extensions…</p>}
             {state === "error" && (
               <Notice
                 tone="error"
-                message="Couldn’t load a verified catalog. Installed extensions are unchanged."
+                message="Couldn’t load the extension library. Your installed extensions haven’t changed."
                 action={<Button onClick={reload}>Try again</Button>}
               />
             )}
             {state === "ready" && !entries.length && !query && !category && (
-              <p className="library-caption">No marketplace releases yet.</p>
+              <p className="library-caption">No extensions to add yet.</p>
             )}
             {state !== "loading" &&
               !community.length &&
@@ -308,7 +309,7 @@ export function ExtensionLibrary({
               disabled={state === "loading"}
               onClick={reload}
             >
-              <Icon name="retry" size={16} /> Refresh catalog
+              <Icon name="retry" size={16} /> Refresh list
             </Button>
           </>
         )}

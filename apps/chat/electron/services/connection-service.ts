@@ -111,7 +111,8 @@ function connectionFailure(
   )
     return {
       status: "needs_auth",
-      message: "Sign in or update credentials to connect",
+      message:
+        "Sign in again, or edit the connection to update its access token.",
     } as const;
   if (error instanceof ConnectionOAuthError)
     return { status: "error", message: error.message } as const;
@@ -122,8 +123,8 @@ function connectionFailure(
     } as const;
   const message =
     transport === "stdio"
-      ? "Could not start the MCP server. Check the executable path, arguments and working directory, then reconnect."
-      : "Could not connect. Check the server URL, provider configuration, and network, then retry.";
+      ? "Could not start this program. Check the command, arguments and folder, then connect again."
+      : "Could not connect. Check the web address, sign-in method and your internet connection, then try again.";
   return { status: "error", message } as const;
 }
 

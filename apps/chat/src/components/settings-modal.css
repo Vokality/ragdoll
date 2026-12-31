@@ -14,27 +14,57 @@
   gap: 4px;
 }
 .app-update {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   margin-top: 12px;
-  padding: 16px 10px 10px;
-  border-top: 1px solid var(--border);
-  font-size: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--field-bg);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .app-update:first-child {
   margin: 0 0 12px;
-  border-top: 0;
-  border-bottom: 1px solid var(--border);
-  padding-block: 4px 16px;
+}
+.app-update > div {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.app-update > p {
+  flex-basis: 100%;
+  color: var(--error);
+}
+.app-update strong {
+  font-weight: 800;
 }
 .app-update p {
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   line-height: 1.45;
 }
+/* A waiting update is the one thing to act on, so it stands out from the menu. */
+.app-update[data-available="true"] {
+  padding: 14px;
+  background: var(--accent-dim);
+}
+.app-update[data-available="true"] > div {
+  flex-basis: 100%;
+}
+.app-update[data-available="true"] strong {
+  font: var(--type-section);
+}
+.app-update[data-available="true"] p {
+  color: var(--text-secondary);
+}
+.app-update[data-available="true"] .btn-primary {
+  flex: 1;
+  min-height: 38px;
+  font-size: var(--type-small);
+}
 .settings-menu-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -51,6 +81,19 @@
 }
 .settings-menu-row:active {
   transform: scale(0.985);
+}
+/* Everyday settings, then what Lumen can do, then the account and its data. */
+:is([data-settings-page="connections"], [data-settings-page="provider"]) {
+  margin-top: 13px;
+}
+:is(
+  [data-settings-page="connections"],
+  [data-settings-page="provider"]
+)::before {
+  content: "";
+  position: absolute;
+  inset: -9px 10px auto;
+  border-top: 1px solid var(--border-light);
 }
 .settings-symbol {
   display: grid;
@@ -127,10 +170,18 @@
 }
 @media (max-height: 650px) {
   .settings-menu-row {
-    padding-block: 7px;
+    padding-block: 4px;
   }
   .settings-menu {
     gap: 2px;
+  }
+  .settings-symbol {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+  }
+  .app-update {
+    margin-top: 8px;
   }
 }
 .settings-pages {
@@ -145,6 +196,23 @@
 }
 .settings-pages .connections-section {
   margin-bottom: 0;
+}
+.settings-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  position: sticky;
+  /* Offset the modal body's bottom padding so nothing shows below the buttons. */
+  bottom: -20px;
+  z-index: 1;
+  margin-bottom: -20px;
+  padding: 10px 0 20px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-light);
+}
+/* Leave room for the sticky buttons when the browser scrolls a field into focus. */
+.modal-body:has(.settings-pages > :not([hidden]) .settings-form-actions) {
+  scroll-padding-bottom: 76px;
 }
 
 .settings-description,

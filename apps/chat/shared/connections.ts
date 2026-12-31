@@ -20,7 +20,7 @@ export const connectionUrlSchema = z
       (url.protocol === "https:" ||
         (url.protocol === "http:" && isLoopbackHost(url.hostname)))
     );
-  }, "Use HTTPS (or local HTTP), without credentials, query parameters, or a fragment");
+  }, "Enter an address that starts with https:// (or http:// on this computer), without a password, ? or #");
 
 export const connectionAuthenticationSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("none") }),
@@ -63,7 +63,7 @@ const commandText = z
     "Commands and arguments cannot contain control characters",
   );
 export const stdioCommandSchema = z.object({
-  command: commandText.trim().min(1, "Enter the executable name or path"),
+  command: commandText.trim().min(1, "Enter the program’s name or full path"),
   args: z.array(commandText).default([]),
   cwd: commandText.trim().min(1).optional(),
 });

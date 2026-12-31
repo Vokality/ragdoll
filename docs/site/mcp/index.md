@@ -4,24 +4,24 @@ Use the Model Context Protocol (MCP) to give Lumen access to tools and skills in
 
 ## Add a connection
 
-1. Open **Settings → Connections**. The MCP marketplace opens if you have no saved connections. Otherwise choose **Add connection**.
+1. Open **Settings → Connections**. **Find a service** opens if you have no saved connections. Otherwise choose **Add connection**.
 2. Browse featured services or type a name to filter the current list. Press **Search** or Enter to search the [GitHub MCP Registry](https://github.com/mcp). **Load more** shows another page.
 3. Select a service to fill in its name and address. Check the domain and [sign-in method](./authentication.md) against the provider’s instructions. Registry listings can come from third parties. Only enter a token if you trust the server.
-4. Choose **Save connection**, then **Connect** or **Sign in / connect**. For OAuth, complete sign-in in your system browser.
+4. Choose **Save connection**, then **Connect**. A connection whose sign-in expired shows **Sign in** instead. For OAuth, complete sign-in in your system browser.
 5. Turn on the switch beside the saved service when you want Lumen to use it.
 
 > Agent access covers every tool on this connection. Lumen asks before it runs a tool that can change something. Turning access off won’t undo completed actions.
 
 Saving, connecting, and granting agent access are three separate steps. A working connection shows how many tools it found and how many skills the service lists, if it supports skills. If connecting fails, Settings shows the error and the connection doesn't appear as connected.
 
-<img class="app-shot" src="../public/screenshots/lumen-marketplace.png" width="450" height="720" alt="The MCP marketplace with search, featured services and the Custom server option.">
+<img class="app-shot" src="../public/screenshots/lumen-marketplace.png" width="450" height="720" alt="The list of MCP services with search, featured services and the option to add your own.">
 
 ### Custom servers
 
-Choose **Custom server**, enter a name and select the transport your provider specifies.
+Choose **Add your own**, enter a name and set **Connect to** to match the transport your provider specifies.
 
-- **Streamable HTTP** connects to a URL. Enter the MCP endpoint and select the [sign-in method](./authentication.md).
-- **Local command (stdio)** starts a program on your computer. Enter the executable in **Command**. Put each argument on its own line, including paths with spaces. Leave out shell quotes. If the program needs a working directory or environment variables, expand the optional settings. Enter one `NAME=value` per line.
+- **A web address** uses Streamable HTTP. Enter the MCP endpoint and select the [sign-in method](./authentication.md).
+- **A program on this computer** uses stdio. It starts a program on your computer. Enter the executable in **Command**. Put each argument on its own line, including paths with spaces. Leave out shell quotes. If the program needs a working directory or environment variables, expand the optional settings. Enter one `NAME=value` per line.
 
 Choose **Save connection**, then connect. Review the exact command before allowing it to run. Only approve programs you trust with your files. Lumen may start the program twice while connecting and restart it when agent access is on.
 

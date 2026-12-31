@@ -48,19 +48,19 @@ An action that isn’t listed has finished, was cancelled or was never saved. Lu
 
 ## A service is missing from the marketplace
 
-Press **Search** to check the GitHub MCP Registry. Lumen filters out local packages, SSE-only servers and services requiring unsupported headers. A listed service may still require additional account setup. You can enter a URL or local command under [Custom server](./mcp/index.md#custom-servers).
+Press **Search** to check the GitHub MCP Registry. Lumen filters out local packages, SSE-only servers and services requiring unsupported headers. A listed service may still require additional account setup. You can enter a URL or local command under [Add your own](./mcp/index.md#custom-servers).
 
 ## A connection won't connect
 
-For **Local command (stdio)**, check that the executable is installed. Try its full path, check the working directory and enter each argument on a separate line. If you changed the command, re-enter any required environment variables and review the command when you connect.
+For **A program on this computer** (stdio), check that the executable is installed. Try its full path, check the working directory and enter each argument on a separate line. If you changed the command, re-enter any required environment variables and review the command when you connect.
 
-For **Streamable HTTP**, enter the service’s MCP endpoint. A homepage or a legacy SSE URL won't work. Public endpoints must use HTTPS. Plain HTTP only works for local servers. Lumen rejects URLs that contain a query string, embedded credentials, or a fragment.
+For **A web address** (Streamable HTTP), enter the service’s MCP endpoint. A homepage or a legacy SSE URL won't work. Public endpoints must use HTTPS. Plain HTTP only works for local servers. Lumen rejects URLs that contain a query string, embedded credentials, or a fragment.
 
 For OAuth problems, check the provider's client settings, the registered redirect URI, and whether the provider supports PKCE. Some providers need you to register a public client ID first. See [Authentication](./mcp/authentication.md).
 
 ## The agent can't use a connected service
 
-Open Settings → Connections and check that agent access is on for that connection. If the sign-in expired, choose **Sign in / connect** there. Lumen reconnects a dropped connection the next time it uses it, so ask again once the service is back.
+Open Settings → Connections and check that agent access is on for that connection. If the sign-in expired, choose **Sign in** there. Lumen reconnects a dropped connection the next time it uses it, so ask again once the service is back.
 
 ## An extension won't install
 
@@ -80,7 +80,7 @@ If the saved file is damaged, Lumen asks at startup whether to quit or start wit
 
 Check **Settings → Extensions → Extension library → Installed**. Turn on the extension or select **Retry** if it failed to start. Check **Integrations** for required settings. If you removed the extension, reinstall it from **Discover**. Removing a package also removes its local storage, so avoid using removal to fix a startup error.
 
-If you submitted an extension, check the [catalog workflow](https://github.com/Vokality/lumen-market-place/actions/workflows/catalog.yml) for your merge commit. Wait for publication and GitHub cache refresh, then choose **Refresh catalog** in Discover. A GitHub release by itself does not publish a listing.
+If you submitted an extension, check the [catalog workflow](https://github.com/Vokality/lumen-market-place/actions/workflows/catalog.yml) for your merge commit. Wait for publication and GitHub cache refresh, then choose **Refresh list** in Discover. A GitHub release by itself does not publish a listing.
 
 ## A card closed but its activity kept going
 

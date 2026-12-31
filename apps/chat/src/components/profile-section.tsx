@@ -1,6 +1,7 @@
 import type { ProfileEdit, UserProfile } from "../../shared/profile";
 import { Disclosure } from "./ui/disclosure";
 import { Field } from "./ui/field";
+import { Notice } from "./ui/notice";
 import { Button } from "./ui/button";
 import { TextInput, Textarea, Checkbox } from "./ui/input";
 import { Select } from "./ui/select";
@@ -36,7 +37,7 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
     return (
       <section className="profile-section" data-density="compact">
         <h3>Personal memory</h3>
-        <p>Loading your local profile…</p>
+        <p>Loading what Lumen remembers…</p>
       </section>
     );
   const begin = () => {
@@ -71,10 +72,11 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
       data-density="compact"
       aria-labelledby="profile-title"
     >
+      {error && <Notice tone="error" message={error} />}
       <h3 id="profile-title">Personal memory</h3>
       <p>
         Saved on this device, separate from chat. Lumen sends these details to
-        your model provider to personalize its help.
+        your AI provider to personalize its help.
       </p>
       {edit ? (
         <ProfileEditor
@@ -99,7 +101,6 @@ export function ProfileSection({ service }: { service: ExperienceService }) {
           onEdit={begin}
         />
       )}
-      {error && <p role="alert">{error}</p>}
     </section>
   );
 }
@@ -116,16 +117,16 @@ function MemoryNoteEditor({
   return (
     <div className="profile-note">
       <div className="profile-note-fields">
-        <Field label="Memory type">
+        <Field label="When Lumen uses it">
           {(control) => (
             <Select<typeof note.tier>
               {...control}
-              aria-label={`Memory type for ${note.text}`}
+              aria-label={`When Lumen uses ${note.text}`}
               value={note.tier}
               onValueChange={(tier) => onChange({ ...note, tier })}
               options={[
-                { value: "working", label: "Working memory" },
-                { value: "long_term", label: "Long-term memory" },
+                { value: "working", label: "In every chat" },
+                { value: "long_term", label: "When it’s relevant" },
               ]}
             />
           )}
@@ -215,7 +216,7 @@ function ProfileEditor({
         ))}
         {edit.notes.length > visibleFacts && (
           <Button variant="secondary" onClick={() => onShowMore()}>
-            Show more facts
+            Show more
           </Button>
         )}
         <label className="profile-check-ins">
@@ -227,7 +228,7 @@ function ProfileEditor({
           />
           Occasional check-ins
         </label>
-        <div className="profile-actions">
+        <div className="settings-form-actions">
           <Button
             variant="primary"
             type="submit"
@@ -281,13 +282,13 @@ function ProfileReview({
         </p>
       ) : (
         <>
-          <section className="profile-memory" aria-label="Working memory">
+          <section className="profile-memory" aria-label="Used in every chat">
             <h4>
-              Working memory <span>{working.length} of 50</span>
+              Used in every chat <span>{working.length} of 50</span>
             </h4>
             <p>
-              Used in every conversation. When it’s full, the least recently
-              used facts move to long-term memory.
+              When this is full, the details Lumen used least recently move to
+              the list below.
             </p>
             {working.length > 0 && (
               <ul>
@@ -297,21 +298,21 @@ function ProfileReview({
               </ul>
             )}
           </section>
-          <section className="profile-memory" aria-label="Long-term memory">
+          <section className="profile-memory" aria-label="Used when relevant">
             <h4>
-              Long-term memory{" "}
+              Used when relevant{" "}
               <span>
-                {longTerm.length} {longTerm.length === 1 ? "fact" : "facts"}
+                {longTerm.length} {longTerm.length === 1 ? "detail" : "details"}
               </span>
             </h4>
             <p>
               {profile.longTermSummary ??
                 (longTerm.length > 0
-                  ? "Summary pending. Lumen will refresh it during your next conversation."
-                  : "No long-term facts saved yet.")}
+                  ? "Lumen will summarize these during your next conversation."
+                  : "Nothing here yet.")}
             </p>
             {longTerm.length > 0 && (
-              <Disclosure summary="Browse saved facts">
+              <Disclosure summary="Show saved details">
                 <ul>
                   {longTerm.slice(0, visibleFacts).map((note) => (
                     <li key={note.id}>{note.text}</li>
@@ -319,7 +320,7 @@ function ProfileReview({
                 </ul>
                 {longTerm.length > visibleFacts && (
                   <Button variant="secondary" onClick={() => onShowMore()}>
-                    Show more facts
+                    Show more
                   </Button>
                 )}
               </Disclosure>
