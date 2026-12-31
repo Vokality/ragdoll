@@ -2,6 +2,7 @@ import { app } from "electron";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configureBeforeReady } from "./before-ready.js";
+import { createAppUpdates } from "./app-updates.js";
 import { LumenApplication } from "./lumen-application.js";
 import { createMainProcessConfig } from "./main-process-config.js";
 import { QuitCoordinator } from "./services/quit-coordinator.js";
@@ -9,6 +10,7 @@ import { reportFailedStart } from "./system-dialogs.js";
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 let application: LumenApplication | null = null;
+let updates: ReturnType<typeof createAppUpdates>;
 let initialization = Promise.resolve();
 let destroyed = false;
 
@@ -22,10 +24,11 @@ async function destroyApplication(): Promise<void> {
 
 const shutdown = new QuitCoordinator(
   async () => {
+    updates?.stop();
     await initialization;
     await destroyApplication();
   },
-  () => app.quit(),
+  () => (updates ? updates.finishQuit() : app.quit()),
   (error) => reportFailure("Application shutdown failed", error),
 );
 
@@ -48,7 +51,8 @@ if (!app.requestSingleInstanceLock()) {
       if (shutdown.isQuitting) return;
       const config = createMainProcessConfig(app, moduleDirectory);
       app.dock?.setIcon(config.appIconPath);
-      const created = await LumenApplication.create(config);
+      updates = createAppUpdates();
+      const created = await LumenApplication.create(config, updates);
       if (shutdown.isQuitting) {
         await created?.destroy();
         return;

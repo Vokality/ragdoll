@@ -69,6 +69,7 @@ import { RendererEventService } from "./services/renderer-event-service.js";
 import { WindowService } from "./services/window-service.js";
 import { ConversationViewService } from "./services/conversation-view-service.js";
 import { NotificationService } from "./services/notification-service.js";
+import type { AppUpdateService } from "./services/app-update-service.js";
 import { prepareStorage } from "./services/storage-recovery.js";
 import {
   askAboutUnreadableStorage,
@@ -369,6 +370,7 @@ export class LumenApplication {
   /** Resolves to null when the user quits instead of starting without data. */
   static async create(
     config: MainProcessConfig,
+    updates?: AppUpdateService,
   ): Promise<LumenApplication | null> {
     const storage = createStorageRepository(config.userDataPath);
     if (!(await prepareStorage(storage, askAboutUnreadableStorage)))
@@ -381,7 +383,7 @@ export class LumenApplication {
       disabledExtensions,
     );
     try {
-      await application.initialize();
+      await application.initialize(updates);
     } catch (error) {
       try {
         await application.destroy();
@@ -437,7 +439,7 @@ export class LumenApplication {
     this.timers.dispose();
   }
 
-  private async initialize(): Promise<void> {
+  private async initialize(updates?: AppUpdateService): Promise<void> {
     await mkdir(this.config.userExtensionsPath, { recursive: true });
     const installerConfig = {
       extensionsPath: this.config.userExtensionsPath,
@@ -496,6 +498,7 @@ export class LumenApplication {
       ipcMain,
       {
         hostContext: this.hostContext,
+        updates,
         profile: this.profile,
         experience: this.experience,
         activity: this.activity,
@@ -516,6 +519,9 @@ export class LumenApplication {
         messageBus: this.messageBus,
       },
       (event) => this.windows.authorizeIpc(event),
+    );
+    updates?.start(this.timers, (state) =>
+      this.rendererEvents.appUpdateChanged(state),
     );
   }
 }

@@ -28,6 +28,16 @@ Run `win-x64-setup.exe` to install Lumen or choose `win-x64-portable.exe` to run
 
 Install `linux-amd64.deb` on Debian-based systems. For the standalone version, mark `linux-x86_64.AppImage` executable in your file manager and open it.
 
+## Update Lumen
+
+Starting with 0.1.25, Lumen checks GitHub Releases when it opens and every six hours while it’s running. A dot on Settings means an update is available. Open **Settings** to see your version or choose **Check for updates**. If you use 0.1.24 or earlier, install the [latest release](https://github.com/Vokality/ragdoll/releases/latest) once to get the updater.
+
+On macOS, Windows installed with `setup.exe` and Linux AppImage, Lumen downloads the update in the background and installs it when you quit. To use it right away, save any drafts and choose **Restart and update**. On Mac, use **Quit Lumen** or press ⌘Q to quit. Closing the window leaves Lumen running.
+
+Windows portable and Debian users see **View downloads**. Quit Lumen before replacing the portable executable or installing the new `.deb` with your package manager. The `.yml` and `.blockmap` files on GitHub are for the updater.
+
+If a check or download fails, your installed version stays in place. Check your connection and choose **Try again** in Settings.
+
 ## Add your API key
 
 1. On the setup screen, pick OpenAI or Grok. Each option links to the provider's key page.

@@ -2,6 +2,14 @@
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "appId": "com.vokality.lumen",
   "productName": "Lumen",
+  "publish": {
+    "provider": "github",
+    "owner": "Vokality",
+    "repo": "ragdoll",
+    "tagNamePrefix": "chat-v",
+    "releaseType": "release"
+  },
+  "electronUpdaterCompatibility": ">=6.8.11",
   "directories": {
     "output": "release"
   },

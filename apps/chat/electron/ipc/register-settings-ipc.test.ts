@@ -34,6 +34,15 @@ describe("registerSettingsIpc", () => {
       theme: "default",
       variant: "human",
     });
+    expect(await invoke(IPC_CHANNELS.getAppUpdate)).toBeNull();
+    await expect(
+      Promise.resolve(
+        invoke(IPC_CHANNELS.applyAppUpdate, {
+          version: "1.2.3",
+          url: "https://example.org/installer",
+        }),
+      ),
+    ).rejects.toThrow();
     expect(
       await invoke(IPC_CHANNELS.setSettings, {
         theme: "robot",
@@ -56,6 +65,10 @@ describe("registerSettingsIpc", () => {
 
     authorized = false;
     expect(() => invoke(IPC_CHANNELS.getSettings)).toThrow("Unauthorized");
+    expect(() => invoke(IPC_CHANNELS.checkAppUpdate)).toThrow("Unauthorized");
+    expect(() => invoke(IPC_CHANNELS.applyAppUpdate, "1.2.3")).toThrow(
+      "Unauthorized",
+    );
 
     await registrar.dispose();
     expect(handlers.size).toBe(0);

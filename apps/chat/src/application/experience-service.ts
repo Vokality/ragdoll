@@ -1,4 +1,5 @@
 import type { HostPresentation } from "../../shared/host-presentation";
+import type { AppUpdate } from "../../shared/app-update";
 import type { ToolActivity } from "../../shared/extensions";
 import type { ElectronAPI } from "../../shared/ipc";
 import type {
@@ -12,6 +13,10 @@ type Gateway = Pick<
   | "getHostPresentation"
   | "onHostPresentationChanged"
   | "refreshConnectivity"
+  | "getAppUpdate"
+  | "onAppUpdateChanged"
+  | "checkAppUpdate"
+  | "applyAppUpdate"
   | "getToolActivity"
   | "onToolActivityChanged"
   | "getNotificationsBlocked"
@@ -122,6 +127,23 @@ export class ExperienceService {
       listener,
       reportError,
     );
+  readonly watchAppUpdate = (
+    listener: (update: AppUpdate | null) => void,
+    reportError: (error: unknown) => void,
+  ) =>
+    watch(
+      this.api.onAppUpdateChanged,
+      this.api.getAppUpdate,
+      listener,
+      reportError,
+    );
+
+  checkAppUpdate() {
+    return this.api.checkAppUpdate();
+  }
+  applyAppUpdate(version: string) {
+    return this.api.applyAppUpdate(version);
+  }
   /** Reports whether the system is refusing to show Lumen's notifications. */
   readonly watchNotificationsBlocked = (
     listener: (blocked: boolean) => void,

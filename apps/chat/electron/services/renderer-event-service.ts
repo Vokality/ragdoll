@@ -1,4 +1,5 @@
 import type { HostPresentation } from "../../shared/host-presentation.js";
+import type { AppUpdate } from "../../shared/app-update.js";
 import type { CharacterReaction } from "../../shared/profile.js";
 import type {
   ConversationItem,
@@ -31,6 +32,10 @@ export class RendererEventService {
 
   presentationChanged(value: HostPresentation) {
     this.send(IPC_CHANNELS.onHostPresentationChanged, value);
+  }
+
+  appUpdateChanged(state: AppUpdate) {
+    this.send(IPC_CHANNELS.onAppUpdateChanged, state);
   }
 
   notificationsBlockedChanged(blocked: boolean): void {

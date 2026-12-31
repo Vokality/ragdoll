@@ -26,12 +26,17 @@ On first launch, choose OpenAI or Grok and enter that provider’s API key. No r
 - **Integrations:** configure installed extensions that require settings or sign-in.
 - **Extension library:** browse reviewed [marketplace listings](https://github.com/Vokality/lumen-market-place), manage installed extensions and updates, or test a direct GitHub release. See [submission instructions](../../docs/site/extensions/distribution.md).
 - **Chat data** clears the conversation and its recorded execution history.
+- **Check for updates** shows the installed Lumen version and checks GitHub Releases. See [Update Lumen](../../docs/site/getting-started.md#update-lumen) for each distribution.
 
 Click the character in chat or focus it and press Space to see it wink or nod. This stays on your device and sends no message. Use **Jump to latest** after scrolling up to read older replies.
 
 In chat, Enter sends, Shift+Enter inserts a newline, and Cmd/Ctrl+K focuses the composer. The stop button cancels the current response. A completed remote action is not undone by cancelling its follow-up reply.
 
 ## Working on the app
+
+Packaged builds use [electron-updater](https://www.electron.build/docs/features/auto-update/) in the main process. The GitHub provider in `electron-builder.json` generates `app-update.yml` inside the app. The release workflow checks the generated `latest*.yml` manifests against the version and the SHA-512 of each referenced installer. Publish the manifests and block maps alongside the installers. Keep the macOS ZIP targets for both architectures and the Windows NSIS target.
+
+Development runs make no app update requests. To test an upgrade, use an older packaged build with updater support in an isolated profile. Check that Settings shows the new release, quit or choose **Restart and update**, then confirm the new version and saved conversation after relaunch. On macOS use a signed build in a writable location.
 
 Renderer changes reload through Bun’s hot reload. After changing main-process, preload, or shared-package code, stop the development command and restart it from the repository root. Startup rebuilds the libraries and Electron bundle so newly added extensions are included:
 

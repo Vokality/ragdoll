@@ -22,6 +22,7 @@ import type { HostPresentation } from "../shared/host-presentation.ts";
 import type { ModelProviderInfo } from "../shared/model-provider.ts";
 import type { ExperienceSnapshot } from "../shared/profile.ts";
 import { App } from "../src/App.tsx";
+import type { AppUpdate } from "../shared/app-update.ts";
 import type { RendererServices } from "../src/application/renderer-services.ts";
 import { SetupService } from "../src/application/setup-service.ts";
 import { LoadingScreen } from "../src/components/loading-screen.tsx";
@@ -313,6 +314,8 @@ interface AppLayoutHarness {
   presentation: Store<HostPresentation>;
   activity: Store<ToolActivity | null>;
   notificationsBlocked: Store<boolean>;
+  appUpdate: Store<AppUpdate>;
+  appliedUpdates: string[];
   stoppedExtension: Store<string | null>;
   selection: Store<string | null>;
   slots: FixtureSlot[];
@@ -360,6 +363,8 @@ async function createAppLayoutHarness(): Promise<AppLayoutHarness> {
   });
   const activity = store<ToolActivity | null>(null);
   const notificationsBlocked = store<boolean>(false);
+  const appUpdate = store<AppUpdate>({ status: "idle", installed: "1.0.0" });
+  const appliedUpdates: string[] = [];
   const stoppedExtension = store<string | null>(null);
   let starts = 0;
 
@@ -416,6 +421,14 @@ async function createAppLayoutHarness(): Promise<AppLayoutHarness> {
       onToolActivityChanged: (callback) =>
         activity.subscribe(() => callback(activity.getSnapshot())),
       getNotificationsBlocked: async () => notificationsBlocked.getSnapshot(),
+      getAppUpdate: async () => appUpdate.getSnapshot(),
+      onAppUpdateChanged: (callback) =>
+        appUpdate.subscribe(() => callback(appUpdate.getSnapshot())),
+      checkAppUpdate: async () =>
+        appUpdate.set({ status: "checking", installed: "1.0.0" }),
+      applyAppUpdate: async (version) => {
+        appliedUpdates.push(version);
+      },
       onNotificationsBlockedChanged: (callback) =>
         notificationsBlocked.subscribe(() =>
           callback(notificationsBlocked.getSnapshot()),
@@ -564,6 +577,8 @@ async function createAppLayoutHarness(): Promise<AppLayoutHarness> {
     presentation,
     activity,
     notificationsBlocked,
+    appUpdate,
+    appliedUpdates,
     stoppedExtension,
     selection,
     slots,
@@ -668,9 +683,101 @@ try {
       selection: harness.selection,
       render: harness.render,
       presentation: harness.presentation,
+      appUpdate: harness.appUpdate,
     });
   } else {
     await runScenarios([
+      [
+        "app update status, retry, download and restart",
+        async () => {
+          const harness = await createAppLayoutHarness();
+          try {
+            await harness.render("chat");
+            await settle();
+            const settings = mustQuery<HTMLButtonElement>(
+              '[aria-label="Open settings"]',
+            );
+            settings.focus();
+            await act(async () => settings.click());
+            const section = mustQuery<HTMLElement>(".app-update");
+            const action = mustQuery<HTMLButtonElement>("button", section);
+            const set = async (update: AppUpdate) =>
+              act(async () => harness.appUpdate.set(update));
+            const installed = "1.0.0";
+            const version = "2.0.0";
+            check(
+              section.textContent.includes(installed),
+              "Installed version missing",
+            );
+            await act(async () => action.click());
+            check(
+              action.disabled && section.textContent.includes("Checking"),
+              "Duplicate check available",
+            );
+            await set({ installed, status: "failed" });
+            check(
+              action.textContent.includes("Try again"),
+              "Update retry missing",
+            );
+            await act(async () => action.click());
+            await set({ installed, status: "current" });
+            check(
+              section.textContent.includes("up to date"),
+              "Check result missing",
+            );
+            await set({ installed, status: "downloading", version });
+            check(
+              action.disabled && !settings.dataset.update,
+              "Announced an incomplete update",
+            );
+            await set({ installed, status: "ready", version });
+            check(
+              settings.dataset.update === "true" &&
+                action.textContent.includes("Restart"),
+              "Restart missing",
+            );
+            check(
+              !harness.appliedUpdates.length,
+              "Restarted without user action",
+            );
+            await act(async () => action.click());
+            check(
+              harness.appliedUpdates.join() === version,
+              "Wrong update requested",
+            );
+            for (const format of ["portable", "deb"] as const) {
+              await set({ installed, status: "manual", version, format });
+              check(
+                action.textContent.includes("View downloads") &&
+                  section.textContent.includes(format),
+                "Wrong distribution guidance",
+              );
+              check(
+                section.scrollWidth <= section.clientWidth,
+                "Update text overflowed Settings",
+              );
+            }
+            await act(async () =>
+              mustQuery<HTMLButtonElement>(
+                '[aria-label="Close Settings"]',
+              ).click(),
+            );
+            check(
+              document.activeElement === settings,
+              "Closing updates lost focus",
+            );
+            await act(async () => settings.click());
+            check(
+              mustQuery(
+                ".settings-pages > div",
+              ).firstElementChild?.classList.contains("app-update"),
+              "Opening Settings from the update badge hid the update below the menu",
+            );
+          } finally {
+            await harness.dispose();
+          }
+        },
+      ],
       [
         "offline status, reply recovery, and dismissible alerts",
         async () => {
